@@ -17,6 +17,7 @@ import '../../state/android_features.dart';
 import '../../state/plugins_state.dart';
 import '../common/feature_tile.dart';
 import '../agents/team_page.dart';
+import '../web/antigravity_page.dart';
 import '../web/local_web_screen.dart';
 import '../bots/bots_page.dart';
 import '../community/community_page.dart';
@@ -380,6 +381,15 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogWebSummary,
       icon: AppIcons.webApp,
       web: const DshWebTarget(),
+    ),
+    // 反重力: Google Antigravity 的官方网页端,在 App 内的 WebView 里打开
+    // (Remote Control 的实例列表)。登录走同一个 Google 账号。
+    FeatureItem.localized(
+      id: 'antigravity-web',
+      title: (_) => '反重力',
+      summary: (_) => 'Antigravity 网页端，在 App 里打开',
+      icon: AppIcons.webApp,
+      native: (_) => const AntigravityPage(),
     ),
     // 电脑端: the phone's shell with the PC's data, through the reverse proxy the
     // dsh-pc-proxy plugin serves (the SSH tunnel has to be up).

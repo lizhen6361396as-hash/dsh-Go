@@ -48,6 +48,7 @@ class WebViewPage extends StatefulWidget {
     this.root = false,
     this.link,
     this.onSession,
+    this.userAgent,
   });
 
   final Uri url;
@@ -100,6 +101,11 @@ class WebViewPage extends StatefulWidget {
   /// With [dshWeb]: the conversation on screen, whenever it changes (from
   /// the client's stored selection; null for none).
   final ValueChanged<String?>? onSession;
+
+  /// The User-Agent the WebView presents, before the first load; null keeps
+  /// the platform's own. Sites that refuse embedded browsers (Google's sign-in
+  /// rejects the default WebView agent) need a plain browser one.
+  final String? userAgent;
 
   bool get _adapt => dshWeb && phoneLayout;
 
@@ -672,10 +678,22 @@ class _WebViewPageState extends State<WebViewPage> {
     unawaited(_setUp(controller));
   }
 
+  /// Puts [WebViewPage.userAgent] on the platform WebView, when given.
+  Future<void> _applyUserAgent(WebViewController controller) async {
+    final agent = widget.userAgent;
+    if (agent == null) return;
+    try {
+      // webview_flutter_android's `setUserAgent`, reached without depending on
+      // the platform package (as `WebViewGuard.identifierOf` does).
+      await (controller.platform as dynamic).setUserAgent(agent);
+    } catch (_) {}
+  }
+
   Future<void> _setUp(WebViewController controller) async {
     await Future.wait(
       [
         controller.setJavaScriptMode(JavaScriptMode.unrestricted),
+        _applyUserAgent(controller),
         _files.attach(controller),
         controller.setNavigationDelegate(
           NavigationDelegate(
