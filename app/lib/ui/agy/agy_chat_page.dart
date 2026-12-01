@@ -319,7 +319,12 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
         ),
       ],
     );
-    if (widget.embedded) return content;
+    // Embedded hosts draw their own page chrome, but a Material ancestor is not optional: the
+    // body contains the real Composer, and a TextField without one is an assertion. Wrapping here
+    // keeps the page usable in any host (the shell, a test harness) without changing the layout.
+    if (widget.embedded) {
+      return Material(type: MaterialType.transparency, child: content);
+    }
     return AppBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
