@@ -65,7 +65,13 @@ object RuntimeProcessOwnership {
         val uncertain = mutableSetOf<Int>()
         val retired = mutableSetOf<Int>()
         for (pid in (enumeration.getOrDefault(emptyList()) + known).toSet()) {
-            if (pid == appPid) continue
+            if (pid == appPid) {
+                // Our own launcher is never a stray. A captured identity that now names
+                // this process can never be signalled or reaped, so keeping it would pin
+                // every later launch to "cleanup incomplete" with nothing left to kill.
+                if (pid in known) retired += pid
+                continue
+            }
             val owner = runCatching { reader.uid(pid) }
             if (owner.isFailure) { uncertain += pid; continue }
             if (owner.getOrNull() != uid) { retired += pid; continue }
