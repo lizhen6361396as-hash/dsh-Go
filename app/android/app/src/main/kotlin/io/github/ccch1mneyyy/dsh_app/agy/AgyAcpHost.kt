@@ -300,6 +300,7 @@ object AgyAcpHost {
         }
         val app = context.applicationContext
         appContext = app
+        var startedAt = 0L
         synchronized(lock) {
             if (live != null) {
                 return status() + linkedMapOf(
@@ -313,9 +314,11 @@ object AgyAcpHost {
                     "error" to error(AgyAcpCodes.STARTING, "agy 正在切换状态"),
                 )
             }
+            // Read under the same lock that starts the window: a `stop` that arrives after this point
+            // changes the epoch, and a `stop` that arrived before it already made `starting` true.
+            startedAt = abortEpoch
             starting = true
         }
-        val startedAt = abortEpoch
         try {
             val manifest = runCatching { RuntimeManifest.load(app) }.getOrNull()
                 ?: return fail(AgyAcpCodes.ROOTFS_UNAVAILABLE, "运行时清单不可用")
