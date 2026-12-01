@@ -59,7 +59,7 @@ String _historyDoc() => jsonEncode(<String, Object?>{
     'agy-a': <String, Object?>{
       'title': 'older question',
       'at': 1000,
-      'rows': <String, Object?>[
+      'rows': <Object?>[
         <String, Object?>{'k': 'u', 't': 'older question'},
         <String, Object?>{'k': 'a', 't': 'older answer'},
       ],

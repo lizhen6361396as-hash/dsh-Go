@@ -69,6 +69,7 @@ Future<ProviderContainer> _pump(
               child: SizedBox(
                 width: 320,
                 child: IdentityBar(
+                  onFreeze: () {},
                   onHost: onHost ?? () {},
                   onLocalDetails: onLocalDetails,
                   onFeatures: () {},

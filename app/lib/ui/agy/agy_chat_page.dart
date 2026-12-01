@@ -461,6 +461,8 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     // The composer's pictures: read here so the ＋ tray, an empty field that may
     // still send, and the send itself all agree on one list.
     final List<DraftAttachment> pictures = ref.watch(agyDraftImagesProvider);
+    final ThemeData theme = Theme.of(context);
+    final DshColors colors = DshColors.of(context);
     final Widget content = Column(
       children: <Widget>[
         SizedBox(height: MediaQuery.paddingOf(context).top),

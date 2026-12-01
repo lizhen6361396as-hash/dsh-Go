@@ -270,7 +270,7 @@ void main() {
 
     expect(controller.pendingPermissions, isEmpty);
     expect(
-      host.answers.map(({String method, AgyJson args}) => '${args['requestId']}/${args['optionId']}').toList(),
+      host.answers.map((answer) => '${answer.args['requestId']}/${answer.args['optionId']}').toList(),
       <String>['host:1:r1/null', 'host:1:r2/null'],
       reason: 'a null option id is the host local cancel, never an allow',
     );
@@ -393,7 +393,7 @@ void main() {
 
     expect(controller.pendingPermissions, isEmpty);
     expect(host.answers.length, 2);
-    expect(host.answers.every(({String method, AgyJson args}) => args['optionId'] == null), isTrue);
+    expect(host.answers.every((answer) => answer.args['optionId'] == null), isTrue);
   });
 
   test('a duplicate event for one id neither reorders the queue nor touches the other', () async {

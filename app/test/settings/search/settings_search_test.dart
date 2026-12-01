@@ -349,6 +349,7 @@ void main() {
             body: Align(
               alignment: Alignment.bottomCenter,
               child: IdentityBar(
+                  onFreeze: () {},
                 onHost: () {},
                 onFeatures: () {},
                 onSettings: () => tapped++,

@@ -16,6 +16,7 @@ import 'dart:async';
 import 'package:dsh_app/agy/agy_controller.dart';
 import 'package:dsh_app/agy/agy_wire.dart';
 import 'package:flutter/services.dart';
+import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeTransport implements AgyTransport {
@@ -136,8 +137,11 @@ void main() {
     expect(await controller.loadSession('old-session'), isTrue);
     // Settled at return: the caller never sees a half-arrived conversation.
     expect(controller.transcript.items, hasLength(3));
-    expect(controller.transcript.items.first.text, '那我们先看 ACP');
-    expect(controller.transcript.items[1].text, contains('好的，我来解释。'));
+    expect(controller.transcript.items.whereType<UserChatItem>().first.text, '那我们先看 ACP');
+    expect(
+      controller.transcript.items.whereType<AssistantChatItem>().first.text,
+      contains('好的，我来解释。'),
+    );
     expect(controller.replayCount, 4);
     expect(controller.replayDropped, 0);
     expect(controller.replayTruncated, isFalse);
