@@ -1,6 +1,12 @@
 # A PR runs what it touches; a push to main runs everything, which also catches
 # whatever the path filters below miss. `CI OK` is the one result to look at.
 # External PRs are closed by pr-gate.yml and spend no runner here.
+#
+# A manual run is `scope: all`, the same selection as a push to main. `scope: agy`
+# narrows it to the two jobs that cover the agy (Antigravity ACP) client — Android
+# JVM and Flutter — so a ref can be tested on its own before apk.yml packages it.
+# Anything else in the filter set is off in that scope, so an unrelated red check
+# cannot stand between the code and the signed build.
 name: CI
 
 on:
@@ -9,6 +15,20 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      scope:
+        description: 'all: every job, as on a push to main. agy: Android JVM and Flutter only.'
+        type: choice
+        options: [all, agy]
+        default: all
+      jvm_filter:
+        description: 'Gradle --tests filter for Android JVM (empty keeps the whole suite).'
+        type: string
+        default: ''
+      flutter_paths:
+        description: 'Space-separated test paths for Flutter (empty keeps the every-third-file rule).'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -33,11 +53,12 @@ jobs:
       pull-requests: read
     outputs:
       app: ${{ github.event_name != 'pull_request' || steps.filter.outputs.app == 'true' }}
-      startup_policy: ${{ github.event_name != 'pull_request' || steps.filter.outputs.startup_policy == 'true' }}
-      packages: ${{ github.event_name != 'pull_request' || steps.filter.outputs.packages == 'true' }}
-      runtime: ${{ github.event_name != 'pull_request' || steps.filter.outputs.runtime == 'true' || steps.filter.outputs.memory == 'true' }}
-      memory: ${{ github.event_name != 'pull_request' || steps.filter.outputs.memory == 'true' }}
-      ios_runtime: ${{ steps.filter.outputs.ios_runtime }}
+      # scope: agy is a targeted manual run: the app jobs only, everything below stays off.
+      startup_policy: ${{ inputs.scope != 'agy' && (github.event_name != 'pull_request' || steps.filter.outputs.startup_policy == 'true') }}
+      packages: ${{ inputs.scope != 'agy' && (github.event_name != 'pull_request' || steps.filter.outputs.packages == 'true') }}
+      runtime: ${{ inputs.scope != 'agy' && (github.event_name != 'pull_request' || steps.filter.outputs.runtime == 'true' || steps.filter.outputs.memory == 'true') }}
+      memory: ${{ inputs.scope != 'agy' && (github.event_name != 'pull_request' || steps.filter.outputs.memory == 'true') }}
+      ios_runtime: ${{ inputs.scope != 'agy' && steps.filter.outputs.ios_runtime == 'true' }}
     steps:
       - id: filter
         if: github.event_name == 'pull_request'
@@ -73,6 +94,7 @@ jobs:
   checks:
     name: Generated files, tooling, SDK, web
     needs: changes
+    if: inputs.scope != 'agy'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -117,7 +139,7 @@ jobs:
   analyze:
     name: Flutter analyze
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && inputs.scope != 'agy'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -147,7 +169,9 @@ jobs:
   flutter:
     name: Flutter ${{ matrix.shard }}
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    # A scoped run that names its paths needs one shard for them, not three. Without
+    # paths it keeps the shards, so it still covers every file.
+    if: needs.changes.outputs.app == 'true' && (inputs.scope != 'agy' || inputs.flutter_paths == '' || matrix.shard == 0)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -236,6 +260,15 @@ jobs:
       # files that was four fifths of a shard. A pull request runs them as bundles
       # (tool/bundle_tests.py): one compile and one process for a directory's files. A file
       # that fails in its bundle is run again by itself, and that result is the one that counts.
+      # A scoped manual run names the paths it came for; the rules below stay for PRs and main.
+      - name: Test the given paths
+        if: github.event_name != 'pull_request' && inputs.flutter_paths != ''
+        env:
+          FLUTTER_PATHS: ${{ inputs.flutter_paths }}
+        run: |
+          set -euo pipefail
+          # Word-split on purpose: the input is a space-separated list of test paths.
+          flutter test --no-pub --concurrency=4 --reporter github $FLUTTER_PATHS
       - name: Test this shard's bundles
         if: github.event_name == 'pull_request'
         run: |
@@ -252,7 +285,7 @@ jobs:
       # the bundles are held to.
       # Split by file, not with --total-shards: that still compiles every file on every shard.
       - name: Test every third file
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && inputs.flutter_paths == ''
         run: flutter test --no-pub --concurrency=4 --reporter github $(find test -name '*_test.dart' | sort | awk 'NR % 3 == ${{ matrix.shard }}')
       - name: Keep golden diffs
         if: failure()
@@ -479,9 +512,19 @@ jobs:
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
       # Without the Flutter build task: it compiles the Dart side for the APK, close to a
-      # minute, and the JVM tests read none of it.
-      - working-directory: app/android
-        run: gradle --stacktrace :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug
+      # minute, and the JVM tests read none of it. A scoped run narrows the suite instead.
+      - name: Unit tests
+        working-directory: app/android
+        env:
+          JVM_FILTER: ${{ inputs.jvm_filter }}
+        run: |
+          set -euo pipefail
+          if [ -n "${JVM_FILTER:-}" ]; then
+            gradle --stacktrace :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug \
+              --tests "$JVM_FILTER"
+          else
+            gradle --stacktrace :app:testArm64DebugUnitTest -x :app:compileFlutterBuildArm64Debug
+          fi
 
   # Two minutes that need kotlinc and a JVM but nothing of Flutter or Gradle: on a runner of
   # its own they come off the Android job, the longest one left.
