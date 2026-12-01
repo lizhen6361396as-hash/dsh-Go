@@ -40,6 +40,18 @@ class AgyController extends ChangeNotifier {
   Future<void>? _opening;
   bool _loadSessionAvailable = false;
 
+  /// The session this page expects to find again. Leaving the page keeps the child (and its
+  /// session) alive, so reopening must reattach to that same session instead of stopping it —
+  /// the same rule Pi follows when its conversation outlives the screen.
+  String? _preferredSessionId;
+
+  /// Names the session a reopening page wants to continue, before [open].
+  void preferSession(String? id) {
+    if (id == null || id.isEmpty) return;
+    _preferredSessionId = id;
+    _sessionId = id;
+  }
+
   AgyPhase get phase => _phase;
   String? get sessionId => _sessionId;
   String? get error => _error;
@@ -86,6 +98,15 @@ class AgyController extends ChangeNotifier {
         return;
       }
       _adoptStatus(state);
+      if (state == 'running' && _preferredSessionId != null &&
+          stringOf(status['sessionId']) == _preferredSessionId) {
+        // Still our session: keep it, its turn and its history. Nothing is stopped and no
+        // second session is created, so a page that came back finds its conversation.
+        _sessionId = _preferredSessionId;
+        _setPhase(AgyPhase.ready);
+        notifyListeners();
+        return;
+      }
       if (state == 'running') {
         // A page that opens starts its own session: history is only shown by
         // an explicit `loadSession`, never adopted from whatever the host

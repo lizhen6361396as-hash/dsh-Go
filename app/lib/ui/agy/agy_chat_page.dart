@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../agy/agy_controller.dart';
+import '../../agy/agy_history.dart';
 import '../../agy/agy_text.dart';
 import '../../agy/agy_wire.dart';
 import '../chat/composer.dart';
@@ -66,6 +67,10 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
   final ScrollController _scroll = ScrollController();
   int _count = 0;
   List<_AgySessionRef> _sessions = const <_AgySessionRef>[];
+  /// The conversation kept on this device: reopened pages show it while the agent
+  /// catches up (Pi's rule — the rows are the app's, not the agent's).
+  AgyHistory _history = AgyHistory.empty();
+  Timer? _saveDebounce;
 
   @override
   void initState() {
@@ -75,13 +80,7 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
       ..addListener(_changed);
     WidgetsBinding.instance.addObserver(this);
     unawaited(_loadSessions());
-    if (_owned) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(_agy.open().then((_) {
-          if (mounted) unawaited(_rememberCurrent());
-        }));
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_bootstrap()));
   }
 
   @override
@@ -94,6 +93,8 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     // Leaving the page does not end the agy session — the same rule Pi follows: the child, its
     // running turn and its history stay with the process, and the next open reattaches to them.
     // Only the permission card, which must not outlive its screen, is cancelled on the wire.
+    _saveDebounce?.cancel();
+    unawaited(_saveHistory());
     _agy.cancelPendingPermission();
     if (_owned) unawaited(_agy.detach());
     _input.dispose();
@@ -108,8 +109,75 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     }
   }
 
+  /// History first, then the session: the page has to know which session it is
+  /// reopening before it asks the host, or it would stop the running one.
+  Future<void> _bootstrap() async {
+    await _loadHistory();
+    if (!mounted) return;
+    if (_owned) {
+      await _agy.open();
+      if (!mounted) return;
+      unawaited(_rememberCurrent());
+    }
+  }
+
+  Future<void> _loadHistory() async {
+    AgyHistory history = AgyHistory.empty();
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      history = AgyHistory.fromJson(prefs.getString(AgyHistory.storageKey));
+    } catch (_) {
+      // A broken copy is an empty copy; the conversation itself is the agent's.
+    }
+    if (!mounted) return;
+    setState(() => _history = history);
+    final AgyHistorySession? latest = history.latest;
+    if (latest == null) return;
+    _agy.preferSession(latest.id);
+    if (_agy.transcript.isEmpty) {
+      // Shown as history, not as a live turn: no turn is invented here.
+      for (final AgyHistoryRow row in latest.rows) {
+        if (row.isUser) {
+          _agy.transcript.addUser(row.text);
+        } else {
+          _agy.transcript.appendText(row.text);
+          _agy.transcript.finish();
+        }
+      }
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _scheduleSave() {
+    _saveDebounce?.cancel();
+    _saveDebounce = Timer(const Duration(milliseconds: 900), () => unawaited(_saveHistory()));
+  }
+
+  Future<void> _saveHistory() async {
+    final String? id = _agy.sessionId;
+    if (id == null || id.isEmpty) return;
+    if (_agy.transcript.streaming) return;
+    final List<AgyHistoryRow> rows = agyHistoryRowsOf(_agy.transcript.items);
+    if (rows.isEmpty) return;
+    String title = '';
+    for (final _AgySessionRef ref in _sessions) {
+      if (ref.id == id) {
+        title = ref.title;
+        break;
+      }
+    }
+    _history.put(id, title: title, rows: rows, atMs: DateTime.now().millisecondsSinceEpoch);
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(AgyHistory.storageKey, _history.toJson());
+    } catch (_) {
+      // Storage full or unavailable: the next save tries again.
+    }
+  }
+
   void _changed() {
     if (!mounted) return;
+    _scheduleSave();
     final int next = _agy.transcript.items.length + (_agy.permission == null ? 0 : 1);
     final bool follow = next != _count && _atBottom;
     _count = next;
