@@ -213,6 +213,26 @@ abstract final class AgyText {
   static String get turnRefused => _en ? 'agy declined this turn.' : 'agy 拒绝了这一轮。';
   static String get turnFailed => _en ? 'This turn failed.' : '这一轮失败了。';
 
+  // Stopping one turn: the key answers the finger, the agent answers later (or does not).
+  //
+  // Three sentences, because there are three different states and only one of them is a wait:
+  // 「正在停止」 (the stop is on the wire), the timeout notice (the host's window closed while the
+  // agent may still be generating), and the escalation (it ignored the stop — nothing is killed,
+  // the person may stop the process).
+
+  /// The stop was asked for; the agent has not settled yet. Shown on the stop key and the header.
+  static String get stopping => _en ? 'Stopping agy…' : '正在停止 agy…';
+
+  /// The host's turn window closed with no answer: a stop was sent, the turn is not over.
+  static String get turnTimeoutStopping => _en
+      ? 'agy did not answer in time. Sent one stop and waiting for it to finish.'
+      : 'agy 没有在时限内回答，已发送一次停止，等它收尾。';
+
+  /// The agent ignored the stop past the bounded wait. Not a failure of the turn — a decision point.
+  static String get stopEscalatedHint => _en
+      ? 'agy has not stopped yet. Nothing was killed — you can end the whole agy process.'
+      : 'agy 还没停下来。这里不会自动结束它，你可以结束整个 agy 进程。';
+
   // The engine control: the chat card and the engine page's own row.
   static String get startAgy => _en ? 'Start agy' : '启动 agy';
   static String get stopAgy => _en ? 'Stop agy' : '停止 agy';

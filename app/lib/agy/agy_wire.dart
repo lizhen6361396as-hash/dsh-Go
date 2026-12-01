@@ -25,7 +25,11 @@
 //   newSession({cwd?})          -> {ok, sessionId?, configOptions?, error?}
 //   loadSession({sessionId,cwd?}) -> {ok, sessionId?, configOptions?, error?}
 //   prompt({sessionId, text})   -> {ok, sessionId?, stopReason?, cancelled?, error?}
-//   cancel({sessionId})         -> {ok, cancelled?, error?}
+//   cancel({sessionId})         -> {ok, cancelled?, turn, turnId, error?}
+//                                  `turn` says where the turn stands *after* the instruction:
+//                                  "cancelling" = the agent still owes an answer, "idle" = there was
+//                                  nothing left to stop, "stuck" = it already ignored one stop.
+//                                  The process and the session are untouched by a stop.
 //   answer({requestId, optionId, generation}) -> {ok, error?}
 //   setConfigOption({sessionId, configId, value})
 //                               -> {ok, sessionId?, configId?, configOptions?, error?}
@@ -36,6 +40,14 @@
 //
 // Events are maps with `type`:
 //   state              {type, generation, state, reason?, loadSession?}
+//   turn               {type, generation, clientGeneration, sessionId, seq, state, turnId,
+//                       stopReason?}
+//                       The one turn, as the host can prove it: prompting (a turn began — the id
+//                       its settle will carry), cancelling (a session/cancel is on the wire),
+//                       stuck (that stop was ignored past the bounded window; nothing is killed)
+//                       or idle (over, with the agent's own stopReason when there was one).
+//                       `status()` carries the same pair (turn, turnId) so a page that attaches
+//                       mid-turn reads the state instead of inferring it.
 //   update             {type, generation, clientGeneration, sessionId, seq,
 //                       update:{sessionUpdate:"agent_message_chunk", text} |
 //                                {sessionUpdate:"tool_call", toolCallId, title, kind, status} |
@@ -123,6 +135,8 @@ class AgyCallResult {
     this.error,
     this.configOptions,
     this.configId,
+    this.turn,
+    this.turnId,
     AgyLoadReplay? replay,
   }) : _replay = replay;
 
@@ -135,6 +149,8 @@ class AgyCallResult {
       error: failure,
       configOptions: AgyConfigOption.listFrom(json['configOptions']),
       configId: stringOf(json['configId']),
+      turn: stringOf(json['turn']),
+      turnId: intOf(json['turnId']),
       replay: json['replay'] == null ? null : AgyLoadReplay.from(json['replay']),
     );
   }
@@ -150,6 +166,16 @@ class AgyCallResult {
 
   /// Which selector a `setConfigOption` answer changed, as the host echoed it.
   final String? configId;
+
+  /// What the **turn** is doing after this answer (`idle` / `prompting` / `cancelling` / `stuck`).
+  ///
+  /// A `cancel` answer carries it, because the answer to a stop is not the end of the turn: the
+  /// agent may still owe one. Null means the host/build did not say, and the page then waits for
+  /// the `turn` event instead of assuming either way.
+  final String? turn;
+
+  /// The host's id for that turn: the same id a later `turn` event carries.
+  final int? turnId;
 
   /// The history a `session/load` replayed, as that load's own answer carried it.
   ///
@@ -397,6 +423,15 @@ sealed class AgyEvent {
           sessionId: sessionId,
           requestId: stringOf(json['requestId']) ?? '',
         );
+      case 'turn':
+        return AgyTurnEvent(
+          generation: generation,
+          seq: seq,
+          sessionId: sessionId,
+          state: stringOf(json['state']) ?? 'unknown',
+          turnId: intOf(json['turnId']),
+          stopReason: stringOf(json['stopReason']),
+        );
       case 'fault':
         return AgyErrorEvent(
           generation: generation,
@@ -436,6 +471,28 @@ class AgyStateEvent extends AgyEvent {
 
   final String state;
   final String? detail;
+}
+
+/// The host's own view of the one turn, as it changes.
+///
+/// This is state, not a chat row: it answers "is the turn still the agent's?" without claiming
+/// anything about the transcript. [AgyTurnEvent.state] is `prompting` (a turn began, [turnId] is the
+/// id its settle will carry), `cancelling` (a `session/cancel` is on the wire), `stuck` (the agent
+/// ignored that stop past the bounded window) or `idle` (the turn is over, with the agent's own
+/// [stopReason] when it gave one).
+class AgyTurnEvent extends AgyEvent {
+  const AgyTurnEvent({
+    required super.generation,
+    required super.seq,
+    required super.sessionId,
+    required this.state,
+    this.turnId,
+    this.stopReason,
+  });
+
+  final String state;
+  final int? turnId;
+  final String? stopReason;
 }
 
 class AgyUpdateEvent extends AgyEvent {

@@ -79,4 +79,15 @@ object AgyAcpState {
      * pretending the session is merely offline. `status.exitCode` carries how it went.
      */
     const val FAILED = "failed"
+
+    /**
+     * The turn values `status.turn` and a `turn` event carry.
+     *
+     * A turn is not the process and not the session: `running` may hold a turn that timed out and
+     * is still generating, so the page reads these instead of inferring one from the other.
+     */
+    const val TURN_IDLE = "idle"
+    const val TURN_PROMPTING = "prompting"
+    const val TURN_CANCELLING = "cancelling"
+    const val TURN_STUCK = "stuck"
 }

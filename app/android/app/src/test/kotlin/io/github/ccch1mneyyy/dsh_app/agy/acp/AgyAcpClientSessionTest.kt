@@ -208,7 +208,15 @@ class AgyAcpClientSessionTest {
         assertTrue(result is AgyCall.Err)
         assertEquals(AgyFailure.Timeout, (result as AgyCall.Err).failure)
         assertEquals("the agent may still be running it", AgyAcpClient.Phase.PROMPTING, harness.client.phase)
-        assertFalse("nothing was re-sent", harness.process.drainClientRecords().isNotEmpty())
+        // The window closed, not the turn. The only record after it is the one `session/cancel`
+        // that asks the agent to stop: the prompt is never re-sent, and the turn stays open until
+        // that answer (or a person's process stop) settles it.
+        val after = harness.process.drainClientRecords()
+        assertEquals(1, after.size)
+        val cancel = JSONObject(after[0])
+        assertEquals(AcpMessages.METHOD_CANCEL, cancel.optString("method"))
+        assertEquals("s1", cancel.optJSONObject("params")!!.optString("sessionId"))
+        assertEquals(AgyTurnMachine.Phase.CANCELLING, harness.client.turnPhase())
     }
 
     @Test
