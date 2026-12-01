@@ -41,6 +41,43 @@
 | `companion-*`（usage-receipts、lookup-answer-window、compare-output-window、screen-image、screen-piai-image、agent-model-call、public-lookup-observer、task-approval-cause、find-drafts-files、read-file-capacity、receipt-file-bytes） | 多数锚在**我们自己的**前序插入块上（如 `recallDrivers`、`prepareCompanionAuxiliaryCall`），需要按 rc.5 的链重新排序/重锚 |
 | `ohos-web-converter-lazy.diff` | `dsh-tool-web/lib/index.js` 的 turndown 注释与实例构造漂移 |
 
+
+## Android rc.5 出包流程（显式、可选，默认仍是 rc.1）
+
+`build-runtime.sh` 的 `DSH_VERSION` 默认值**没有改动**（OHOS 的 `measure.sh` 与其它调用方都继承它）；
+rc.5 走显式包装脚本：
+
+```sh
+runtime/tools/build-android-rc5.sh              # 两个 ABI，layered（base + engine）
+runtime/tools/build-android-rc5.sh arm64-v8a    # 单个 ABI
+```
+
+脚本先做两项离线预检，任一失败则不开始构建：
+
+1. `runtime/tools/rc5-android-identity.py` —— 从 **锁定的输入**（Ubuntu base 摘要、`locks/ubuntu-noble-*.json`
+   里 extra deb 的摘要、Python 摘要）重算 `upgrade_descriptor`，断言：
+   * 该描述符的参数里**没有** DSH 版本 / npm 锁 / 补丁集（源码级检查）；
+   * `paths` 与 App 的 `EngineUpgrade.kt` 里的 `ENGINE_PATHS` 逐一相同（15 条）；
+   * baseId 与传给它的 DSH 版本无关（同一组输入换版本重算完全一致）。
+   实测（2026-12-01）：
+   `arm64-v8a baseId=4e5b05da…fc38`，`x86_64 baseId=9d8240d4…3dea64`，两条 `paths` 均与 App 一致。
+2. 逐补丁检查该版本是否“有 pin 或已退役”：当前 229 个选中 / 14 个退役 / **0 个无 pin**。
+
+构建完成后脚本打印每个 ABI 的 `runtimeVersion` / `dshVersion` / `manifest.upgrade.baseId`，
+与已装 rootfs 的 `etc/dsh-app/runtime.json` 对比即可确认是“原地替换引擎路径”（不搬 `/root`、不重建系统、无需卸载）。
+
+## 发布就绪度（明确结论）
+
+**未达发布就绪**，原因是手机通道的功能缺口（不是构建问题）：
+`phone-caller`（`_meta["dsh-go/phone-caller"]`：`{v:1, sessionId, runId, callId}`）与
+`phone-run-end{,-schema,-retry,-live-retry}` 因 rc.5 重写 `dsh-mcp-client` 而未移植，
+`companion-signals` 依赖同一个 `phoneCaller` 采集器。三者合计移除的是“工具调用归属 + run 结束回收”这层事实，
+不是审批/沙箱门槛（本轮未改动任何审批/授权/沙箱行为）。要恢复需按新 `mcp-client`
+（`callTool` 为 async 包装、无模块级 `opts`、`StdioConfigInput` 扩展到
+`startupTimeoutMs`/`closeTimeoutMs`/`expandTemplates`）重新设计，或由使用方明确接受该缺口。
+
+OHOS 目标未移植：`--target ohos --record` 在 `ohos-mcp-stdio-unavailable.diff` 处失败（同一处 mcp-client 重写）。
+
 ## 已登记退役（rc.5，附理由）
 
 * 上游已覆盖：`office-converter-lazy`（包被删，`dsh-office-kit` 自己懒加载）、
