@@ -108,6 +108,19 @@ class MainActivity : FlutterActivity() {
         finishAssistantYield(true)
     }
 
+    /**
+     * The app is leaving for good, not being recreated: the `agy acp` child is this app's own
+     * process, and it must not outlive the only surface that can approve what it asks for. A
+     * configuration change keeps the cached Flutter engine (and its session), so only a finishing
+     * activity stops the child.
+     */
+    override fun onDestroy() {
+        if (isFinishing) {
+            runCatching { io.github.ccch1mneyyy.dsh_app.agy.AgyAcpHost.shutdown(applicationContext, "app_exit") }
+        }
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         io.github.ccch1mneyyy.dsh_app.companion.CompanionNotices.get(this).refreshBinding()

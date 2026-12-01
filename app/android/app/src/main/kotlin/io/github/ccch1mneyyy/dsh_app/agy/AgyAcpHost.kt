@@ -1,0 +1,583 @@
+package io.github.ccch1mneyyy.dsh_app.agy
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyAcpClient
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyAgentInfo
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyCall
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyFault
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyPermissionReply
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyPermissionRequest
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyTurn
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyUpdate
+import io.github.ccch1mneyyy.dsh_app.runtime.RuntimeManifest
+import java.io.File
+import java.util.ArrayDeque
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * The one `agy acp` session this app runs: a **process owner** and a channel adapter, nothing more.
+ *
+ * Division of labour:
+ *
+ *  - this object spawns the stock `agy acp` inside the app's own rootfs, keeps its lifecycle
+ *    record, stops exactly that identity, and translates the client's typed results and events
+ *    onto the Flutter channel;
+ *  - `acp.AgyAcpClient` owns the pipes, the JSON-RPC framing, the ACP session state and the pending
+ *    permission table. This object never reads the child's stdout, never parses ACP, and has no raw
+ *    `send`.
+ *
+ * What the host still enforces is what a process owner can prove: which **generation** an answer
+ * belongs to, and that an approval is **one-time** ([AgyAcpPolicy.optionAllowed]). Nothing is ever
+ * approved by default; an unanswered request expires inside the client, which cancels it. A fresh
+ * Flutter attachment forgets every pending request, so an approval given before an activity
+ * recreation can never be replayed into the next one.
+ */
+object AgyAcpHost {
+    /** One process, one client, one generation. Replaced wholesale; never patched in place. */
+    private class Session(
+        val generation: Long,
+        val owner: AgyAcpProcess,
+        val spawned: AgyAcpProcess.Spawned,
+        val client: AgyAcpClient,
+        val startedAtMs: Long,
+    ) {
+        /** requestId → (optionId → kind): the host's own copy of the one-time rule. */
+        val optionKinds = ConcurrentHashMap<String, Map<String, String>>()
+
+        @Volatile
+        var closing = false
+    }
+
+    private val lock = Any()
+    private val main = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var live: Session? = null
+
+    @Volatile
+    private var starting = false
+
+    @Volatile
+    private var stopping = false
+
+    @Volatile
+    private var epoch = 0L
+
+    @Volatile
+    private var sink: ((Map<String, Any?>) -> Unit)? = null
+
+    @Volatile
+    private var lastExit: Int? = null
+
+    @Volatile
+    private var lastAgent: AgyAgentInfo? = null
+
+    // ── outbox ───────────────────────────────────────────────────────────────────────
+    private val outbox = ArrayDeque<Map<String, Any?>>()
+    private var outboxChars = 0
+    private var draining = false
+
+    @Volatile
+    private var emitted = 0L
+
+    @Volatile
+    private var dropped = 0L
+
+    @Volatile
+    private var permissionEvents = 0L
+
+    @Volatile
+    private var refusedAnswers = 0L
+
+    private const val MAX_EVENTS = 2_048
+    private const val MAX_EVENT_CHARS = 1 shl 20
+
+    private val drainRunnable = Runnable { drain() }
+
+    // ── read-only surface ────────────────────────────────────────────────────────────
+
+    fun caps(): Map<String, Any?> = linkedMapOf(
+        "protocol" to 1,
+        "frame" to "lf",
+        "method" to AgyAcpChannel.METHODS,
+        "events" to AgyAcpChannel.EVENTS,
+        "agent" to AgyAcpPolicy.AGENT_GUEST_PATH,
+        "env" to AgyAcpPolicy.ENV_NAMES,
+        "permissions" to "explicit",
+        "options" to listOf("allow_once", "reject_once"),
+        // Resuming only through the client's own `resumeSession`, only for a session the person
+        // picked, and only when the agent advertised `session/load`.
+        "loadSession" to (lastAgent?.loadSession == true),
+        "timeouts" to linkedMapOf(
+            "startMs" to AgyAcpPolicy.START_TIMEOUT_MS,
+            "newSessionMs" to AgyAcpPolicy.NEW_SESSION_TIMEOUT_MS,
+            "promptMs" to AgyAcpPolicy.PROMPT_TIMEOUT_MS,
+            "minMs" to AgyAcpPolicy.MIN_TIMEOUT_MS,
+            "maxMs" to AgyAcpPolicy.MAX_TIMEOUT_MS,
+        ),
+    )
+
+    fun status(): Map<String, Any?> {
+        val session = live
+        val state = when {
+            session != null -> AgyAcpState.RUNNING
+            starting -> AgyAcpState.STARTING
+            stopping -> AgyAcpState.STOPPING
+            else -> AgyAcpState.STOPPED
+        }
+        return linkedMapOf(
+            "ok" to true,
+            "state" to state,
+            "generation" to (session?.generation ?: epoch),
+            "pid" to session?.spawned?.identity?.pid,
+            "sinceMs" to session?.startedAtMs,
+            "sessionId" to session?.client?.sessionId,
+            "exitCode" to lastExit,
+            "agent" to lastAgent?.let {
+                linkedMapOf(
+                    "protocolVersion" to it.protocolVersion,
+                    "name" to it.agentName,
+                    "loadSession" to it.loadSession,
+                    "authMethods" to it.authMethods,
+                )
+            },
+        )
+    }
+
+    fun diagnostics(): Map<String, Any?> = linkedMapOf(
+        "running" to (live != null),
+        "generation" to (live?.generation ?: epoch),
+        "events" to linkedMapOf("emitted" to emitted, "dropped" to dropped),
+        "permissions" to linkedMapOf("requests" to permissionEvents, "refused" to refusedAnswers),
+        // The child's stderr belongs to the protocol client; no tail is kept here.
+        "stderr" to "client",
+    )
+
+    fun attachSink(listener: ((Map<String, Any?>) -> Unit)?) {
+        sink = listener
+    }
+
+    /** A fresh Flutter attachment: every approval of the previous one is forgotten. */
+    fun onClientAttached() {
+        live?.optionKinds?.clear()
+    }
+
+    /** No sink: the child keeps running, but nothing can be approved until a client re-attaches. */
+    fun onClientDetached() {
+        live?.optionKinds?.clear()
+    }
+
+    // ── lifecycle ────────────────────────────────────────────────────────────────────
+
+    /** Starts the one session. A running or transitioning session is refused, never restarted. */
+    fun start(context: Context): Map<String, Any?> {
+        val app = context.applicationContext
+        synchronized(lock) {
+            if (live != null) {
+                return status() + linkedMapOf(
+                    "ok" to false,
+                    "error" to error(AgyAcpCodes.BUSY, "agy 已经在运行"),
+                )
+            }
+            if (starting || stopping) {
+                return status() + linkedMapOf(
+                    "ok" to false,
+                    "error" to error(AgyAcpCodes.STARTING, "agy 正在切换状态"),
+                )
+            }
+            starting = true
+        }
+        try {
+            val manifest = runCatching { RuntimeManifest.load(app) }.getOrNull()
+                ?: return fail(AgyAcpCodes.ROOTFS_UNAVAILABLE, "运行时清单不可用")
+            val rootfs = File(app.filesDir, "runtime/rootfs")
+            val owner = AgyAcpProcess(app, manifest, rootfs)
+            val spawned = try {
+                owner.start()
+            } catch (failure: AgyAcpFailure) {
+                return fail(failure.code, "agy 启动失败")
+            } catch (_: Exception) {
+                return fail(AgyAcpCodes.START_FAILED, "agy 启动失败")
+            }
+            // Recorded before anything else can reap it: the engine's cleanup leaves it alone.
+            AgyAcpRecord.write(app, manifest, rootfs, spawned.identity)
+            val generation = synchronized(lock) { ++epoch }
+            lastExit = null
+            lastAgent = null
+            val session = Session(generation, owner, spawned, createClient(spawned, generation), System.currentTimeMillis())
+            // Published before `initialize` so a permission request cannot arrive before its
+            // session is known; the client's own generation is the one its events carry.
+            live = session
+            val call = runCatching { session.client.start() }.getOrNull()
+            val agent = (call as? AgyCall.Ok)?.value as? AgyAgentInfo
+            if (agent == null) {
+                stopSession(app, session, "start_failed")
+                return fail(AgyAcpCodes.START_FAILED, "agy 没有完成握手")
+            }
+            lastAgent = agent
+            publish(
+                linkedMapOf(
+                    "type" to "state",
+                    "state" to AgyAcpState.RUNNING,
+                    "generation" to generation,
+                    "loadSession" to agent.loadSession,
+                ),
+            )
+            return status()
+        } finally {
+            synchronized(lock) { starting = false }
+        }
+    }
+
+    fun stop(context: Context): Map<String, Any?> {
+        val session = live ?: return notRunning()
+        stopSession(context.applicationContext, session, "stopped")
+        return status()
+    }
+
+    /** App exit (activity finishing, engine detached): the child must not outlive the host. */
+    fun shutdown(context: Context, reason: String) {
+        val session = live ?: return
+        stopSession(context.applicationContext, session, reason)
+    }
+
+    /** Next app start: reclaim a child whose app process died without stopping it. */
+    fun reclaimOnLaunch(context: Context) {
+        val app = context.applicationContext
+        if (live != null) return
+        val reclaimed = runCatching { AgyAcpRecord.reclaim(app) }.getOrDefault(false)
+        if (reclaimed) lastExit = -1
+    }
+
+    private fun stopSession(context: Context, session: Session, reason: String) {
+        synchronized(lock) {
+            if (live !== session) return
+            live = null
+            stopping = true
+        }
+        session.closing = true
+        session.optionKinds.clear()
+        // The client closes the pipes and reaps the child; the owner stops the identity it started
+        // and escalates only if that process is somehow still alive.
+        runCatching { session.client.close() }
+        runCatching { session.owner.stop(session.spawned) }
+        lastExit = runCatching { session.spawned.process.takeIf { !it.isAlive }?.exitValue() }.getOrNull()
+        AgyAcpRecord.clear(context)
+        publish(
+            linkedMapOf(
+                "type" to "state",
+                "state" to AgyAcpState.STOPPED,
+                "generation" to session.generation,
+                "reason" to reason,
+            ),
+        )
+        synchronized(lock) { stopping = false }
+    }
+
+    // ── typed operations ─────────────────────────────────────────────────────────────
+
+    /** Creates the agent session the chat will use. No prompt is sent here. */
+    fun newSession(context: Context, cwd: String?): Map<String, Any?> {
+        val session = live ?: return notRunning()
+        val directory = cwd?.takeIf { it.startsWith("/") } ?: AgyAcpPolicy.GUEST_HOME
+        val call = runCatching { session.client.newSession(directory) }.getOrNull()
+            ?: return failure(AgyAcpCodes.STATE, "agy 会话无法创建")
+        val id = (call as? AgyCall.Ok)?.value as? String
+            ?: return failureOf(call)
+        return linkedMapOf("ok" to true, "sessionId" to id, "error" to null)
+    }
+
+    /**
+     * Resumes **one** stored agent session the person picked, through the client's own
+     * `resumeSession`. Nothing is generated, edited or replayed: if the agent did not advertise
+     * `session/load`, the client refuses and so does the channel.
+     */
+    fun loadSession(context: Context, sessionId: String?, cwd: String?): Map<String, Any?> {
+        val session = live ?: return notRunning()
+        val id = sessionId?.takeIf { it.isNotBlank() } ?: return invalid("缺少会话标识")
+        if (lastAgent?.loadSession != true) {
+            return failure(AgyAcpCodes.UNSUPPORTED_CAPABILITY, "agy 没有声明支持恢复会话")
+        }
+        val directory = cwd?.takeIf { it.startsWith("/") } ?: AgyAcpPolicy.GUEST_HOME
+        val call = runCatching { session.client.resumeSession(id, directory) }.getOrNull()
+            ?: return failure(AgyAcpCodes.STATE, "agy 无法恢复这个会话")
+        val resumed = (call as? AgyCall.Ok)?.value as? String
+            ?: return failureOf(call)
+        return linkedMapOf("ok" to true, "sessionId" to resumed, "error" to null)
+    }
+
+    /** One prompt for the visible session. The host never composes, edits or replays prompts. */
+    fun prompt(context: Context, sessionId: String?, text: String?): Map<String, Any?> {
+        val session = live ?: return notRunning()
+        val prompt = text?.takeIf { it.isNotBlank() } ?: return invalid("提示内容为空")
+        sessionId?.takeIf { it.isNotBlank() }?.let { expected ->
+            // A prompt belongs to the session the person is looking at: a different id is refused,
+            // never redirected into whatever session happens to be current.
+            if (session.client.sessionId != null && expected != session.client.sessionId) {
+                return invalid("会话标识与当前会话不一致")
+            }
+        }
+        val call = runCatching { session.client.sendPrompt(prompt) }.getOrNull()
+            ?: return failure(AgyAcpCodes.STATE, "agy 无法接收提示")
+        val turn = (call as? AgyCall.Ok)?.value as? AgyTurn
+            ?: return failureOf(call)
+        return linkedMapOf(
+            "ok" to true,
+            "sessionId" to session.client.sessionId,
+            "stopReason" to turn.stopReason,
+            "cancelled" to turn.cancelled,
+            "error" to null,
+        )
+    }
+
+    fun cancel(context: Context): Map<String, Any?> {
+        val session = live ?: return notRunning()
+        val cancelled = runCatching { session.client.cancelTurn() }.getOrDefault(false)
+        return linkedMapOf("ok" to true, "cancelled" to cancelled, "error" to null)
+    }
+
+    /**
+     * Answers one permission request, exactly once, for the generation it was raised in.
+     *
+     * [requestId] is the opaque `"<generation>:<request id>"` string the permission event carried.
+     * A null [optionId] means "no option" — the sheet was dismissed — and is sent as a
+     * cancellation, never as an allow. The client keeps the definitive one-time check; the host
+     * repeats it so a stale or hand-written channel message cannot get further than a refusal.
+     */
+    fun answer(context: Context, requestId: String?, optionId: String?, generation: Long): Map<String, Any?> {
+        val session = live ?: return notRunning()
+        AgyAcpPolicy.answerReason(requestId, generation, session.generation)?.let { code ->
+            refusedAnswers++
+            return failure(code, "这次授权已经失效")
+        }
+        val parts = requestId!!.split(':', limit = 3)
+        if (parts.size != 3 || parts[0].toLongOrNull() != session.generation) {
+            refusedAnswers++
+            return failure(AgyAcpCodes.PERMISSION_STALE, "这次授权已经失效")
+        }
+        val clientGeneration = parts[1].toLongOrNull()
+        val raw = parts[2]
+        if (clientGeneration == null || raw.isBlank()) {
+            refusedAnswers++
+            return failure(AgyAcpCodes.PERMISSION_STALE, "这次授权已经失效")
+        }
+        if (optionId != null) {
+            val kind = session.optionKinds[raw]?.get(optionId)
+            AgyAcpPolicy.optionRefusal(kind)?.let { code ->
+                refusedAnswers++
+                return failure(code, "首版只允许一次性授权")
+            }
+        }
+        val reply = runCatching {
+            session.client.answerPermission(raw, optionId, clientGeneration)
+        }.getOrNull() ?: return failure(AgyAcpCodes.STATE, "agy 当前无法处理这次授权")
+        // One answer per request: the entry goes away whatever the client decided.
+        session.optionKinds.remove(raw)
+        return when (reply) {
+            is AgyPermissionReply.Refused -> {
+                refusedAnswers++
+                failure(reply.code, "这次授权没有被接受")
+            }
+            else -> linkedMapOf("ok" to true, "error" to null)
+        }
+    }
+
+    // ── client wiring ────────────────────────────────────────────────────────────────
+
+    private fun createClient(spawned: AgyAcpProcess.Spawned, generation: Long): AgyAcpClient =
+        AgyAcpClient(spawned.process, listenerFor(generation))
+
+    /**
+     * The listener maps the client's **typed** callbacks onto the channel's typed events.
+     *
+     * The generation on every event is the client's own session generation — the one an answer
+     * must name — so an approval can only ever land in the session it was raised in.
+     */
+    private fun listenerFor(generation: Long): AgyAcpClient.Listener {
+        var seq = 0L
+        return object : AgyAcpClient.Listener {
+            override fun onUpdate(update: AgyUpdate, sessionId: String, generation: Long) {
+                val typed = when (update) {
+                    is AgyUpdate.Text -> linkedMapOf(
+                        "sessionUpdate" to "agent_message_chunk",
+                        "from" to update.from.name.lowercase(),
+                        "text" to update.text,
+                    )
+                    is AgyUpdate.ToolCall -> linkedMapOf(
+                        "sessionUpdate" to "tool_call",
+                        "toolCallId" to update.toolCallId,
+                        "title" to update.title,
+                        "kind" to update.kind,
+                        "status" to update.status,
+                    )
+                    is AgyUpdate.Plan -> linkedMapOf(
+                        "sessionUpdate" to "plan",
+                        "entries" to update.entries,
+                    )
+                    is AgyUpdate.Other -> linkedMapOf(
+                        "sessionUpdate" to "other",
+                        "kind" to update.kind,
+                    )
+                }
+                publish(
+                    linkedMapOf(
+                        "type" to "update",
+                        "generation" to generation,
+                        "sessionId" to sessionId,
+                        "seq" to ++seq,
+                        "update" to typed,
+                    ),
+                )
+            }
+
+            override fun onPermissionRequest(request: AgyPermissionRequest) {
+                val session = live ?: return
+                val options = request.options.map { option ->
+                    linkedMapOf(
+                        "optionId" to option.optionId,
+                        "kind" to option.kind,
+                        "label" to option.name,
+                    )
+                }
+                session.optionKinds[request.requestId] = request.options.associate { it.optionId to it.kind }
+                permissionEvents++
+                publish(
+                    linkedMapOf(
+                        "type" to "permission",
+                        "generation" to session.generation,
+                        "clientGeneration" to request.generation,
+                        "sessionId" to request.sessionId,
+                        // Opaque to Flutter: host epoch (a restart can never be replayed into) +
+                        // client generation (the client's own stamp) + its request id.
+                        "requestId" to "${session.generation}:${request.generation}:${request.requestId}",
+                        // Title, id and kind are the bounded context a person needs to decide;
+                        // nothing is inferred beyond what the agent already said.
+                        "toolCall" to linkedMapOf(
+                            "toolCallId" to request.toolCallId,
+                            "title" to request.title,
+                            "kind" to request.kind,
+                        ),
+                        "options" to options,
+                        "durableOptions" to request.durableOptions,
+                        "expiresAtMs" to (System.currentTimeMillis() + AgyAcpPolicy.PERMISSION_DEADLINE_MS),
+                    ),
+                )
+            }
+
+            override fun onPermissionExpired(requestId: String) {
+                val session = live ?: return
+                session.optionKinds.remove(requestId)
+                publish(
+                    linkedMapOf(
+                        "type" to "permission_expired",
+                        "generation" to session.generation,
+                        "requestId" to "${session.generation}:$generation:$requestId",
+                    ),
+                )
+            }
+
+            override fun onUnsupportedRequest(method: String) {
+                // A server request this app does not implement (fs, terminal). The method name is
+                // a protocol constant, not content, so it is safe to name.
+                publish(
+                    linkedMapOf(
+                        "type" to "unsupported_request",
+                        "generation" to generation,
+                        "method" to method,
+                    ),
+                )
+            }
+
+            override fun onFault(fault: AgyFault) {
+                publish(
+                    linkedMapOf(
+                        "type" to "fault",
+                        "generation" to generation,
+                        "code" to AgyAcpCodes.FAULT,
+                        // A generic sentence: the fault's own detail stays in the client.
+                        "kind" to fault.kind.name,
+                        "message" to "agy 协议层报告了错误",
+                    ),
+                )
+            }
+        }
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────────────────────
+
+    private fun failureOf(call: AgyCall<*>): Map<String, Any?> = when (call) {
+        is AgyCall.Ok -> failure(AgyAcpCodes.PROTOCOL, "agy 的响应无法读取")
+        is AgyCall.Err -> failureOf(call.failure)
+    }
+
+    /**
+     * Maps a protocol failure onto the app's vocabulary with one generic sentence.
+     *
+     * Structural on purpose (the failure's own class name): a `detail` string may carry wire text,
+     * and the person needs something they can act on, not a transcript. The client keeps the detail.
+     */
+    private fun failureOf(failure: Any): Map<String, Any?> {
+        val name = failure::class.simpleName.orEmpty()
+        val (code, message) = when {
+            name.contains("Rejected", ignoreCase = true) -> AgyAcpCodes.REJECTED to "agy 拒绝了这次请求"
+            name.contains("Transport", ignoreCase = true) -> AgyAcpCodes.TRANSPORT to "与 agy 的管道已经断开"
+            name.contains("Protocol", ignoreCase = true) -> AgyAcpCodes.PROTOCOL to "agy 的响应无法解析"
+            name.contains("Timeout", ignoreCase = true) -> AgyAcpCodes.TIMEOUT to "等待 agy 响应超时"
+            else -> AgyAcpCodes.STATE to "agy 当前无法执行这个操作"
+        }
+        return failure(code, message)
+    }
+
+    private fun notRunning(): Map<String, Any?> =
+        linkedMapOf("ok" to false, "error" to error(AgyAcpCodes.NOT_RUNNING, "agy 没有在运行"))
+
+    private fun invalid(message: String): Map<String, Any?> =
+        linkedMapOf("ok" to false, "error" to error(AgyAcpCodes.INVALID_ARGUMENT, message))
+
+    private fun fail(code: String, message: String): Map<String, Any?> =
+        status() + linkedMapOf("ok" to false, "error" to error(code, message))
+
+    private fun failure(code: String, message: String): Map<String, Any?> =
+        linkedMapOf("ok" to false, "error" to error(code, message))
+
+    private fun error(code: String, message: String): Map<String, Any?> =
+        linkedMapOf("code" to code, "message" to message)
+
+    /**
+     * Publishes one event, oldest-first when the sink is slower than the agent.
+     *
+     * A full outbox drops its **oldest** event and counts it (`diagnostics.events.dropped`): a
+     * transcript is a stream, and blocking the reader to preserve an ancient chunk would stall the
+     * agent instead. Everything dropped is counted, so nothing is lost silently.
+     */
+    private fun publish(event: Map<String, Any?>) {
+        synchronized(outbox) {
+            val size = event.toString().length
+            while (outbox.isNotEmpty() && (outbox.size >= MAX_EVENTS || outboxChars + size > MAX_EVENT_CHARS)) {
+                val evicted = outbox.removeFirst()
+                outboxChars -= evicted.toString().length
+                dropped++
+            }
+            outbox.add(event)
+            outboxChars += size
+        }
+        emitted++
+        if (!draining) {
+            draining = true
+            main.post(drainRunnable)
+        }
+    }
+
+    private fun drain() {
+        val events = ArrayList<Map<String, Any?>>()
+        synchronized(outbox) {
+            while (outbox.isNotEmpty()) events.add(outbox.removeFirst())
+            outboxChars = 0
+        }
+        draining = false
+        val target = sink ?: return
+        for (event in events) runCatching { target(event) }
+    }
+}

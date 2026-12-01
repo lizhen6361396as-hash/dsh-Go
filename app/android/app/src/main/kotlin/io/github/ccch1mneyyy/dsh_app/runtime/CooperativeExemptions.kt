@@ -53,7 +53,10 @@ object CooperativeExemptions {
      */
     fun delegatedRecords(context: Context): List<HostRecord> {
         val dir = File(context.filesDir, "pi")
-        return listOf("delegated.child.dsh", "delegated.child.pi", "delegated.child").mapNotNull { name ->
+        // "delegated.child.agy" is the agy ACP session's record (written by agy.AgyAcpRecord):
+        // same codec, same fingerprint rule, one more identity the cleanup must leave alone.
+        return listOf("delegated.child.dsh", "delegated.child.pi", "delegated.child.agy", "delegated.child")
+            .mapNotNull { name ->
             try {
                 HostRecordCodec.decode(File(dir, name).takeIf { it.isFile }?.readText())
             } catch (_: Exception) {

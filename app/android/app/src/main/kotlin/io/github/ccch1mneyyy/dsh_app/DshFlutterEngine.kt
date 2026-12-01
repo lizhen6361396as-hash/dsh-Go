@@ -62,6 +62,9 @@ object DshFlutterEngine {
             // Pi rpc subprocess seam (`dsh/pi` + `dsh/pi/events`): its own child in the same
             // rootfs, independent of the engine's lifecycle.
             engine.plugins.add(io.github.ccch1mneyyy.dsh_app.pi.PiPlugin())
+            // agy ACP session (`dsh/agy_acp` + `dsh/agy_acp/events`): its own stock `agy acp`
+            // child in the same rootfs, independent of both DSH and Pi.
+            engine.plugins.add(io.github.ccch1mneyyy.dsh_app.agy.AgyAcpPlugin())
             // A disconnect can arrive after MainActivity has detached from this cached engine.
             MethodChannel(
                 engine.dartExecutor.binaryMessenger, "io.github.ccch1mneyyy.dsh_app/remote_background",
