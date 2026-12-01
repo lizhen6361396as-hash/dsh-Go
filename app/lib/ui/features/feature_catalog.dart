@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart' show PluginBundle;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -274,13 +275,15 @@ final featureSections = <FeatureSection>[
       icon: AppIcons.mention,
       action: _backToChat,
     ),
-    FeatureItem.localized(
-      id: 'agy',
-      title: (_) => AgyText.entryTitle,
-      summary: (_) => AgyText.featureSummary,
-      icon: AppIcons.bot,
-      native: (_) => const AgyChatPage(),
-    ),
+    // agy lives in the phone's local environment: no Android, no entry.
+    if (defaultTargetPlatform == TargetPlatform.android)
+      FeatureItem.localized(
+        id: 'agy',
+        title: (_) => AgyText.entryTitle,
+        summary: (_) => AgyText.featureSummary,
+        icon: AppIcons.bot,
+        native: (_) => const AgyChatPage(),
+      ),
   ]),
   FeatureSection.localized((l10n) => l10n.catalogAutomationSection, [
     FeatureItem.localized(

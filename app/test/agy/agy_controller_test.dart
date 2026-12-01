@@ -6,14 +6,19 @@ import 'dart:async';
 
 import 'package:dsh_app/agy/agy_controller.dart';
 import 'package:dsh_app/agy/agy_wire.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeTransport implements AgyTransport {
   final List<({String method, AgyJson args})> calls = <({String method, AgyJson args})>[];
-  final StreamController<AgyJson> _events = StreamController<AgyJson>.broadcast();
+  final StreamController<AgyJson> _events = StreamController<AgyJson>.broadcast(
+    onCancel: () => log.add('unsubscribe'),
+  );
   final Map<String, AgyJson> replies = <String, AgyJson>{};
+  final List<String> log = <String>[];
   Completer<AgyJson>? prompt;
   int statusCalls = 0;
+  bool throwMissingPlugin = false;
 
   /// What the host reports in `status.agent` once a session started. A cold
   /// host has nothing to report, which is the case the caps lookup must survive.
@@ -21,7 +26,9 @@ class _FakeTransport implements AgyTransport {
 
   @override
   Future<AgyJson> call(String method, [AgyJson arguments = const <String, Object?>{}]) async {
+    if (throwMissingPlugin) throw MissingPluginException('no agy channel');
     calls.add((method: method, args: arguments));
+    if (method == 'stop') log.add('stop');
     if (method == 'prompt' && prompt != null) return prompt!.future;
     if (method == 'status' && !replies.containsKey('status')) {
       statusCalls++;
@@ -45,6 +52,7 @@ class _FakeTransport implements AgyTransport {
 
   @override
   Future<void> dispose() async {
+    log.add('dispose');
     await _events.close();
   }
 }
@@ -239,4 +247,81 @@ void main() {
 
     expect(controller.transcript.items.length, before);
   });
+
+  test('close stops the host before unsubscribing and disposing', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+    await controller.close();
+
+    expect(transport.log, <String>['stop', 'unsubscribe', 'dispose']);
+  });
+
+  test('an already-expired permission card is cleared at once', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    transport.emit(<String, Object?>{
+      'type': 'permission',
+      'generation': 1,
+      'sessionId': 's1',
+      'requestId': 'r1',
+      'options': <Object?>[
+        <String, Object?>{'optionId': 'a', 'kind': 'allow_once'},
+      ],
+      'expiresAtMs': DateTime.now().millisecondsSinceEpoch - 1,
+    });
+    await Future<void>.delayed(Duration.zero);
+
+    expect(controller.permission, isNull, reason: 'a deadline already past leaves no clickable card');
+  });
+
+  test('a stale answer clears the card instead of re-showing a dead button', () async {
+    final _FakeTransport transport = ready();
+    transport.replies['answer'] = <String, Object?>{
+      'ok': false,
+      'error': <String, Object?>{'code': 'agy_permission_stale', 'message': 'stale'},
+    };
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    transport.emit(<String, Object?>{
+      'type': 'permission',
+      'generation': 1,
+      'sessionId': 's1',
+      'requestId': 'r1',
+      'options': <Object?>[
+        <String, Object?>{'optionId': 'a', 'kind': 'allow_once'},
+      ],
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.permission, isNotNull);
+
+    await controller.answer('a');
+    expect(controller.permission, isNull);
+  });
+
+  test('beginSend accepts synchronously so the page clears only a sent draft', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+    transport.prompt = Completer<AgyJson>();
+
+    expect(controller.beginSend('hi'), isTrue);
+    expect(controller.transcript.items.whereType<UserChatItem>().single.text, 'hi');
+
+    final AgyController closed = AgyController(transport: ready());
+    expect(closed.beginSend('hi'), isFalse, reason: 'nothing is accepted before a session exists');
+    expect(closed.transcript.items, isEmpty);
+  });
+
+  test('a missing channel is unavailable, not a failed session', () async {
+    final _FakeTransport transport = ready()..throwMissingPlugin = true;
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    expect(controller.phase, AgyPhase.unavailable);
+  });
+
 }

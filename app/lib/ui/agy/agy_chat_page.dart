@@ -34,13 +34,6 @@ import '../theme/glass.dart';
 import '../theme/shapes.dart';
 import '../theme/theme.dart';
 
-/// Opens agy from anywhere that has a [Navigator].
-Future<void> openAgyChat(BuildContext context, {AgyTransport? transport}) {
-  return Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => AgyChatPage(transport: transport)),
-  );
-}
-
 class AgyChatPage extends StatefulWidget {
   const AgyChatPage({super.key, this.transport});
 
@@ -51,7 +44,7 @@ class AgyChatPage extends StatefulWidget {
   State<AgyChatPage> createState() => _AgyChatPageState();
 }
 
-class _AgyChatPageState extends State<AgyChatPage> {
+class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
   late final AgyController _agy;
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
@@ -62,6 +55,7 @@ class _AgyChatPageState extends State<AgyChatPage> {
   void initState() {
     super.initState();
     _agy = AgyController(transport: widget.transport ?? AgyChannelTransport())..addListener(_changed);
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_loadSessions());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_agy.open().then((_) {
@@ -72,13 +66,21 @@ class _AgyChatPageState extends State<AgyChatPage> {
 
   @override
   void dispose() {
-    unawaited(_agy.shutdown());
-    _agy
-      ..removeListener(_changed)
-      ..dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _agy.removeListener(_changed);
+    // close() stops the host while this page still owns the subscription,
+    // then unsubscribes and disposes; the page itself is gone by then.
+    unawaited(_agy.close());
     _input.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _agy.dropPendingPermission();
+    }
   }
 
   void _changed() {
@@ -103,14 +105,15 @@ class _AgyChatPageState extends State<AgyChatPage> {
     });
   }
 
-  Future<void> _send() async {
+  void _send() {
     final String text = _input.text;
     if (text.trim().isEmpty) return;
     if (!_agy.canSend) return;
+    // Clear only after the controller accepted the text into this session; a
+    // refused send keeps the draft exactly where the person left it.
+    if (!_agy.beginSend(text)) return;
     _input.clear();
     unawaited(_rememberCurrent(title: text.trim().split('\n').first));
-    final bool sent = await _agy.send(text);
-    if (!sent && mounted && _input.text.isEmpty) _input.text = text;
   }
 
   Future<void> _newSession() async {
@@ -282,7 +285,7 @@ class _AgyChatPageState extends State<AgyChatPage> {
                   placeholder: AgyText.placeholder,
                   maxLines: 6,
                   keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
-                  onSend: () => unawaited(_send()),
+                  onSend: _send,
                   onStop: () => unawaited(_agy.cancel()),
                 ),
               ),

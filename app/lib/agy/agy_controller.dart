@@ -35,7 +35,9 @@ class AgyController extends ChangeNotifier {
   int _generation = 0;
   int _seenSeq = -1;
   bool _opened = false;
+  bool _closing = false;
   bool _disposed = false;
+  Future<void>? _opening;
   bool _loadSessionAvailable = false;
 
   AgyPhase get phase => _phase;
@@ -56,13 +58,14 @@ class AgyController extends ChangeNotifier {
     if (_opened) return;
     _opened = true;
     _events = transport.events.listen(_onEvent, onError: _onStreamError);
-    await refresh();
+    _opening = refresh();
+    await _opening;
   }
 
   /// caps → start → status → (newSession when the host has none). This is the
   /// manual retry after a login or a failure too: nothing is ever replayed.
   Future<void> refresh() async {
-    if (_disposed) return;
+    if (_disposed || _closing) return;
     _setPhase(AgyPhase.connecting);
     _clearFailure();
     notifyListeners();
@@ -122,6 +125,9 @@ class AgyController extends ChangeNotifier {
       final String afterState = stringOf(after['state']) ?? '';
       _adoptStatus(afterState);
       await newSession();
+    } on MissingPluginException {
+      // No agy channel on this platform/build: say "unavailable", not "failed".
+      _applyFailure(const AgyFailure(code: 'unavailable'), AgyText.unavailableBody);
     } on PlatformException catch (exception) {
       _applyFailure(
         AgyFailure(code: exception.code, message: exception.message, hint: exception.details?.toString()),
@@ -162,7 +168,7 @@ class AgyController extends ChangeNotifier {
   /// A brand-new session. The page's one explicit "new session" action; it
   /// never loads old history and never re-sends it.
   Future<bool> newSession({String? cwd}) async {
-    if (_disposed) return false;
+    if (_disposed || _closing) return false;
     _permission = null;
     _permissionTimer?.cancel();
     transcript.clear();
@@ -194,7 +200,7 @@ class AgyController extends ChangeNotifier {
   /// prompt: the transcript comes only from the updates the agent sends.
   Future<bool> loadSession(String sessionId) async {
     final String id = sessionId.trim();
-    if (_disposed || id.isEmpty || !_loadSessionAvailable) return false;
+    if (_disposed || _closing || id.isEmpty || !_loadSessionAvailable) return false;
     _permission = null;
     _permissionTimer?.cancel();
     transcript.clear();
@@ -221,14 +227,33 @@ class AgyController extends ChangeNotifier {
 
   /// Sends what the person typed straight to this session. No queue, no slash
   /// commands, no DSH prompt.
-  Future<bool> send(String text) async {
+  ///
+  /// [beginSend] is the page's path: it answers synchronously whether the text
+  /// was accepted, so the composer only clears a draft that really went out.
+  /// [send] keeps the same acceptance rule and returns the turn's outcome for
+  /// tests and other callers.
+  bool beginSend(String text) {
+    final String? session = _acceptSend(text);
+    if (session == null) return false;
+    unawaited(_runPrompt(session, text.trim()));
+    return true;
+  }
+
+  Future<bool> send(String text) {
+    final String? session = _acceptSend(text);
+    if (session == null) return Future<bool>.value(false);
+    return _runPrompt(session, text.trim());
+  }
+
+  String? _acceptSend(String text) {
+    if (_disposed || _closing) return null;
     final String trimmed = text.trim();
     final String? session = _sessionId;
-    if (trimmed.isEmpty || session == null || _phase == AgyPhase.busy) return false;
+    if (trimmed.isEmpty || session == null || _phase == AgyPhase.busy) return null;
     if (_phase != AgyPhase.ready) {
       transcript.addNotice('error', AgyText.notReady);
       notifyListeners();
-      return false;
+      return null;
     }
     transcript.addUser(trimmed);
     _setPhase(AgyPhase.busy);
@@ -236,11 +261,15 @@ class AgyController extends ChangeNotifier {
     _hint = null;
     _failure = null;
     notifyListeners();
+    return session;
+  }
+
+  Future<bool> _runPrompt(String session, String text) async {
     String? stopReason;
     bool accepted = true;
     try {
       final AgyCallResult result = AgyCallResult.from(
-        await transport.call('prompt', <String, Object?>{'sessionId': session, 'text': trimmed}),
+        await transport.call('prompt', <String, Object?>{'sessionId': session, 'text': text}),
       );
       if (!result.ok) {
         accepted = false;
@@ -270,14 +299,34 @@ class AgyController extends ChangeNotifier {
     return accepted;
   }
 
-  /// The page is going away: the host process is not kept alive for nobody.
-  /// A later page starts it again and may explicitly resume a stored session.
+  /// Stops the host process, then lets go of the event stream. The order is
+  /// the point: the host's `stop` is owner-gated, so it must run while this
+  /// page still owns the subscription, never after an unsubscribe.
   Future<void> shutdown() async {
     try {
       await transport.call('stop');
     } catch (_) {
       // Already stopped or the channel is gone: nothing left to do.
     }
+  }
+
+  /// Page close: wait for an in-flight `open`, stop orderly, then unsubscribe
+  /// and dispose. [dispose] stays synchronous for callers that only own local
+  /// state; the page uses this.
+  Future<void> close() async {
+    if (_closing || _disposed) return;
+    _closing = true;
+    try {
+      final Future<void>? opening = _opening;
+      if (opening != null) await opening;
+    } catch (_) {
+      // open() already mapped its failure; closing still has to finish.
+    }
+    await shutdown();
+    await _events?.cancel();
+    await transport.dispose();
+    _disposed = true;
+    super.dispose();
   }
 
   /// Stops the turn that is running. The prompt call comes back by itself.
@@ -321,14 +370,26 @@ class AgyController extends ChangeNotifier {
         // Not foreground / no longer the owner: the request is still the
         // person's to answer when the page is usable again.
         final String code = result.error?.code ?? '';
-        if (code != 'agy_permission_stale' && code != 'agy_permission_always_refused') {
+        // These are terminal for this request: the agent or the app already
+        // dropped it, so re-showing the card would only invite a click that
+        // can never succeed.
+        if (_permissionTerminal(code)) {
+          _permission = null;
+          _permissionTimer?.cancel();
+          transcript.addNotice('error', AgyText.permissionExpiredNotice);
+        } else {
           _permission = request;
         }
         transcript.addNotice('error', _failureText(result.error, AgyText.failedTitle));
         notifyListeners();
       }
     } on PlatformException catch (exception) {
-      _permission = request;
+      if (_permissionTerminal(exception.code)) {
+        _permission = null;
+        transcript.addNotice('error', AgyText.permissionExpiredNotice);
+      } else {
+        _permission = request;
+      }
       transcript.addNotice('error', _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.failedTitle));
       notifyListeners();
     }
@@ -370,11 +431,10 @@ class AgyController extends ChangeNotifier {
       case AgyUpdateEvent(:final AgyUpdate update):
         _applyUpdate(update);
         notifyListeners();
-      case AgyPermissionExpiredEvent(:final String requestId):
-        if (_permission?.requestId == requestId) {
-          _permission = null;
-          _permissionTimer?.cancel();
-        }
+      case AgyPermissionExpiredEvent():
+        // One request at a time: the host's expiry names that request, and a
+        // card must never outlive it (its button would be dead).
+        _terminatePermission(notice: AgyText.permissionExpiredNotice);
         notifyListeners();
       case AgyPermissionEvent permission:
         _permission = permission;
@@ -424,11 +484,32 @@ class AgyController extends ChangeNotifier {
     final int? deadline = request.expiresAtMs;
     if (deadline == null) return;
     final int remaining = deadline - DateTime.now().millisecondsSinceEpoch;
-    if (remaining <= 0) return;
+    if (remaining <= 0) {
+      _terminatePermission(notice: AgyText.permissionExpiredNotice);
+      return;
+    }
     _permissionTimer = Timer(Duration(milliseconds: remaining), () {
-      if (!_disposed) notifyListeners();
+      if (!_disposed) _terminatePermission(notice: AgyText.permissionExpiredNotice);
     });
   }
+
+  /// Removes the one pending card. The answer never gets retried by itself.
+  void _terminatePermission({String? notice}) {
+    if (_permission == null) return;
+    _permission = null;
+    _permissionTimer?.cancel();
+    if (notice != null) transcript.addNotice('error', notice);
+    notifyListeners();
+  }
+
+  /// Lifecycle: a card nobody can see must not survive into the background.
+  void dropPendingPermission() => _terminatePermission(notice: AgyText.permissionDropped);
+
+  static bool _permissionTerminal(String code) =>
+      code == 'agy_permission_stale' ||
+      code == 'agy_permission_unknown_option' ||
+      code == 'agy_permission_always_refused' ||
+      code == 'agy_not_foreground';
 
   void _onStreamError(Object error) {
     if (_disposed) return;
@@ -469,11 +550,6 @@ class AgyController extends ChangeNotifier {
     return message == null || message.isEmpty ? fallback : message;
   }
 
-  static bool? _bool(AgyJson json, String key) {
-    final Object? value = json[key];
-    return value is bool ? value : null;
-  }
-
   @override
   void notifyListeners() {
     if (!_disposed) super.notifyListeners();
@@ -481,6 +557,7 @@ class AgyController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
     _permissionTimer?.cancel();
     unawaited(_events?.cancel());

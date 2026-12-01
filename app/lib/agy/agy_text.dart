@@ -53,6 +53,12 @@ abstract final class AgyText {
   static String get permissionNoOption => _en
       ? 'agy offered no one-time option. Nothing was sent.'
       : 'agy 没有给一次性选项，这里不会代你授权。';
+  static String get permissionExpiredNotice => _en
+      ? 'That permission request expired; agy has to ask again.'
+      : '这次权限请求已过期，agy 会重新询问。';
+  static String get permissionDropped => _en
+      ? 'The app left the foreground, so the pending request was dropped.'
+      : 'App 离开前台，挂起的权限请求已撤销。';
   static String get permissionOnceOnly => _en
       ? 'Only this request. agy has to ask again next time.'
       : '只对这一次有效；下次 agy 还要再问。';
