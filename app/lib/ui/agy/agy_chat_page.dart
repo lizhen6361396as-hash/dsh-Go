@@ -91,11 +91,11 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     // Only a page that created the controller may close it; the shell's
     // controller outlives this widget on purpose. Either way the card on it is
     // cancelled on the wire: a permission prompt must not outlive its screen.
-    if (_owned) {
-      unawaited(_agy.close());
-    } else {
-      _agy.cancelPendingPermission();
-    }
+    // Leaving the page does not end the agy session — the same rule Pi follows: the child, its
+    // running turn and its history stay with the process, and the next open reattaches to them.
+    // Only the permission card, which must not outlive its screen, is cancelled on the wire.
+    _agy.cancelPendingPermission();
+    if (_owned) unawaited(_agy.detach());
     _input.dispose();
     _scroll.dispose();
     super.dispose();

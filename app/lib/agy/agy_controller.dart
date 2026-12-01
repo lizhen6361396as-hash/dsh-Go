@@ -311,6 +311,25 @@ class AgyController extends ChangeNotifier {
     }
   }
 
+  /// Page close without ending the session (the way Pi leaves its conversation running):
+  /// release this page's event subscription and channel, and never send `stop`. The child keeps
+  /// its turn and its history, so reopening reattaches instead of starting a second session —
+  /// which is exactly the `agy_state` refusal the old `close()` walked into.
+  Future<void> detach() async {
+    if (_closing || _disposed) return;
+    _closing = true;
+    try {
+      final Future<void>? opening = _opening;
+      if (opening != null) await opening;
+    } catch (_) {
+      // open() already mapped its failure; detaching still has to finish.
+    }
+    await _events?.cancel();
+    await transport.dispose();
+    _disposed = true;
+    super.dispose();
+  }
+
   /// Page close: wait for an in-flight `open`, stop orderly, then unsubscribe
   /// and dispose. [dispose] stays synchronous for callers that only own local
   /// state; the page uses this.
