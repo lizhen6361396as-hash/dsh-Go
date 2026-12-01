@@ -169,15 +169,17 @@ jobs:
   flutter:
     name: Flutter ${{ matrix.shard }}
     needs: changes
-    # A scoped run that names its paths needs one shard for them, not three. Without
-    # paths it keeps the shards, so it still covers every file.
-    if: needs.changes.outputs.app == 'true' && (inputs.scope != 'agy' || inputs.flutter_paths == '' || matrix.shard == 0)
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
+      # A scoped run that names its paths needs one shard for them, not three; without
+      # paths it keeps the shards, so it still covers every file. `matrix` is not a
+      # value a job-level `if` may read (GitHub refuses to parse the whole workflow),
+      # so a scoped run narrows the matrix itself instead.
       matrix:
-        shard: [0, 1, 2]
+        shard: ${{ (inputs.scope == 'agy' && inputs.flutter_paths != '') && fromJSON('[0]') || fromJSON('[0,1,2]') }}
     env:
       DSH_TEST_FONT_DIR: /usr/share/fonts/opentype/noto
       NOTO_CJK_VERSION: 1:20230817+repack1-3
