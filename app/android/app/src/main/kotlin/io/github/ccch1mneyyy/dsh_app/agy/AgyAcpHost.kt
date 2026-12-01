@@ -395,7 +395,7 @@ object AgyAcpHost {
      * The generation on every event is the client's own session generation — the one an answer
      * must name — so an approval can only ever land in the session it was raised in.
      */
-    private fun listenerFor(generation: Long): AgyAcpClient.Listener {
+    private fun listenerFor(sessionGeneration: Long): AgyAcpClient.Listener {
         var seq = 0L
         return object : AgyAcpClient.Listener {
             override fun onUpdate(update: AgyUpdate, sessionId: String, generation: Long) {
@@ -424,7 +424,8 @@ object AgyAcpHost {
                 publish(
                     linkedMapOf(
                         "type" to "update",
-                        "generation" to generation,
+                        "generation" to sessionGeneration,
+                        "clientGeneration" to generation,
                         "sessionId" to sessionId,
                         "seq" to ++seq,
                         "update" to typed,
@@ -473,7 +474,7 @@ object AgyAcpHost {
                     linkedMapOf(
                         "type" to "permission_expired",
                         "generation" to session.generation,
-                        "requestId" to "${session.generation}:$generation:$requestId",
+                        "requestId" to "${session.generation}:$sessionGeneration:$requestId",
                     ),
                 )
             }
@@ -484,7 +485,7 @@ object AgyAcpHost {
                 publish(
                     linkedMapOf(
                         "type" to "unsupported_request",
-                        "generation" to generation,
+                        "generation" to sessionGeneration,
                         "method" to method,
                     ),
                 )
@@ -494,7 +495,7 @@ object AgyAcpHost {
                 publish(
                     linkedMapOf(
                         "type" to "fault",
-                        "generation" to generation,
+                        "generation" to sessionGeneration,
                         "code" to AgyAcpCodes.FAULT,
                         // A generic sentence: the fault's own detail stays in the client.
                         "kind" to fault.kind.name,
