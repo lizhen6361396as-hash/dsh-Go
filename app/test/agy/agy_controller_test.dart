@@ -6,12 +6,14 @@ import 'dart:async';
 
 import 'package:dsh_app/agy/agy_controller.dart';
 import 'package:dsh_app/agy/agy_wire.dart';
+import 'package:dsh_client/dsh_client.dart' show UserChatItem;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeTransport implements AgyTransport {
   final List<({String method, AgyJson args})> calls = <({String method, AgyJson args})>[];
-  final StreamController<AgyJson> _events = StreamController<AgyJson>.broadcast(
+  // `late` so the initializer may read `log`: a field initializer otherwise cannot touch `this`.
+  late final StreamController<AgyJson> _events = StreamController<AgyJson>.broadcast(
     onCancel: () => log.add('unsubscribe'),
   );
   final Map<String, AgyJson> replies = <String, AgyJson>{};
