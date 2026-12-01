@@ -240,13 +240,16 @@ class AgyController extends ChangeNotifier {
         _setPhase(AgyPhase.failed);
         notifyListeners();
         return;
-      } else {
+      } else if (_sessionId == null) {
         // A fresh attach (a page that opened while agy was already running) with no session of its
         // own and nothing failed yet. `ready` here was the false-「就绪」: the header claimed the
         // page could be used, the composer stayed shut because there is no session to send to, and
         // no key said what to do. State the missing half instead — the child stays, `running`
         // stays true (停止 is live), and 重试 opens a session without starting a second child.
-        _sessionId = null;
+        //
+        // Only a page that has no session can be missing one: a status answer that merely omits
+        // `sessionId` (a cold host, a bounded reply) must not drop the session this page holds. The
+        // `running` + `sessionId` contract above is what the lifecycle tests pin.
         _applyNoSession();
         return;
       }
@@ -980,14 +983,10 @@ class AgyController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// A failure in the **session** half of a start, with the child still up.
+  /// The child is up and this page has no session, with no failure of its own: a fresh attach.
   ///
-  /// Two facts must survive to the screen: the host's own code (it is a fixed vocabulary, never
-  /// content), and which step failed — so the recovery offered is 停止 or 重试, not a start the host
-  /// would refuse as `agy_busy`. The generic [AgyText.failedBody] cannot do that: it claims the
-  /// child is gone, which is exactly wrong here.
-  /// The child is up and this page has no session, with no failure of its own: a fresh
-  /// attach. Same controls as a session failure (停止 + 重试), its own words.
+  /// Same controls as a session failure (停止 + 重试), its own words: there is no host code to quote,
+  /// because nothing was refused — the session simply was never opened.
   void _applyNoSession() {
     _sessionFailed = true;
     _error = AgyText.sessionMissingBody;
@@ -996,6 +995,12 @@ class AgyController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A failure in the **session** half of a start, with the child still up.
+  ///
+  /// Two facts must survive to the screen: the host's own code (it is a fixed vocabulary, never
+  /// content), and which step failed — so the recovery offered is 停止 or 重试, not a start the host
+  /// would refuse as `agy_busy`. The generic [AgyText.failedBody] cannot do that: it claims the
+  /// child is gone, which is exactly wrong here.
   void _applySessionFailure(AgyFailure? failure, {bool resume = false}) {
     _failure = failure;
     _hint = failure?.hint;
