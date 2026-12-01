@@ -25,6 +25,12 @@ import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 
+/** What the guest prints when the port it was told to bind is already taken. */
+private const val PORT_IN_USE = "EADDRINUSE"
+
+/** Bounded: a device that keeps losing the port should surface the failure, not loop. */
+private const val PORT_RETRIES = 2
+
 /**
  * Process-wide owner of the local runtime: install state, the DSH process, logs, and the
  * failure detection / safe mode around it.
@@ -93,6 +99,12 @@ class RuntimeController private constructor(private val app: Context) : DshProce
     @Volatile private var safeState = SafeState.parse(prefs.getString(K_SAFE_STATE, null))
     @Volatile private var safeReason: String? = prefs.getString(K_SAFE_REASON, null)
     @Volatile private var strikes = prefs.getInt(K_STRIKES, 0)
+    /**
+     * Port conflicts seen in this start attempt. The engine port is picked just before the guest
+     * binds it, so another instance can take it in between; that is not a runtime fault and must
+     * not cost a failure card, a strike or a safe-mode trip — it just needs another port.
+     */
+    @Volatile private var portRetries = 0
     /** Latest unexpected exit; the failure card shows it until a later run gets going. */
     @Volatile private var failure: RunFailure? = readFailure(K_FAILURE)
 
@@ -866,6 +878,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                 synchronized(this) {
                     // A fresh start: even kept plugins get a clean slate (auto safe mode still guards it).
                     strikes = 0
+                    portRetries = 0
                     failure = null
                     mainFailure = null
                     safeState = SafeState.OFF
@@ -1085,6 +1098,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         if (runSafe) return
         val recovered = safeState == SafeState.PROBATION
         strikes = 0
+        portRetries = 0
         failure = null
         mainFailure = null
         prefs.edit().putInt(K_STRIKES, 0).remove(K_FAILURE).remove(K_MAIN_FAILURE).apply()
@@ -1285,6 +1299,14 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                 prefs.edit().putString(K_DIRECT_FAILED, manifest.runtimeVersion).apply()
                 log("[dsh-app] direct launch failed (${f.summary}); starting again with compatible launch", "system")
                 restartNow("with compatible launch")
+                return
+            }
+            if (tail.any { it.contains(PORT_IN_USE) } && portRetries < PORT_RETRIES) {
+                // Another instance still held the port between pickPort() and the guest's bind.
+                // Start again on a fresh port instead of reporting a startup failure.
+                portRetries++
+                log("[dsh-app] the engine port was taken; starting again on another port", "system")
+                restartNow("after a port conflict")
                 return
             }
             if (!runSafe) f = f.copy(
