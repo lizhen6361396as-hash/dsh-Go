@@ -378,7 +378,23 @@ class PatchDsh(unittest.TestCase):
             files = rtbuild.parse_unified_diff(read(os.path.join(shipped, name)))
             self.assertTrue(files and all(hunks for _, hunks in files), name)
             for version, by_file in pins["patches"][name].items():
-                self.assertEqual(sorted(by_file), sorted(rel for rel, _ in files), (name, version))
+                # A version may leave one of a diff's files as upstream shipped it
+                # (`pins.retiredFiles`): that file is retired for that version, so its
+                # pin is absent by design. Everything else must still be pinned exactly.
+                names, _ = rtbuild.select_dsh_patches(pins, shipped, "android")
+                _, retired_files = rtbuild.dsh_retirements(pins, shipped, names, version) \
+                    if name in names else ({}, {})
+                # The version may ship its own reviewed diff (versions/<version>/<name>) and its
+                # own path map, so read what patch-dsh itself would read for that version.
+                versioned = rtbuild.parse_unified_diff(read(rtbuild.patch_file(shipped, name, version)))
+                mapped = rtbuild.retarget(versioned, rtbuild.dsh_path_map(pins, shipped, names, version)
+                                          .get(name, {})) if name in names else versioned
+                skipped = set(retired_files.get(name, {}))
+                # Pins are keyed by the paths this version addresses: a version path map may
+                # point a file at its renamed upstream copy, and a retired file has no pin.
+                self.assertEqual(sorted(set(by_file) | skipped), sorted(rel for rel, _ in mapped),
+                                 (name, version))
+                self.assertFalse(skipped & set(by_file), (name, version))
 
     def test_shipped_android_chain_is_the_ohos_prefix(self):
         shipped = os.path.join(HERE, "..", "patches")

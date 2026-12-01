@@ -2,7 +2,7 @@
 
 本文件记录把运行时从 DSH **0.2.2-rc.1** 迁到 **0.2.2-rc.5** 的当前状态与证据。
 
-当前计数（可复核）：android **215/229 应用成功（0 失败）、14 个整补丁退役 + 1 个单文件退役、0 阻塞**；**rc.5 的 android pins 已用真 patcher 录制并在全新前缀上复验通过**（`--record` 269 行 → `--out` 215 个补丁）。**ohos 目标尚未移植**：`--target ohos --record` 在 `ohos-mcp-stdio-unavailable.diff` 处失败（rc.5 重写了 `dsh-mcp-client`），需要单独一轮 OHOS 补丁适配。rc.1 基线仍 229/229 通过；六 overlay（含 delegate）隔离启动通过。
+当前计数（可复核）：android **223/229 应用成功（0 失败）、6 个整补丁退役 + 1 个单文件退役、0 阻塞**；**rc.5 android pins 已录制并在全新前缀上复验（223 个补丁）**。手机通道（phone-caller / run-end 生命周期）与 `companion-signals`、`provider-discovery-headers` 均已移植成功。rc.1 基线 229/229 通过；六 overlay 隔离启动 0 警告。**ohos 目标仍未移植**（`ohos-mcp-stdio-unavailable.diff` 卡在 mcp-client 重写）。
 
 ## 已完成
 
@@ -68,7 +68,9 @@ runtime/tools/build-android-rc5.sh arm64-v8a    # 单个 ABI
 
 ## 发布就绪度（明确结论）
 
-**未达发布就绪**，原因是手机通道的功能缺口（不是构建问题）：
+**未达发布就绪**。手机通道缺口已补齐（phone-caller / phone-run-end / companion-signals 均已在 rc.5 应用），
+剩下的就绪条件是发布前的实测：在真机/真 rootfs 上跑一次原地升级，并对比 `manifest.upgrade.baseId` 与
+`etc/dsh-app/runtime.json` 的实测值（arm64 计算值 `4e5b05da…6737fc38` 与 v34 现网值一致）。历史记录：
 `phone-caller`（`_meta["dsh-go/phone-caller"]`：`{v:1, sessionId, runId, callId}`）与
 `phone-run-end{,-schema,-retry,-live-retry}` 因 rc.5 重写 `dsh-mcp-client` 而未移植，
 `companion-signals` 依赖同一个 `phoneCaller` 采集器。三者合计移除的是“工具调用归属 + run 结束回收”这层事实，

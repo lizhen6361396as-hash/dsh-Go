@@ -159,12 +159,14 @@
  	async initializeAgent(ownerCtx, options) {
  		const { session, agentOptions, source, stored, setup, signal: callerSignal } = options;
  		const id = session.id;
-@@ -1518,6 +1536,8 @@
+@@ -1518,6 +1536,10 @@
  		};
  		const untrack = this.ownership.track(dispose);
  		try {
 +			ownerCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(id);
-+			if (parentAgent !== void 0) ownerCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(parentAgent.id);
++			// rc.5 carries the parent on the session header (`parentSession`), not as an agent
++			// argument: a child must not initialize under a session that is being deleted.
++			if (session.header.parentSession !== void 0) ownerCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(session.header.parentSession);
  			assertAgentOptions(agentOptions);
  			ownerCtx.fiber.assertActive();
  			/* v8 ignore next -- unreachable backstop for factory ownership */

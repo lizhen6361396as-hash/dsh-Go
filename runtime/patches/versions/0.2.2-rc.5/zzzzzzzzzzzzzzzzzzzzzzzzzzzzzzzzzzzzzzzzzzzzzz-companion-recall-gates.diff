@@ -109,13 +109,15 @@
  	static inject = [
  		"agents",
  		"sessions",
-@@ -1593,6 +1603,7 @@
+@@ -1593,8 +1603,9 @@
  		};
  		const untrack = this.ownership.track(dispose);
  		try {
 +			dshGoRecall.guardSession(loopCtx, { sessionId: id, operation: source === "resume" ? "resume" : "create", recallHistory: session.dshGoRecallHistory });
  			ownerCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(id);
- 			if (parentAgent !== void 0) ownerCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(parentAgent.id);
+ 			// rc.5 carries the parent on the session header (`parentSession`), not as an agent
+ 			// argument: a child must not initialize under a session that is being deleted.
+ 			if (session.header.parentSession !== void 0) ownerCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(session.header.parentSession);
  			assertAgentOptions(agentOptions);
 @@ -1721,6 +1732,7 @@
  	* @returns the owned handle and stored cursor, or `undefined` without a backend.
