@@ -73,7 +73,9 @@ class AgyStderrDigestTest {
             ),
             kinds.keys.toList(),
         )
-        assertEquals(2, kinds[AgyStderrDigest.PROOT])
+        // One proot line and one loader line: the loader is matched before plain proot
+        // (`kindOf` returns the first layer whose needle matches), so each lands once.
+        assertEquals(1, kinds[AgyStderrDigest.PROOT])
         assertEquals(1, kinds[AgyStderrDigest.LOADER])
         assertEquals(1, kinds[AgyStderrDigest.AUTH])
     }
@@ -83,7 +85,7 @@ class AgyStderrDigestTest {
         val tail = listOf("proot: ptrace attach failed")
         val digest = AgyStderrDigest.digest(tail, seen = 1_000L)
         assertEquals(1_000L, digest["lines"])
-        assertEquals(1, digest["kept"], "only the bounded tail was classified")
+        assertEquals("only the bounded tail was classified", 1, digest["kept"])
     }
 
     @Test
