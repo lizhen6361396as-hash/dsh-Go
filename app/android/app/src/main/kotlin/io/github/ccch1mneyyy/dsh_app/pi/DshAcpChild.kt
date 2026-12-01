@@ -72,6 +72,11 @@ class DshAcpChild(
         env["ANDROID_ROOT"] = System.getenv("ANDROID_ROOT") ?: "/system"
         env["ANDROID_DATA"] = System.getenv("ANDROID_DATA") ?: "/data"
         env["PROOT_TMP_DIR"] = tmp.absolutePath
+        // The prefix is the runtime's own `libproot.so` argv, and PRoot cannot exec the guest
+        // without the variables that argv expects (`PROOT_LOADER`, `PROOT_L2S_DIR`,
+        // `LD_LIBRARY_PATH`, `PROOT_TMP_DIR`). PiProcess already copies them from the manifest;
+        // a child started without them dies before its first ACP message.
+        manifest.launchEnv.forEach { (key, value) -> env[key] = GuestLaunch.expand(context, rootfs, tmp, value) }
         val started = builder.start()
         val pid = resolveChildPid() ?: run {
             runCatching { started.destroyForcibly() }
