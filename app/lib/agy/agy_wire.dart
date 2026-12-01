@@ -15,8 +15,12 @@
 //   caps()                      -> {protocol, frame, permissions:"explicit",
 //                                   options:["allow_once","reject_once"],
 //                                   loadSession, timeouts, ...}
-//   status()                    -> {ok, state:"stopped|starting|running|stopping",
-//                                   generation, sessionId?, agent?, ...}
+//   status()                    -> {ok, state:"stopped|starting|running|stopping|failed",
+//                                   generation, sessionId?, pid?, exitCode?, diedAtMs?,
+//                                   stopReason?, agent?, stderr?, argv?, ...}
+//                                  `failed` = the child ended by itself; `stderr`/`argv` are the
+//                                  host's bounded, content-free digests (counts + a fixed
+//                                  vocabulary + argv length), never raw lines or a raw command.}
 //   start() / stop()            -> {ok, state, error?}
 //   newSession({cwd?})          -> {ok, sessionId?, error?}
 //   loadSession({sessionId,cwd?}) -> {ok, sessionId?, error?}

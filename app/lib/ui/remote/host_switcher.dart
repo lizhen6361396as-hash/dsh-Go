@@ -176,13 +176,23 @@ class _HostSheetState extends ConsumerState<HostSheet> {
       if (navigator.mounted) navigator.pop();
     }
 
+    /// 本机 · agy. The tap selects the mode and closes this sheet; it never waits
+    /// for the bridge.
+    ///
+    /// `enter()` flips the mode synchronously and then awaits the host, whose
+    /// start (PRoot, the CLI itself) can take seconds. Awaiting it here kept this
+    /// sheet — and the page behind it — on screen until the bridge answered, so a
+    /// slow start read as "nothing happened". The agy page draws that wait itself
+    /// (its own connecting state), which is where it belongs.
     Future<void> enterAgy() async {
       final NavigatorState navigator = Navigator.of(context);
       if (!active.isLocal) {
+        // 本机 only: agy is not an engine another host can show. A host switch
+        // that fails says why and keeps this sheet open.
         final bool ok = await activateHost(context, ref, HostRef.local);
         if (!ok || !mounted) return;
       }
-      await ref.read(agyModeProvider.notifier).enter();
+      unawaited(ref.read(agyModeProvider.notifier).enter());
       if (navigator.mounted) navigator.pop();
     }
 

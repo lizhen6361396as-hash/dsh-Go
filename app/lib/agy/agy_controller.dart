@@ -34,6 +34,14 @@ class AgyController extends ChangeNotifier {
   StreamSubscription<AgyJson>? _events;
   int _generation = 0;
   int _seenSeq = -1;
+
+  /// Bumped by every lifecycle act (start, stop, attach-read). A status answer that comes back after
+  /// a newer act is **dropped**, so a slow read can never overwrite what a start or a stop just did.
+  int _op = 0;
+
+  /// True from the moment a prompt is accepted until its call returns. A view switch or a status
+  /// read must never take the page out of `busy` while this is set: the turn owns the page.
+  bool _turnInFlight = false;
   bool _opened = false;
   bool _closing = false;
   bool _disposed = false;
@@ -45,15 +53,33 @@ class AgyController extends ChangeNotifier {
   /// the same rule Pi follows when its conversation outlives the screen.
   String? _preferredSessionId;
 
-  /// The child's own stderr tail, as the host last reported it. This is why a page can say
-  /// *why* agy is not running instead of drawing an empty screen.
-  List<String> _stderrTail = const <String>[];
+  /// What the host knows about the child that is **not** the conversation.
+  ///
+  /// Bounded and content-free on purpose: the host digests the child's stderr into a fixed
+  /// vocabulary of layers (proot / loader / exec / auth / network / disk / signal / unknown) with
+  /// counts and never sends a raw line — an error line may quote a prompt or a credential — and it
+  /// never sends the raw argv either.
+  int _stderrLines = 0;
+  Map<String, int> _stderrKinds = const <String, int>{};
+  String? _lastStderrKind;
   int? _exitCode;
   int? _pid;
+  int? _diedAtMs;
+  String? _stopReason;
 
-  List<String> get stderrTail => _stderrTail;
+  int get stderrLines => _stderrLines;
+  Map<String, int> get stderrKinds => _stderrKinds;
+  String? get lastStderrKind => _lastStderrKind;
   int? get exitCode => _exitCode;
   int? get pid => _pid;
+  int? get diedAtMs => _diedAtMs;
+  String? get stopReason => _stopReason;
+
+  /// The child is up: the control for it is 「停止」, never 「启动」.
+  bool get running => _phase == AgyPhase.ready || _phase == AgyPhase.busy;
+
+  /// A status read or a start is in flight: neither 「启动」 nor 「停止」 is offered yet.
+  bool get starting => _phase == AgyPhase.connecting;
 
   /// Everything the engine card may show: no credential, no turn content.
   Future<AgyJson> diagnostics() async {
@@ -84,99 +110,187 @@ class AgyController extends ChangeNotifier {
 
   bool get canSend => _phase == AgyPhase.ready && _sessionId != null;
 
-  /// Starts listening and brings the session up. Safe to call once.
+  /// Attaches to the host: subscribes to its events and adopts the state it already has.
+  ///
+  /// It never starts anything. Entering the page is a view change, not an engine action — Pi's rule:
+  /// the person starts the engine and the page only shows it. A host that is already running is
+  /// attached to, with the session it holds and the turn in flight; a host that is not running stays
+  /// stopped, and the page shows its history and the start control.
   Future<void> open() async {
     if (_opened) return;
     _opened = true;
     _events = transport.events.listen(_onEvent, onError: _onStreamError);
-    _opening = refresh();
+    _opening = syncStatus();
     await _opening;
   }
 
-  /// caps → start → status → (newSession when the host has none). This is the
-  /// manual retry after a login or a failure too: nothing is ever replayed.
-  Future<void> refresh() async {
+  /// Reads caps and status, and adopts them. No start, no stop, no session, no prompt.
+  ///
+  /// The engine page's row and the chat page's card both use this: it is the only way to learn what
+  /// the host is doing without changing it.
+  Future<void> syncStatus() async {
     if (_disposed || _closing) return;
-    _setPhase(AgyPhase.connecting);
-    _clearFailure();
-    notifyListeners();
+    final int op = _beginOp();
+    // A read is not an act: while a turn streams the page keeps its `busy` face (and its stop key)
+    // instead of being turned into 「正在启动」 by a passing status check.
+    if (!_busyTurn) {
+      _setPhase(AgyPhase.connecting);
+      _clearFailure();
+      notifyListeners();
+    }
     try {
       final AgyJson capsJson = await transport.call('caps');
+      if (_staleOp(op)) return;
       _loadSessionAvailable = capsJson['loadSession'] == true;
       final AgyJson status = await transport.call('status');
-      final AgyCallResult statusResult = AgyCallResult.from(status);
-      if (!statusResult.ok) {
-        _applyFailure(statusResult.error, AgyText.failedBody);
-        return;
-      }
-      _adoptAgentCapabilities(status);
-      _adoptRuntimeDetail(status);
-      final String state = stringOf(status['state']) ?? '';
-      if (state == 'auth_required' || status['authRequired'] == true) {
-        _setPhase(AgyPhase.authRequired);
-        notifyListeners();
-        return;
-      }
-      _adoptStatus(state);
-      if (state == 'running' && _preferredSessionId != null &&
-          stringOf(status['sessionId']) == _preferredSessionId) {
-        // Still our session: keep it, its turn and its history. Nothing is stopped and no
-        // second session is created, so a page that came back finds its conversation.
-        _sessionId = _preferredSessionId;
-        _setPhase(AgyPhase.ready);
-        notifyListeners();
-        return;
-      }
-      if (state == 'running') {
-        // A page that opens starts its own session: history is only shown by
-        // an explicit `loadSession`, never adopted from whatever the host
-        // still holds. A host that still holds one (a page that closed before
-        // its stop landed) is stopped first, so this page starts its own —
-        // otherwise the host refuses the new session with `agy_state` and the
-        // page dead-ends on "agy 没能继续".
-        await transport.call('stop');
-      } else if (state == 'starting' || state == 'stopping') {
-        _setPhase(AgyPhase.connecting);
-        notifyListeners();
-        return;
-      }
+      if (_staleOp(op)) return;
+      _adoptStatusJson(status);
+    } on MissingPluginException {
+      if (_staleOp(op)) return;
+      _applyFailure(const AgyFailure(code: 'unavailable'), AgyText.unavailableBody);
+    } on PlatformException catch (exception) {
+      if (_staleOp(op)) return;
+      _applyFailure(
+        AgyFailure(code: exception.code, message: exception.message, hint: exception.details?.toString()),
+        AgyText.failedBody,
+      );
+    } catch (exception) {
+      if (_staleOp(op)) return;
+      _applyFailure(AgyFailure(code: 'io', message: '$exception'), AgyText.failedBody);
+    }
+  }
 
+  /// Adopts one `status` answer: the host's state, the session it holds, and the child's detail.
+  void _adoptStatusJson(AgyJson status) {
+    final AgyCallResult result = AgyCallResult.from(status);
+    if (!result.ok) {
+      _applyFailure(result.error, AgyText.failedBody);
+      return;
+    }
+    _adoptAgentCapabilities(status);
+    _adoptRuntimeDetail(status);
+    final String state = stringOf(status['state']) ?? '';
+    if (_busyTurn && state != 'failed' && state != 'stopped') {
+      // The turn owns the page: adopt what the host holds (a session that appears, a failure that
+      // clears) and leave the phase `busy`, whose stop key ends the turn.
+      final String? liveSession = stringOf(status['sessionId']);
+      if (state == 'running' && liveSession != null && liveSession.isNotEmpty) _sessionId = liveSession;
+      if (state == 'running') _failure = null;
+      notifyListeners();
+      return;
+    }
+    if (state == 'auth_required' || status['authRequired'] == true) {
+      _setPhase(AgyPhase.authRequired);
+      notifyListeners();
+      return;
+    }
+    if (state == 'running') {
+      // Attached, not started: the host keeps its session and this page continues it. A running
+      // child is never stopped here just because the page that comes back knows another session.
+      final String? hostSession = stringOf(status['sessionId']);
+      if (hostSession != null && hostSession.isNotEmpty) _sessionId = hostSession;
+      _error = null;
+      _hint = null;
+      _failure = null;
+      _setPhase(AgyPhase.ready);
+      notifyListeners();
+      return;
+    }
+    _adoptStatus(state);
+  }
+
+  /// Starts agy — the person's explicit action, never something a page does on its own.
+  ///
+  /// After the host is up it reattaches to the local conversation when the agent advertises official
+  /// `session/load` (so starting again shows the same history), and creates one new session
+  /// otherwise. Nothing is replayed into a prompt either way.
+  Future<void> start() async {
+    if (_disposed || _closing) return;
+    final int op = _beginOp();
+    _setPhase(AgyPhase.connecting);
+    _clearFailure();
+    _exitCode = null;
+    _diedAtMs = null;
+    _stopReason = null;
+    notifyListeners();
+    try {
       final AgyCallResult started = AgyCallResult.from(await transport.call('start'));
+      // A stop (or a newer start) took the page over while this one was in flight: its answer is
+      // about a child the person already ended, and it must not be resurrected here.
+      if (_staleOp(op)) return;
       if (!started.ok) {
-        // A race with another attachment: the refusal means "already there",
-        // so read the status it returned instead of failing the page.
+        // A race with another attachment: the refusal means "already there", so read the status it
+        // returned instead of failing the page.
         final String? code = started.error?.code;
         if (code == 'agy_busy' || code == 'agy_starting') {
           final AgyJson again = await transport.call('status');
-          _adoptAgentCapabilities(again);
-          final String againState = stringOf(again['state']) ?? '';
-          _adoptStatus(againState);
-          if (againState == 'running') await newSession();
+          if (_staleOp(op)) return;
+          _adoptStatusJson(again);
           return;
         }
         _applyFailure(started.error, AgyText.failedBody);
         return;
       }
       final AgyJson after = await transport.call('status');
+      if (_staleOp(op)) return;
       final AgyCallResult afterResult = AgyCallResult.from(after);
       if (!afterResult.ok) {
         _applyFailure(afterResult.error, AgyText.failedBody);
         return;
       }
+      _adoptRuntimeDetail(after);
       _adoptAgentCapabilities(after);
-      final String afterState = stringOf(after['state']) ?? '';
-      _adoptStatus(afterState);
+      if ((stringOf(after['state']) ?? '') != 'running') {
+        _adoptStatus(stringOf(after['state']) ?? '');
+        return;
+      }
+      // A session that already exists belongs to whoever opened it: attaching is the only correct
+      // answer. Creating a second one here would silently replace another surface's conversation.
+      final String? liveSession = stringOf(after['sessionId']);
+      if (liveSession != null && liveSession.isNotEmpty) {
+        _sessionId = liveSession;
+        _setPhase(AgyPhase.ready);
+        notifyListeners();
+        return;
+      }
+      _setPhase(AgyPhase.ready);
+      notifyListeners();
+      final String? preferred = _preferredSessionId;
+      if (preferred != null && _loadSessionAvailable) {
+        if (await loadSession(preferred)) return;
+        if (_staleOp(op)) return;
+      }
       await newSession();
     } on MissingPluginException {
       // No agy channel on this platform/build: say "unavailable", not "failed".
+      if (_staleOp(op)) return;
       _applyFailure(const AgyFailure(code: 'unavailable'), AgyText.unavailableBody);
     } on PlatformException catch (exception) {
+      if (_staleOp(op)) return;
       _applyFailure(
         AgyFailure(code: exception.code, message: exception.message, hint: exception.details?.toString()),
         AgyText.failedBody,
       );
     } catch (exception) {
+      if (_staleOp(op)) return;
       _applyFailure(AgyFailure(code: 'io', message: '$exception'), AgyText.failedBody);
+    }
+  }
+
+  /// The explicit retry a card or a page offers: the very same act as [start].
+  Future<void> refresh() => start();
+
+  /// One quiet status read after the host said the child is gone: it names the exit code.
+  Future<void> _adoptFailureDetail() async {
+    try {
+      final AgyJson status = await transport.call('status');
+      if (_disposed) return;
+      _adoptRuntimeDetail(status);
+      _error = _deathText();
+      _setPhase(AgyPhase.failed);
+      notifyListeners();
+    } catch (_) {
+      // The failure stands with the text it already has.
     }
   }
 
@@ -189,26 +303,47 @@ class AgyController extends ChangeNotifier {
     if (agent['loadSession'] == true) _loadSessionAvailable = true;
   }
 
-  /// Keeps the host's own view of the child (pid, last exit code, stderr tail) so the page can
+  /// Keeps the host's own view of the child (pid, last exit code, stderr digest) so the page can
   /// repeat it verbatim when the session is not running.
   void _adoptRuntimeDetail(AgyJson status) {
-    final Object? tail = status['stderrTail'];
-    _stderrTail = tail is List ? tail.whereType<String>().toList(growable: false) : const <String>[];
+    final AgyJson stderr = asJsonOrEmpty(status['stderr']);
+    final Object? lines = stderr['lines'];
+    _stderrLines = lines is num ? lines.toInt() : 0;
+    final Object? kinds = stderr['kinds'];
+    final Map<String, int> counts = <String, int>{};
+    if (kinds is Map) {
+      for (final Object? key in kinds.keys) {
+        final Object? value = kinds[key];
+        final String? name = stringOf(key);
+        if (name != null && value is num) counts[name] = value.toInt();
+      }
+    }
+    _stderrKinds = Map<String, int>.unmodifiable(counts);
+    _lastStderrKind = stringOf(stderr['lastKind']);
     final Object? code = status['exitCode'];
     _exitCode = code is num ? code.toInt() : null;
     final Object? pid = status['pid'];
     _pid = pid is num ? pid.toInt() : null;
+    final Object? died = status['diedAtMs'];
+    _diedAtMs = died is num ? died.toInt() : null;
+    _stopReason = stringOf(status['stopReason']);
   }
 
+  /// With a child that died by itself, `failed` — not `stopped`, which would hide the exit code.
   void _adoptStatus(String state) {
     switch (state) {
       case 'running':
         _setPhase(AgyPhase.ready);
       case 'starting' || 'stopping':
         _setPhase(AgyPhase.connecting);
+      case 'failed':
+        _setPhase(AgyPhase.failed);
+        _sessionId = null;
+        _error = _deathText();
       case 'stopped':
         _setPhase(AgyPhase.stopped);
         _sessionId = null;
+        _error = null;
     }
     if (state == 'running') {
       _error = null;
@@ -218,10 +353,19 @@ class AgyController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// One bounded sentence for a dead child: the exit code the host recorded, never its output.
+  String _deathText() {
+    final int? code = _exitCode;
+    return code == null ? AgyText.processExitedUnknown : AgyText.processExited(code);
+  }
+
   /// A brand-new session. The page's one explicit "new session" action; it
   /// never loads old history and never re-sends it.
   Future<bool> newSession({String? cwd}) async {
     if (_disposed || _closing) return false;
+    // Not a new act of its own: it runs inside the op that asked for it (a start, or the person's
+    // press), and it must give up if a stop happened while the host was answering.
+    final int op = _op;
     _permission = null;
     _permissionTimer?.cancel();
     transcript.clear();
@@ -232,6 +376,7 @@ class AgyController extends ChangeNotifier {
       final AgyCallResult result = AgyCallResult.from(
         await transport.call('newSession', <String, Object?>{if (cwd != null) 'cwd': cwd}),
       );
+      if (_staleOp(op)) return false;
       if (!result.ok || result.sessionId == null || result.sessionId!.isEmpty) {
         _applyFailure(result.error, AgyText.failedBody);
         return false;
@@ -254,6 +399,7 @@ class AgyController extends ChangeNotifier {
   Future<bool> loadSession(String sessionId) async {
     final String id = sessionId.trim();
     if (_disposed || _closing || id.isEmpty || !_loadSessionAvailable) return false;
+    final int op = _op;
     _permission = null;
     _permissionTimer?.cancel();
     transcript.clear();
@@ -264,6 +410,7 @@ class AgyController extends ChangeNotifier {
       final AgyCallResult result = AgyCallResult.from(
         await transport.call('loadSession', <String, Object?>{'sessionId': id}),
       );
+      if (_staleOp(op)) return false;
       if (!result.ok || result.sessionId == null) {
         _applyFailure(result.error, AgyText.failedBody);
         return false;
@@ -309,6 +456,7 @@ class AgyController extends ChangeNotifier {
       return null;
     }
     transcript.addUser(trimmed);
+    _turnInFlight = true;
     _setPhase(AgyPhase.busy);
     _error = null;
     _hint = null;
@@ -345,6 +493,7 @@ class AgyController extends ChangeNotifier {
         return false;
       }
     } finally {
+      _turnInFlight = false;
       transcript.finish(stopReason: stopReason);
       if (_phase == AgyPhase.busy) _setPhase(AgyPhase.ready);
       notifyListeners();
@@ -355,11 +504,47 @@ class AgyController extends ChangeNotifier {
   /// Stops the host process, then lets go of the event stream. The order is
   /// the point: the host's `stop` is owner-gated, so it must run while this
   /// page still owns the subscription, never after an unsubscribe.
+  /// Stops the host — the person's explicit action, and the only way a running child ends.
+  ///
+  /// A stopped host keeps no session; the conversation stays on this device (its rows are the
+  /// page's, not the agent's), so a later start can load it again.
   Future<void> shutdown() async {
+    // First: take the page over. Whatever start or status read is in flight is now stale, so no
+    // answer of theirs can land on top of this stop.
+    _beginOp();
+    _turnInFlight = false;
+    _permission = null;
+    _permissionTimer?.cancel();
     try {
       await transport.call('stop');
     } catch (_) {
-      // Already stopped or the channel is gone: nothing left to do.
+      // Already stopped or the channel is gone: the state below is still the truth.
+    }
+    _error = null;
+    notifyListeners();
+    try {
+      final AgyJson status = await transport.call('status');
+      _adoptRuntimeDetail(status);
+      switch (stringOf(status['state']) ?? '') {
+        case 'running':
+          // The stop was refused (another entry owns the child): the truth is that it still runs.
+          _setPhase(AgyPhase.ready);
+        case 'failed':
+          _sessionId = null;
+          _setPhase(AgyPhase.failed);
+          _error = _deathText();
+        default:
+          // `stopped`, and also `starting`/`stopping`: a cancelled start must never leave the page
+          // sitting on 「正在启动」 with no way out of it.
+          _sessionId = null;
+          _setPhase(AgyPhase.stopped);
+      }
+      notifyListeners();
+    } catch (_) {
+      // A status that cannot be read does not undo the stop.
+      _sessionId = null;
+      _setPhase(AgyPhase.stopped);
+      notifyListeners();
     }
   }
 
@@ -497,7 +682,9 @@ class AgyController extends ChangeNotifier {
           case 'stopped' || 'closed' || 'offline':
             _setPhase(AgyPhase.stopped);
           case 'error' || 'failed':
-            _setPhase(AgyPhase.failed);
+            // The child is gone: say so, and read the one quiet status that names its exit code.
+            _adoptStatus('failed');
+            unawaited(_adoptFailureDetail());
         }
         notifyListeners();
       case AgyUpdateEvent(:final AgyUpdate update):
@@ -616,6 +803,20 @@ class AgyController extends ChangeNotifier {
     if (_phase == next) return;
     _phase = next;
   }
+
+  /// Starts a lifecycle act and returns its token. The token is what makes an answer safe to apply:
+  /// see [staleOp].
+  int _beginOp() => ++_op;
+
+  /// True when a newer act (start, stop, attach-read) has taken the page over, or the page is gone.
+  ///
+  /// Every continuation that would set state checks this before it does: a slow `status` landing
+  /// after the person pressed 停止 must be dropped, not applied on top of the stop.
+  bool _staleOp(int op) => op != _op || _disposed || _closing;
+
+  /// A turn is streaming right now: a read must leave the phase `busy` — that is where the stop key
+  /// lives — and only a death may end it from outside.
+  bool get _busyTurn => _phase == AgyPhase.busy && _turnInFlight;
 
   void _clearFailure() {
     _failure = null;

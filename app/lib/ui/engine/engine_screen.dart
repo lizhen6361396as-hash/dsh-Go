@@ -23,6 +23,7 @@ import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../web/local_web_screen.dart';
+import 'agy_engine_section.dart';
 import 'engine_capabilities.dart';
 import 'engine_status.dart';
 import 'linux_section.dart';
@@ -132,6 +133,9 @@ class EngineScreen extends ConsumerWidget {
             // engine that failed to start must still let the person switch to
             // Pi, and the failure card stays the way back for DSH).
             const PiEngineSection(),
+            // agy is its own child with its own start/stop: its row lives here, next to the two
+            // engines, and it is drawn in every state so the control can always be reached.
+            const AgyEngineSection(),
             const SizedBox(height: 24),
             // iOS gives each run a new Environment, so only HarmonyOS has this limit.
             if (ref.watch(operatingSystemProvider) == 'ohos' && !missing)

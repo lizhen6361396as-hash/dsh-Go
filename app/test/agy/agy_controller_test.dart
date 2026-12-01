@@ -1,5 +1,10 @@
 // The agy controller: one session, direct prompts, one explicit permission,
-// and no default authorisation.
+// no default authorisation — and a lifecycle the person owns.
+//
+// The lifecycle is the part these tests pin down: opening a page attaches to the host and starts
+// nothing (Pi's rule, and what "navigating in must not launch an engine" means), starting and
+// stopping are explicit acts, and a child that died by itself reads `failed` with its exit code
+// instead of looking merely offline.
 library;
 
 import 'dart:async';
@@ -19,8 +24,24 @@ class _FakeTransport implements AgyTransport {
   final Map<String, AgyJson> replies = <String, AgyJson>{};
   final List<String> log = <String>[];
   Completer<AgyJson>? prompt;
+
+  /// Holds the `start` answer so a test can land a stop in the middle of a start.
+  Completer<AgyJson>? startReply;
   int statusCalls = 0;
   bool throwMissingPlugin = false;
+
+  /// The host's own state: `start` sets it, `stop` clears it, and `status` reports it.
+  bool running = false;
+
+  /// What a running host reports as its session, and what a dead one leaves behind.
+  String? hostSession;
+  int? exitCode;
+
+  /// The content-free digest the host reports: `{lines, kinds, lastKind}`.
+  AgyJson? stderr;
+
+  /// A forced status answer, for the states a flag cannot express (auth, a first death).
+  AgyJson? statusOverride;
 
   /// What the host reports in `status.agent` once a session started. A cold
   /// host has nothing to report, which is the case the caps lookup must survive.
@@ -30,21 +51,29 @@ class _FakeTransport implements AgyTransport {
   Future<AgyJson> call(String method, [AgyJson arguments = const <String, Object?>{}]) async {
     if (throwMissingPlugin) throw MissingPluginException('no agy channel');
     calls.add((method: method, args: arguments));
-    if (method == 'stop') log.add('stop');
-    if (method == 'prompt' && prompt != null) return prompt!.future;
-    if (method == 'status' && !replies.containsKey('status')) {
-      statusCalls++;
-      // First read: the host is stopped. After `start`: one session, no id yet
-      // (newSession creates it).
-      return statusCalls == 1
-          ? <String, Object?>{'ok': true, 'state': 'stopped'}
-          : <String, Object?>{
-              'ok': true,
-              'state': 'running',
-              if (agent != null) 'agent': agent!,
-            };
+    if (method == 'stop') {
+      log.add('stop');
+      running = false;
+      hostSession = null;
     }
-    return replies[method] ?? <String, Object?>{'ok': true};
+    if (method == 'start') running = true;
+    if (method == 'prompt' && prompt != null) return prompt!.future;
+    if (method == 'start' && startReply != null) return startReply!.future;
+    if (replies.containsKey(method)) return replies[method]!;
+    if (method == 'status') {
+      statusCalls++;
+      final AgyJson? forced = statusOverride;
+      if (forced != null) return forced;
+      return <String, Object?>{
+        'ok': true,
+        'state': running ? 'running' : (exitCode == null ? 'stopped' : 'failed'),
+        if (running && hostSession != null) 'sessionId': hostSession!,
+        if (exitCode != null) 'exitCode': exitCode,
+        if (stderr != null) 'stderr': stderr!,
+        if (agent != null) 'agent': agent!,
+      };
+    }
+    return <String, Object?>{'ok': true};
   }
 
   @override
@@ -59,6 +88,9 @@ class _FakeTransport implements AgyTransport {
   }
 }
 
+/// The methods a transport was asked for, in order: the whole lifecycle proof.
+List<String> _methods(_FakeTransport transport) => transport.calls.map((c) => c.method).toList();
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -72,31 +104,174 @@ void main() {
     return transport;
   }
 
-  test('open: caps → start → status → newSession, then ready', () async {
+  /// Open (attach) and then start, which is what a person's two steps look like.
+  Future<AgyController> started(_FakeTransport transport) async {
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+    await controller.start();
+    return controller;
+  }
+
+  test('open attaches: caps and status, and not one start', () async {
     final _FakeTransport transport = ready();
     final AgyController controller = AgyController(transport: transport);
     await controller.open();
 
+    expect(_methods(transport), <String>['caps', 'status']);
+    expect(transport.calls.where((c) => c.method == 'start'), isEmpty);
+    expect(controller.phase, AgyPhase.stopped);
+    expect(controller.sessionId, isNull);
+  });
+
+  test('start is the explicit act: start → status → newSession, then ready', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+    await controller.start();
+
     expect(controller.phase, AgyPhase.ready);
     expect(controller.sessionId, 's1');
-    expect(transport.calls.map((c) => c.method), <String>[
-      'caps',
-      'status',
-      'start',
-      'status',
-      'newSession',
-    ]);
+    expect(_methods(transport), <String>['caps', 'status', 'start', 'status', 'newSession']);
+  });
+
+  test('a host that is already running is attached, never stopped', () async {
+    final _FakeTransport transport = ready();
+    transport
+      ..running = true
+      ..hostSession = 'live-session';
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    expect(controller.phase, AgyPhase.ready);
+    expect(controller.sessionId, 'live-session');
+    expect(_methods(transport), <String>['caps', 'status']);
+    expect(transport.calls.where((c) => c.method == 'stop'), isEmpty);
+    expect(transport.calls.where((c) => c.method == 'newSession'), isEmpty);
+  });
+
+  test('stop while running ends the child and drops the session', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = await started(transport);
+    expect(controller.phase, AgyPhase.ready);
+
+    await controller.shutdown();
+
+    expect(transport.calls.where((c) => c.method == 'stop'), isNotEmpty);
+    expect(controller.phase, AgyPhase.stopped);
+    expect(controller.sessionId, isNull);
+  });
+
+  test('a slow start that lands after a stop is dropped, not applied', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    transport.startReply = Completer<AgyJson>();
+    final Future<void> starting = controller.start();
+    await Future<void>.delayed(Duration.zero);
+
+    // The person presses 停止 while the host is still answering the start.
+    await controller.shutdown();
+    expect(controller.phase, AgyPhase.stopped);
+
+    transport.running = true;
+    transport.startReply!.complete(<String, Object?>{'ok': true});
+    await starting;
+
+    expect(controller.phase, AgyPhase.stopped, reason: 'the stop owns the page now');
+    expect(controller.sessionId, isNull);
+    expect(
+      transport.calls.where((c) => c.method == 'newSession'),
+      isEmpty,
+      reason: 'a start that lost the race creates no session behind the stop',
+    );
+  });
+
+  test('start attaches a session another surface already opened', () async {
+    final _FakeTransport transport = ready();
+    transport.hostSession = 'other-surface';
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    await controller.start();
+
+    expect(controller.phase, AgyPhase.ready);
+    expect(controller.sessionId, 'other-surface');
+    expect(
+      transport.calls.where((c) => c.method == 'newSession'),
+      isEmpty,
+      reason: 'an existing session is attached, never replaced',
+    );
+  });
+
+  test('a status read during a turn keeps the page busy', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = await started(transport);
+    transport.prompt = Completer<AgyJson>();
+    final Future<bool> sending = controller.send('你好');
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.phase, AgyPhase.busy);
+
+    // The engine page's row reading the host must not turn a live turn into 「正在启动」.
+    await controller.syncStatus();
+
+    expect(controller.phase, AgyPhase.busy, reason: 'the turn owns the page');
+    expect(controller.running, isTrue, reason: 'the stop key stays reachable');
+    transport.prompt!.complete(<String, Object?>{'ok': true, 'stopReason': 'end_turn'});
+    expect(await sending, isTrue);
+    expect(controller.phase, AgyPhase.ready);
+  });
+
+  test('a status read on a running host stays ready and starts nothing', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = await started(transport);
+    final int before = transport.calls.length;
+
+    await controller.syncStatus();
+
+    expect(controller.phase, AgyPhase.ready);
+    expect(
+      transport.calls.skip(before).map((c) => c.method),
+      <String>['caps', 'status'],
+      reason: 'a read is caps + status and nothing else',
+    );
+  });
+
+  test('a child that died by itself reads failed, with its exit code', () async {
+    final _FakeTransport transport = ready();
+    transport.statusOverride = <String, Object?>{
+      'ok': true,
+      'state': 'failed',
+      'exitCode': 3,
+      'diedAtMs': 1700000000000,
+      'stopReason': 'DISCONNECTED',
+      'stderr': <String, Object?>{
+        'lines': 3,
+        'kept': 3,
+        'kinds': <String, Object?>{'loader': 2, 'proot': 1},
+        'lastKind': 'loader',
+      },
+    };
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    expect(controller.phase, AgyPhase.failed);
+    expect(controller.exitCode, 3);
+    expect(controller.error, contains('3'));
+    expect(controller.stderrLines, 3);
+    expect(controller.stderrKinds, <String, int>{'loader': 2, 'proot': 1});
+    expect(controller.lastStderrKind, 'loader');
   });
 
   test('a cold host learns session/load from status, without a second open', () async {
     // The first `caps` of a cold process is honest about knowing no agent yet;
-    // the capability arrives with the status of the session that just started.
-    final _FakeTransport transport = _FakeTransport();
-    transport.agent = <String, Object?>{'loadSession': true};
-    transport.replies.addAll(<String, AgyJson>{
-      'caps': <String, Object?>{'protocol': 1, 'loadSession': false},
-      'newSession': <String, Object?>{'ok': true, 'sessionId': 's1'},
-    });
+    // the capability arrives with the status of the session that is attached to.
+    final _FakeTransport transport = ready();
+    transport
+      ..running = true
+      ..hostSession = 's1'
+      ..agent = <String, Object?>{'loadSession': true};
+    transport.replies['caps'] = <String, Object?>{'protocol': 1, 'loadSession': false};
     final AgyController controller = AgyController(transport: transport);
     await controller.open();
 
@@ -107,8 +282,7 @@ void main() {
 
   test('loadSession is official session/load, explicit, and never a prompt', () async {
     final _FakeTransport transport = ready();
-    final AgyController controller = AgyController(transport: transport);
-    await controller.open();
+    final AgyController controller = await started(transport);
 
     final bool loaded = await controller.loadSession('old-session');
     expect(loaded, isTrue);
@@ -121,8 +295,7 @@ void main() {
 
   test('send goes straight to this session and streamed text becomes a row', () async {
     final _FakeTransport transport = ready();
-    final AgyController controller = AgyController(transport: transport);
-    await controller.open();
+    final AgyController controller = await started(transport);
     transport.prompt = Completer<AgyJson>();
 
     final Future<bool> sending = controller.send('你好');
@@ -155,8 +328,7 @@ void main() {
 
   test('answer sends the exact one-time optionId, request and generation', () async {
     final _FakeTransport transport = ready();
-    final AgyController controller = AgyController(transport: transport);
-    await controller.open();
+    final AgyController controller = await started(transport);
 
     transport.emit(<String, Object?>{
       'type': 'permission',
@@ -187,8 +359,7 @@ void main() {
 
   test('an allow_always-only request is never answered by itself', () async {
     final _FakeTransport transport = ready();
-    final AgyController controller = AgyController(transport: transport);
-    await controller.open();
+    final AgyController controller = await started(transport);
 
     transport.emit(<String, Object?>{
       'type': 'permission',
@@ -216,12 +387,12 @@ void main() {
 
     expect(controller.phase, AgyPhase.authRequired);
     expect(transport.calls.where((c) => c.method == 'prompt'), isEmpty);
+    expect(transport.calls.where((c) => c.method == 'start'), isEmpty);
   });
 
   test('updates from an older generation are dropped', () async {
     final _FakeTransport transport = ready();
-    final AgyController controller = AgyController(transport: transport);
-    await controller.open();
+    final AgyController controller = await started(transport);
 
     transport.emit(<String, Object?>{
       'type': 'permission',
@@ -252,8 +423,7 @@ void main() {
 
   test('close stops the host before unsubscribing and disposing', () async {
     final _FakeTransport transport = ready();
-    final AgyController controller = AgyController(transport: transport);
-    await controller.open();
+    final AgyController controller = await started(transport);
     await controller.close();
 
     expect(transport.log, <String>['stop', 'unsubscribe', 'dispose']);
@@ -261,8 +431,7 @@ void main() {
 
   test('an already-expired permission card is cleared at once', () async {
     final _FakeTransport transport = ready();
-    final AgyController controller = AgyController(transport: transport);
-    await controller.open();
+    final AgyController controller = await started(transport);
 
     transport.emit(<String, Object?>{
       'type': 'permission',
@@ -281,8 +450,7 @@ void main() {
 
   test('an expiry clears only the card it names', () async {
     final _FakeTransport transport = ready();
-    final AgyController controller = AgyController(transport: transport);
-    await controller.open();
+    final AgyController controller = await started(transport);
 
     transport.emit(<String, Object?>{
       'type': 'permission',
@@ -323,8 +491,7 @@ void main() {
       'ok': false,
       'error': <String, Object?>{'code': 'agy_permission_stale', 'message': 'stale'},
     };
-    final AgyController controller = AgyController(transport: transport);
-    await controller.open();
+    final AgyController controller = await started(transport);
 
     transport.emit(<String, Object?>{
       'type': 'permission',
@@ -344,8 +511,7 @@ void main() {
 
   test('beginSend accepts synchronously so the page clears only a sent draft', () async {
     final _FakeTransport transport = ready();
-    final AgyController controller = AgyController(transport: transport);
-    await controller.open();
+    final AgyController controller = await started(transport);
     transport.prompt = Completer<AgyJson>();
 
     expect(controller.beginSend('hi'), isTrue);
@@ -363,5 +529,4 @@ void main() {
 
     expect(controller.phase, AgyPhase.unavailable);
   });
-
 }

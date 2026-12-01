@@ -20,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../agy/agy_controller.dart';
 import '../../agy/agy_history.dart';
+import '../../l10n/l10n.dart';
 import 'agy_engine_card.dart';
 import '../../agy/agy_text.dart';
 import '../../agy/agy_wire.dart';
@@ -363,8 +364,10 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
           onSession: _showSessionSheet,
           onNewSession: () => unawaited(_newSession()),
         ),
-        if (_agy.phase != AgyPhase.ready && _agy.phase != AgyPhase.busy)
-          AgyEngineCard(controller: _agy),
+        // Always on screen: the state, the start/stop key and the reason it is not
+        // running are the page's own answer while the body has nothing in it — and
+        // 「停止」 has to be reachable *while* agy runs, not only after it stopped.
+        AgyEngineCard(controller: _agy),
         Expanded(child: _body()),
         SafeArea(
           top: false,
@@ -411,7 +414,9 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     final bool showFailed = _agy.phase == AgyPhase.failed && items.isEmpty;
 
     if (items.isEmpty && permission == null && !showAuth && !showUnavailable && !showFailed) {
-      return _Empty(phase: _agy.phase);
+      // The host has not answered yet, or agy is not running: both are states, and
+      // the body says which one instead of being empty.
+      return _Empty(phase: _agy.phase, onStart: () => unawaited(_agy.refresh()));
     }
     final int lastAssistant = items.lastIndexWhere((ChatItem item) => item is AssistantChatItem);
     final int extra = (permission == null ? 0 : 1) + (showAuth ? 1 : 0) + (showUnavailable ? 1 : 0) + (showFailed ? 1 : 0);
@@ -593,28 +598,90 @@ class _RoundKey extends StatelessWidget {
   }
 }
 
+/// 页面自己那两句话：agy 的字符串住在 `AgyText`（控制器那一侧），这里只补
+/// 「还没答上来」和「没在跑」这两种状态缺的那一句，等它们搬过去再删。
+abstract final class _PageText {
+  static bool get _en => AppLocale.isEnglish;
+
+  /// Waiting for the host: the bridge (PRoot, the CLI's own start) can take seconds.
+  static String get connectingHint => _en
+      ? 'Waiting for the local agy to answer…' // l10n:keep page-local copy
+      : '正在等本机 agy 应答…'; // l10n:keep page-local copy
+
+  /// Stopped: what to press, said in the body where the person is looking. The
+  /// label is the card's own, so the two can never drift apart.
+  static String get stoppedHint => _en
+      ? 'agy is not running. Press ${AgyText.startAgy} above to start it.' // l10n:keep page-local copy
+      : 'agy 没在跑。点上面的「${AgyText.startAgy}」把它起来。'; // l10n:keep page-local copy
+
+  /// Failed / unavailable / needs a sign-in: the card above carries the details.
+  static String get cardHint => _en
+      ? 'The reason and the retry are in the card above.' // l10n:keep page-local copy
+      : '原因和重试在上面那张卡片里。'; // l10n:keep page-local copy
+}
+
 class _Empty extends StatelessWidget {
-  const _Empty({required this.phase});
+  const _Empty({required this.phase, required this.onStart});
 
   final AgyPhase phase;
+  final VoidCallback onStart;
+
+  /// A state the page cannot fix by itself, with the key that tries.
+  bool get _canStart =>
+      phase == AgyPhase.stopped || phase == AgyPhase.failed || phase == AgyPhase.unavailable;
+
+  String get _title => switch (phase) {
+    AgyPhase.connecting => AgyText.statusConnecting,
+    AgyPhase.stopped => AgyText.statusStopped,
+    AgyPhase.authRequired => AgyText.statusAuth,
+    AgyPhase.unavailable => AgyText.statusUnavailable,
+    AgyPhase.failed => AgyText.statusFailed,
+    AgyPhase.ready || AgyPhase.busy => AgyText.emptyTranscript,
+  };
+
+  String? get _hint => switch (phase) {
+    AgyPhase.connecting => _PageText.connectingHint,
+    AgyPhase.stopped => _PageText.stoppedHint,
+    AgyPhase.authRequired || AgyPhase.unavailable || AgyPhase.failed => _PageText.cardHint,
+    AgyPhase.ready || AgyPhase.busy => null,
+  };
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final DshColors colors = DshColors.of(context);
     return Center(
-      child: Padding(
+      // A short screen (landscape, a small window) still reaches the start key.
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(AppIcons.bot, size: 36, color: colors.textTertiary),
+            if (phase == AgyPhase.connecting)
+              const SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Icon(AppIcons.bot, size: 36, color: colors.textTertiary),
             const SizedBox(height: AppSpace.md),
             Text(
-              phase == AgyPhase.connecting ? AgyText.statusConnecting : AgyText.emptyTranscript,
+              _title,
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(color: colors.textTertiary),
             ),
+            if (_hint case final String hint) ...<Widget>[
+              const SizedBox(height: AppSpace.sm),
+              Text(
+                hint,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+              ),
+            ],
+            if (_canStart) ...<Widget>[
+              const SizedBox(height: AppSpace.md),
+              FilledButton.tonal(onPressed: onStart, child: Text(AgyText.startAgy)),
+            ],
           ],
         ),
       ),

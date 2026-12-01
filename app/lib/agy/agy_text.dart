@@ -98,4 +98,29 @@ abstract final class AgyText {
   static String get turnMaxTokens => _en ? 'agy hit its output limit.' : 'agy 到了输出上限。';
   static String get turnRefused => _en ? 'agy declined this turn.' : 'agy 拒绝了这一轮。';
   static String get turnFailed => _en ? 'This turn failed.' : '这一轮失败了。';
+
+  // The engine control: the chat card and the engine page's own row.
+  static String get startAgy => _en ? 'Start agy' : '启动 agy';
+  static String get stopAgy => _en ? 'Stop agy' : '停止 agy';
+  static String get diagnostics => _en ? 'Diagnostics' : '诊断';
+  static String get hideDiagnostics => _en ? 'Hide diagnostics' : '收起诊断';
+
+  /// A child that ended on its own: the exit code, and nothing it printed.
+  static String processExited(int code) => _en
+      ? 'agy exited by itself (exit $code).'
+      : 'agy 子进程已退出（exit $code）。';
+  static String get processExitedUnknown => _en
+      ? 'agy exited by itself.'
+      : 'agy 子进程自己退出了。';
+
+  /// stderr as a count and a fixed vocabulary, never as text.
+  static String stderrSummary(int lines) => _en ? 'stderr: $lines line(s)' : 'stderr：$lines 行';
+
+  // The engine page's row.
+  static String get engineRowTitle => _en ? 'Antigravity (agy)' : 'Antigravity（agy）';
+  static String get enterChat => _en ? 'Open chat' : '进入对话';
+  static String get inChat => _en ? 'In chat' : '正在对话';
+  static String get enterChatHint => _en
+      ? 'Show agy\'s conversation. Nothing is started.'
+      : '切换到 agy 的对话。这里不启动任何东西。';
 }

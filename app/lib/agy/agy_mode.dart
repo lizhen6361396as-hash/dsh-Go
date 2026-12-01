@@ -33,8 +33,11 @@ class AgyModeController extends Notifier<bool> {
 
   bool get hasSession => _controller?.sessionId != null;
 
-  /// Selects agy in the shell. Idempotent; the page is visible immediately and
-  /// shows its own connecting/failed card while the session comes up.
+  /// Selects agy in the shell. Idempotent, and it **starts nothing**.
+  ///
+  /// Entering is a view change, the same rule Pi follows: the page attaches to whatever the host
+  /// already runs (its session, its turn, its history) and otherwise shows the stopped state with
+  /// the start control. Starting is the person's action, from the chat card or the engine page.
   Future<void> enter() async {
     if (state) return;
     state = true;

@@ -87,8 +87,41 @@ object AgyAcpHost {
     @Volatile
     private var sink: ((Map<String, Any?>) -> Unit)? = null
 
+    /** How the last child ended, when it ended **by itself**: the page reads this, not a stack. */
     @Volatile
     private var lastExit: Int? = null
+
+    /** Why there is no child: `stopped`, `start_failed`, `owner_released`, or null (never ran). */
+    @Volatile
+    private var stopReason: String? = null
+
+    @Volatile
+    private var diedAtMs: Long? = null
+
+    /** True between a child that ended by itself and the next `start`/`stop`. */
+    @Volatile
+    private var died = false
+
+    /**
+     * Bumped by every `stop`. A `start` captures it before spawning and checks it after each slow
+     * step: a PRoot spawn plus the ACP handshake is the longest window in this integration, and a
+     * person who presses 停止 inside it must end the child, not queue behind it.
+     */
+    @Volatile
+    private var abortEpoch = 0L
+
+    /**
+     * The last child's content-free stderr digest and launch shape, kept after the process is gone.
+     *
+     * The session (and with it the client that holds the raw lines) is dropped the moment the child
+     * dies, which is exactly when the page needs the summary; so the digest is snapshotted here and
+     * the raw lines never leave this object.
+     */
+    @Volatile
+    private var lastStderr: Map<String, Any?>? = null
+
+    @Volatile
+    private var lastArgv: Map<String, Any?>? = null
 
     @Volatile
     private var lastAgent: AgyAgentInfo? = null
@@ -139,11 +172,16 @@ object AgyAcpHost {
     )
 
     fun status(): Map<String, Any?> {
+        // A child that died without a record on its stdout is still gone: reading the status is a
+        // cheap liveness probe, and it retires the session exactly like a fault would.
+        live?.let { probeDeath(it) }
         val session = live
         val state = when {
             session != null -> AgyAcpState.RUNNING
             starting -> AgyAcpState.STARTING
             stopping -> AgyAcpState.STOPPING
+            // Died by itself: `failed`, not `stopped` — "offline" would hide the exit code.
+            died -> AgyAcpState.FAILED
             else -> AgyAcpState.STOPPED
         }
         return linkedMapOf(
@@ -154,10 +192,13 @@ object AgyAcpHost {
             "sinceMs" to session?.startedAtMs,
             "sessionId" to session?.client?.sessionId,
             "exitCode" to lastExit,
-            // Why the child is not there: PRoot and the loader explain themselves on stderr, and a
-            // page with a black body needs that sentence more than a generic failure.
-            "stderrTail" to (session?.client?.stderrTail() ?: emptyList<String>()),
-            "argv" to session?.spawned?.argv,
+            "diedAtMs" to diedAtMs,
+            "stopReason" to stopReason,
+            // Why the child is not there, bounded and content-free: which layer refused (PRoot, the
+            // loader, the exec, sign-in, the network, the disk) and how many lines said so. The raw
+            // lines stay in the client — an error line may quote a prompt or a credential.
+            "stderr" to stderrDigestOf(session),
+            "argv" to argvShapeOf(session),
             "owned" to access.hasOwner(),
             "foreground" to access.inForeground(),
             "agent" to lastAgent?.let {
@@ -172,8 +213,8 @@ object AgyAcpHost {
     }
 
     /**
-     * Everything the engine page may show about this channel: no credential, no turn content,
-     * only what decides whether `agy acp` is running and why it is not.
+     * Everything the engine page may show about this channel: no credential, no turn content, no
+     * raw stderr, no raw argv — only what decides whether `agy acp` is running and why it is not.
      */
     fun diagnostics(context: Context): Map<String, Any?> = linkedMapOf(
         "ok" to true,
@@ -188,8 +229,10 @@ object AgyAcpHost {
         "permissions" to linkedMapOf("requests" to permissionEvents, "refused" to refusedAnswers),
         "access" to linkedMapOf("owner" to access.hasOwner(), "foreground" to access.inForeground()),
         "exitCode" to lastExit,
-        "stderrTail" to (live?.client?.stderrTail() ?: emptyList<String>()),
-        "argv" to live?.spawned?.argv,
+        "diedAtMs" to diedAtMs,
+        "stopReason" to stopReason,
+        "stderr" to stderrDigestOf(live),
+        "argv" to argvShapeOf(live),
     )
 
     /**
@@ -272,6 +315,7 @@ object AgyAcpHost {
             }
             starting = true
         }
+        val startedAt = abortEpoch
         try {
             val manifest = runCatching { RuntimeManifest.load(app) }.getOrNull()
                 ?: return fail(AgyAcpCodes.ROOTFS_UNAVAILABLE, "运行时清单不可用")
@@ -284,19 +328,53 @@ object AgyAcpHost {
             } catch (_: Exception) {
                 return fail(AgyAcpCodes.START_FAILED, "agy 启动失败")
             }
+            if (aborted(startedAt)) {
+                // 停止 landed while the child was spawning: end exactly that child and say so. It is
+                // a stop, not a failure, and there is no published session to retire.
+                runCatching { owner.stop(spawned) }
+                runCatching { AgyAcpRecord.clear(app) }
+                markStopped("stopped")
+                publish(
+                    linkedMapOf(
+                        "type" to "state",
+                        "state" to AgyAcpState.STOPPED,
+                        "generation" to epoch,
+                        "reason" to "stopped",
+                    ),
+                )
+                return stoppedEarly()
+            }
             // Recorded before anything else can reap it: the engine's cleanup leaves it alone.
             AgyAcpRecord.write(app, manifest, rootfs, spawned.identity)
             val generation = synchronized(lock) { ++epoch }
             lastExit = null
+            diedAtMs = null
+            died = false
+            stopReason = null
+            lastStderr = null
+            lastArgv = null
             lastAgent = null
             val session = Session(generation, owner, spawned, createClient(spawned, generation), System.currentTimeMillis())
             // Published before `initialize` so a permission request cannot arrive before its
             // session is known; the client's own generation is the one its events carry.
             live = session
             val call = runCatching { session.client.start() }.getOrNull()
+            if (aborted(startedAt)) {
+                // 停止 landed during the handshake and already retired this session; the handshake's
+                // own failure must not be recorded as the child dying by itself.
+                stopSession(app, session, "stopped")
+                return stoppedEarly()
+            }
             val agent = (call as? AgyCall.Ok<*>)?.value as? AgyAgentInfo
             if (agent == null) {
+                // The exit code of a handshake that never completed is the one fact worth keeping:
+                // the child died before ACP, and `status` then reads `failed` instead of `stopped`.
+                val code = runCatching { session.spawned.process.takeIf { !it.isAlive }?.exitValue() }.getOrNull()
                 stopSession(app, session, "start_failed")
+                lastExit = code
+                // A handshake that never completed is a death, not a stop: the page must read
+                // `failed` even when the exit code could not be read.
+                died = code != null
                 return fail(AgyAcpCodes.START_FAILED, "agy 没有完成握手")
             }
             lastAgent = agent
@@ -316,10 +394,41 @@ object AgyAcpHost {
 
     fun stop(token: Any?, context: Context): Map<String, Any?> {
         if (!access.canAct(token)) return notOwner()
-        val session = live ?: return notRunning()
+        val session = live
+        if (session == null) {
+            // Nothing is published yet, so the child may be inside spawn or handshake. Ask that
+            // start to abort instead of answering "not running" to a person who is waiting for a
+            // PRoot spawn to finish.
+            if (!starting) return notRunning()
+            synchronized(lock) { abortEpoch++; stopReason = "stopping" }
+            return linkedMapOf("ok" to true, "state" to AgyAcpState.STOPPING, "error" to null)
+        }
+        synchronized(lock) { abortEpoch++ }
         stopSession(context.applicationContext, session, "stopped")
         return status()
     }
+
+    /** True when a newer `stop` (or a newer start) made the calling start stale. */
+    private fun aborted(startedAt: Long): Boolean = synchronized(lock) {
+        abortEpoch != startedAt || !starting
+    }
+
+    /** A stop that happened inside `start`: the person's own action, never a death. */
+    private fun markStopped(reason: String) {
+        synchronized(lock) {
+            lastExit = null
+            diedAtMs = null
+            died = false
+            stopReason = reason
+        }
+    }
+
+    private fun stoppedEarly(): Map<String, Any?> = linkedMapOf(
+        "ok" to true,
+        "state" to AgyAcpState.STOPPED,
+        "cancelled" to true,
+        "error" to null,
+    )
 
     /** App exit (activity finishing, engine detached): the child must not outlive the host. */
     fun shutdown(context: Context, reason: String) {
@@ -332,7 +441,12 @@ object AgyAcpHost {
         val app = context.applicationContext
         if (live != null) return
         val reclaimed = runCatching { AgyAcpRecord.reclaim(app) }.getOrDefault(false)
-        if (reclaimed) lastExit = -1
+        if (reclaimed) {
+            // The previous app process left a child behind: it is dead to this one, and the page
+            // must say so instead of reading a running host.
+            lastExit = -1
+            died = true
+        }
     }
 
     private fun stopSession(context: Context, session: Session, reason: String) {
@@ -347,7 +461,14 @@ object AgyAcpHost {
         // and escalates only if that process is somehow still alive.
         runCatching { session.client.close() }
         runCatching { session.owner.stop(session.spawned) }
-        lastExit = runCatching { session.spawned.process.takeIf { !it.isAlive }?.exitValue() }.getOrNull()
+        // A stop is not a death: `lastExit` stays null so the page reads `stopped`, not `failed`.
+        synchronized(lock) {
+            lastExit = null
+            diedAtMs = null
+            died = false
+            stopReason = reason
+        }
+        snapshotDetail(session)
         AgyAcpRecord.clear(context)
         publish(
             linkedMapOf(
@@ -359,6 +480,68 @@ object AgyAcpHost {
         )
         synchronized(lock) { stopping = false }
     }
+
+    /**
+     * Records that [session]'s child is gone without anyone stopping it.
+     *
+     * Reuses the client's own terminal path: `AgyAcpClient.terminate` already reports a fault on
+     * stdout EOF or on a protocol/backlog fault, and the status probe below catches a child whose
+     * pipes a grandchild keeps open. Both land here, so there is exactly one way to retire a
+     * session and no extra `process.waitFor()` thread.
+     */
+    private fun retire(session: Session, reason: String) {
+        val code = runCatching {
+            session.spawned.process.takeIf { !it.isAlive }?.exitValue()
+        }.getOrNull()
+        synchronized(lock) {
+            if (live !== session) return
+            live = null
+            lastExit = code ?: lastExit
+            diedAtMs = System.currentTimeMillis()
+            died = true
+            stopReason = reason
+        }
+        session.closing = true
+        session.optionKinds.clear()
+        snapshotDetail(session)
+        appContext?.let { runCatching { AgyAcpRecord.clear(it) } }
+        publish(
+            linkedMapOf(
+                "type" to "state",
+                "state" to AgyAcpState.FAILED,
+                "generation" to session.generation,
+                "reason" to reason,
+                "exitCode" to code,
+            ),
+        )
+    }
+
+    /** Retires [session] when its process is already gone; a live child is left alone. */
+    private fun probeDeath(session: Session) {
+        val alive = runCatching { session.spawned.process.isAlive }.getOrDefault(true)
+        if (!alive) retire(session, "child_exit")
+    }
+
+    /** Keeps the content-free summary of a child that is about to be forgotten. */
+    private fun snapshotDetail(session: Session) {
+        lastStderr = runCatching {
+            AgyStderrDigest.digest(session.client.stderrTail(), session.client.stderrSeenLines())
+        }.getOrNull()
+        lastArgv = runCatching { AgyStderrDigest.argvShape(session.spawned.argv) }.getOrNull()
+    }
+
+    private fun stderrDigestOf(session: Session?): Map<String, Any?> = session
+        ?.let {
+            runCatching {
+                AgyStderrDigest.digest(it.client.stderrTail(), it.client.stderrSeenLines())
+            }.getOrNull()
+        }
+        ?: lastStderr
+        ?: AgyStderrDigest.digest(emptyList())
+
+    private fun argvShapeOf(session: Session?): Map<String, Any?>? = session
+        ?.let { runCatching { AgyStderrDigest.argvShape(it.spawned.argv) }.getOrNull() }
+        ?: lastArgv
 
     // ── typed operations ─────────────────────────────────────────────────────────────
 
@@ -597,6 +780,10 @@ object AgyAcpHost {
             }
 
             override fun onFault(fault: AgyFault) {
+                // The client's terminal path (`terminate`) already reaps the process and reaps the
+                // pipes; the host only has to stop believing the session is alive. Otherwise a
+                // dead child would read as `running` until someone happened to call `stop`.
+                live?.takeIf { it.generation == sessionGeneration }?.let { retire(it, fault.kind.name) }
                 publish(
                     linkedMapOf(
                         "type" to "fault",

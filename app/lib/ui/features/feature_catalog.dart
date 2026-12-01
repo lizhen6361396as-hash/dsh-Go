@@ -163,10 +163,14 @@ void _backToChat(BuildContext context, WidgetRef ref, String? _) =>
 
 /// The one way into agy from 全部功能: select the shell mode and go back to the chat shell, so the
 /// catalog never opens a second page (and a second controller) over the same local agy host.
+///
+/// The mode flips before the pop, so the shell paints agy on the very next frame;
+/// the host's own wait (PRoot, the CLI) is the page's connecting state, never this
+/// route's. Waiting on it here left the catalog open on a slow start.
 Future<void> _enterAgyMode(BuildContext context, WidgetRef ref, String? _) async {
   final AgyModeController mode = ref.read(agyModeProvider.notifier);
+  unawaited(mode.enter());
   Navigator.of(context).popUntil((route) => route.isFirst);
-  await mode.enter();
 }
 
 /// The settings sheet of an official optional bundle, when the host has it.

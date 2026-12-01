@@ -1,9 +1,15 @@
 // The agy engine strip: the same three things Pi's row carries — its own state, its own
 // start/stop, and the reason it is not running.
 //
-// The page used to draw an empty body when `agy acp` did not come up, which is indistinguishable
-// from a broken screen. This card says what the host knows (state, pid, last exit code) and shows
-// the child's own stderr tail, because PRoot and the loader explain themselves exactly there.
+// Two rules shape it:
+//
+//  * **always available**: the control is drawn whether agy is starting, ready, busy, stopped or
+//    failed, because a card that disappears exactly when the child runs leaves the person without
+//    any way to stop it. The page renders it unconditionally; the actions that do not apply are
+//    disabled, never hidden;
+//  * **content-free**: what it says about a child that is not running is a count and a fixed
+//    vocabulary (proot / loader / exec / auth / network / disk / signal), never a raw stderr line or
+//    a raw argv. An error line may quote a prompt or a credential, and this card is on screen.
 library;
 
 import 'package:flutter/material.dart';
@@ -29,10 +35,17 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
   bool _details = false;
   AgyJson _diagnostics = const <String, Object?>{};
 
-  bool get _running {
-    final AgyPhase phase = widget.controller.phase;
-    return phase == AgyPhase.ready || phase == AgyPhase.busy || phase == AgyPhase.connecting;
-  }
+  /// The child is up: `ready` or `busy` (`AgyController.running`).
+  bool get _running => widget.controller.running;
+
+  /// A status read or a start is in flight (`AgyController.starting`).
+  bool get _starting => widget.controller.starting;
+
+  /// Either way something of the child exists, so the live key is 「停止」 and a
+  /// second 「启动」 is not offered: a start that cannot be cancelled is the same
+  /// bug as a run that cannot be stopped. Both keys stay in the tree always; only
+  /// one of them is enabled.
+  bool get _live => _running || _starting;
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
@@ -52,8 +65,6 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
     if (mounted) setState(() => _diagnostics = found);
   }
 
-  List<String> get _tail => widget.controller.stderrTail;
-
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -70,10 +81,11 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
     };
     final int? pid = widget.controller.pid;
     final int? exit = widget.controller.exitCode;
+    final int stderrLines = widget.controller.stderrLines;
     final List<String> detail = <String>[
-      if (pid != null) 'pid $pid',
-      if (exit != null) 'exit $exit',
-      if (_diagnostics['agentInstalled'] == false) '未找到 ${AgyText.engineAgentPath}',
+      if ((_running || _starting) && pid != null) 'pid $pid',
+      if (!_running && !_starting && exit != null) 'exit $exit',
+      if (!_running && !_starting && stderrLines > 0) AgyText.stderrSummary(stderrLines),
     ];
 
     return Container(
@@ -112,19 +124,20 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
             spacing: 8,
             runSpacing: 6,
             children: <Widget>[
-              if (_running)
-                _AgyEngineButton(
-                  label: '停止 agy',
-                  busy: _busy,
-                  onTap: () => _run(() => widget.controller.shutdown()),
-                )
-              else
-                _AgyEngineButton(
-                  label: '启动 agy',
-                  busy: _busy,
-                  primary: true,
-                  onTap: () => _run(() => widget.controller.refresh()),
-                ),
+              // One of these two is always live: stop while the child runs **or a start is in
+              // flight** (a start that cannot be cancelled is the same bug as a run that cannot be
+              // stopped), start while it does neither.
+              _AgyEngineButton(
+                label: AgyText.startAgy,
+                busy: _busy || _starting,
+                primary: !_running,
+                onTap: _live ? null : () => _run(widget.controller.start),
+              ),
+              _AgyEngineButton(
+                label: AgyText.stopAgy,
+                busy: _busy,
+                onTap: _live ? () => _run(widget.controller.shutdown) : null,
+              ),
               if (_running)
                 _AgyEngineButton(
                   label: AgyText.newSession,
@@ -133,60 +146,59 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
                     await widget.controller.newSession();
                   }),
                 ),
-              _AgyEngineButton(label: _details ? '收起诊断' : '诊断', busy: false, onTap: _toggleDetails),
+              _AgyEngineButton(
+                label: _details ? AgyText.hideDiagnostics : AgyText.diagnostics,
+                busy: false,
+                onTap: _toggleDetails,
+              ),
             ],
           ),
           if (_details) ...<Widget>[
             const SizedBox(height: 8),
-            if (_tail.isEmpty)
-              Text(
-                '子进程没有输出 stderr。',
-                style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
-              )
-            else
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: colors.codeWellHeader,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  (_tail.length <= 8 ? _tail : _tail.sublist(_tail.length - 8)).join('\n'),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
-                    height: 1.35,
-                  ),
-                ),
+            Text(
+              agyEngineDiagnostics(widget.controller, _diagnostics).join('\n'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.textTertiary,
+                fontFamily: 'monospace',
+                height: 1.35,
               ),
-            if (_diagnostics.isNotEmpty) ...<Widget>[
-              const SizedBox(height: 6),
-              Text(
-                _diagnosticsLines(_diagnostics).join('\n'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.textTertiary,
-                  fontFamily: 'monospace',
-                  height: 1.35,
-                ),
-              ),
-            ],
+            ),
           ],
         ],
       ),
     );
   }
+}
 
-  /// A short, content-free summary of the host's own answer: paths and booleans only.
-  static List<String> _diagnosticsLines(AgyJson json) {
-    final List<String> lines = <String>[];
-    final Object? installed = json['agentInstalled'];
-    if (installed != null) lines.add('agentInstalled: $installed');
-    final Object? exit = json['exitCode'];
-    if (exit != null) lines.add('exitCode: $exit');
-    final Object? argv = json['argv'];
-    if (argv is List && argv.isNotEmpty) lines.add('argv: ${argv.length} 段（见引擎设置）');
-    return lines;
+/// The host's own answer, as counts, booleans and a fixed vocabulary — never a raw line.
+///
+/// Shared by the chat card and the engine page's row so the two surfaces cannot disagree about
+/// what "diagnostics" means, and so neither can drift into printing stderr.
+List<String> agyEngineDiagnostics(AgyController controller, AgyJson diagnostics) {
+  final List<String> lines = <String>[];
+  final Object? installed = diagnostics['agentInstalled'];
+  if (installed != null) lines.add('agentInstalled: $installed');
+  final Object? running = diagnostics['running'];
+  if (running != null) lines.add('running: $running');
+  final Object? exit = diagnostics['exitCode'] ?? controller.exitCode;
+  if (exit != null) lines.add('exitCode: $exit');
+  final Object? stopReason = diagnostics['stopReason'] ?? controller.stopReason;
+  if (stopReason != null) lines.add('stopReason: $stopReason');
+  lines.add(AgyText.stderrSummary(controller.stderrLines));
+  final Map<String, int> kinds = controller.stderrKinds;
+  if (kinds.isNotEmpty) {
+    lines.add(kinds.entries.map((MapEntry<String, int> e) => '${e.key} ${e.value}').join(' · '));
   }
+  final String? last = controller.lastStderrKind;
+  if (last != null) lines.add('lastKind: $last');
+  final AgyJson argv = asJsonOrEmpty(diagnostics['argv']);
+  final Object? args = argv['args'];
+  if (args is num) {
+    lines.add('argv: ${argv['program'] ?? AgyText.engineAgentPath} + $args');
+    lines.add('proot: ${argv['proot']} · acp: ${argv['agent']}');
+  }
+  if (installed == false) lines.add('找不到 ${AgyText.engineAgentPath}');
+  return lines;
 }
 
 class _AgyEngineButton extends StatelessWidget {
@@ -199,7 +211,7 @@ class _AgyEngineButton extends StatelessWidget {
 
   final String label;
   final bool busy;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final bool primary;
 
   @override
@@ -207,19 +219,20 @@ class _AgyEngineButton extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
     final DshColors dsh = DshColors.of(context);
+    final bool enabled = !busy && onTap != null;
     return Material(
-      color: primary ? scheme.primary.withValues(alpha: 0.16) : dsh.codeWellHeader,
+      color: primary ? scheme.primary.withValues(alpha: enabled ? 0.16 : 0.06) : dsh.codeWellHeader,
       borderRadius: BorderRadius.circular(999),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
-        onTap: busy ? null : onTap,
+        onTap: enabled ? onTap : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: Text(
             label,
             style: theme.textTheme.bodySmall?.copyWith(
               fontWeight: FontWeight.w600,
-              color: busy ? dsh.textTertiary : null,
+              color: enabled ? null : dsh.textTertiary,
             ),
           ),
         ),

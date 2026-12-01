@@ -145,18 +145,31 @@ class AgyAcpClient(
      * the child once the pipe buffer fills, and a child that dies before its first ACP record
      * explains itself exactly here (PRoot and the loader both fail on stderr). Nothing else in
      * this package logs; this is the one place that keeps the child's own words.
+     *
+     * Bounded twice: at most [stderrLimit] lines, and at most [maxStderrLineChars] characters per
+     * line — the reader discards the rest of an over-long line as it arrives, so a single enormous
+     * line costs the same as a short one. This collection never reaches Flutter: the host digests
+     * it into a fixed vocabulary of failure layers.
      */
     private val stderrLines = ArrayDeque<String>()
     private val stderrLock = Any()
-    private val stderrMax = 40
+    private val stderrLimit = 40
+    private val maxStderrLineChars = 512
+
+    /** How many lines the child wrote in total, kept lines included: a count, never text. */
+    @Volatile
+    private var stderrSeen: Long = 0
 
     @Volatile
     private var stderrThread: Thread? = null
 
-    /** Up to [limit] newest stderr lines, for the page's diagnostics. Never content of a turn. */
+    /** Up to [limit] newest stderr lines, for the host's own digest. Never content of a turn. */
     fun stderrTail(limit: Int = 20): List<String> = synchronized(stderrLock) {
-        stderrLines.takeLast(limit.coerceIn(1, stderrMax))
+        stderrLines.takeLast(limit.coerceIn(1, stderrLimit))
     }
+
+    /** Every stderr line the child wrote so far, as a number. */
+    fun stderrSeenLines(): Long = stderrSeen
 
     @Volatile
     private var scheduler: ScheduledExecutorService? = null
@@ -415,19 +428,58 @@ class AgyAcpClient(
 
     // ---- the child's own words --------------------------------------------------
 
+    /**
+     * Reads stderr with a **fixed** buffer and a fixed amount of retained text per line.
+     *
+     * `BufferedReader.readLine()` allocates the whole line before anything can truncate it, so one
+     * runaway line from the child could allocate without limit. Here the bytes are scanned in
+     * 4 KiB chunks, only the first [maxStderrLineChars] characters of a line are kept, and the rest
+     * of that line is dropped as it arrives. What is retained is bounded by
+     * [stderrLimit] × [maxStderrLineChars]; everything else is only counted in [stderrSeen].
+     *
+     * Bytes are widened one-to-one for classification (UTF-8 leaves ASCII unchanged), so the fixed
+     * layer vocabulary still matches without a decoder buffering a partial character.
+     */
     private fun drainStderr() {
+        val stream = process.errorStream
+        val buffer = ByteArray(4096)
+        val line = StringBuilder(64)
+        var overlong = false
         try {
-            BufferedReader(InputStreamReader(process.errorStream, Charsets.UTF_8)).use { reader ->
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    synchronized(stderrLock) {
-                        stderrLines.addLast(line.take(400))
-                        while (stderrLines.size > stderrMax) stderrLines.removeFirst()
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                for (index in 0 until read) {
+                    val char = (buffer[index].toInt() and 0xFF).toChar()
+                    if (char == '\n' || char == '\r') {
+                        recordStderrLine(line)
+                        line.setLength(0)
+                        overlong = false
+                        continue
                     }
+                    if (overlong) continue
+                    if (line.length >= maxStderrLineChars) {
+                        overlong = true
+                        continue
+                    }
+                    line.append(char)
                 }
             }
+            // A last line without a newline is still the child's last word.
+            recordStderrLine(line)
         } catch (_: IOException) {
             // The child closed its stderr: the tail already recorded why, if it said anything.
+        } catch (_: Exception) {
+            // A pipe closed under shutdown is not a failure of this reader.
+        }
+    }
+
+    private fun recordStderrLine(line: StringBuilder) {
+        if (line.isEmpty()) return
+        stderrSeen += 1
+        synchronized(stderrLock) {
+            if (stderrLines.size >= stderrLimit) stderrLines.removeFirst()
+            stderrLines.addLast(line.toString())
         }
     }
 

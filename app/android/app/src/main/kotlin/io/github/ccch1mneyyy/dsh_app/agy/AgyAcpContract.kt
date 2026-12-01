@@ -57,4 +57,10 @@ object AgyAcpState {
     const val STARTING = "starting"
     const val RUNNING = "running"
     const val STOPPING = "stopping"
+
+    /**
+     * The child exited **by itself** (not through `stop`): the page must say so instead of
+     * pretending the session is merely offline. `status.exitCode` carries how it went.
+     */
+    const val FAILED = "failed"
 }
