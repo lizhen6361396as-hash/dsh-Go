@@ -45,6 +45,25 @@ class AgyController extends ChangeNotifier {
   /// the same rule Pi follows when its conversation outlives the screen.
   String? _preferredSessionId;
 
+  /// The child's own stderr tail, as the host last reported it. This is why a page can say
+  /// *why* agy is not running instead of drawing an empty screen.
+  List<String> _stderrTail = const <String>[];
+  int? _exitCode;
+  int? _pid;
+
+  List<String> get stderrTail => _stderrTail;
+  int? get exitCode => _exitCode;
+  int? get pid => _pid;
+
+  /// Everything the engine card may show: no credential, no turn content.
+  Future<AgyJson> diagnostics() async {
+    try {
+      return await transport.call('diagnostics');
+    } catch (_) {
+      return const <String, Object?>{};
+    }
+  }
+
   /// Names the session a reopening page wants to continue, before [open].
   void preferSession(String? id) {
     if (id == null || id.isEmpty) return;
@@ -91,6 +110,7 @@ class AgyController extends ChangeNotifier {
         return;
       }
       _adoptAgentCapabilities(status);
+      _adoptRuntimeDetail(status);
       final String state = stringOf(status['state']) ?? '';
       if (state == 'auth_required' || status['authRequired'] == true) {
         _setPhase(AgyPhase.authRequired);
@@ -167,6 +187,17 @@ class AgyController extends ChangeNotifier {
     if (_loadSessionAvailable) return;
     final AgyJson agent = asJsonOrEmpty(status['agent']);
     if (agent['loadSession'] == true) _loadSessionAvailable = true;
+  }
+
+  /// Keeps the host's own view of the child (pid, last exit code, stderr tail) so the page can
+  /// repeat it verbatim when the session is not running.
+  void _adoptRuntimeDetail(AgyJson status) {
+    final Object? tail = status['stderrTail'];
+    _stderrTail = tail is List ? tail.whereType<String>().toList(growable: false) : const <String>[];
+    final Object? code = status['exitCode'];
+    _exitCode = code is num ? code.toInt() : null;
+    final Object? pid = status['pid'];
+    _pid = pid is num ? pid.toInt() : null;
   }
 
   void _adoptStatus(String state) {

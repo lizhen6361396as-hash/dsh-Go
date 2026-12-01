@@ -138,6 +138,26 @@ class AgyAcpClient(
     @Volatile
     private var dispatchThread: Thread? = null
 
+    /**
+     * The tail of the child's stderr, bounded and newest-last.
+     *
+     * The pipe is drained by its own daemon thread for two reasons: an undrained stderr can block
+     * the child once the pipe buffer fills, and a child that dies before its first ACP record
+     * explains itself exactly here (PRoot and the loader both fail on stderr). Nothing else in
+     * this package logs; this is the one place that keeps the child's own words.
+     */
+    private val stderrLines = ArrayDeque<String>()
+    private val stderrLock = Any()
+    private val stderrMax = 40
+
+    @Volatile
+    private var stderrThread: Thread? = null
+
+    /** Up to [limit] newest stderr lines, for the page's diagnostics. Never content of a turn. */
+    fun stderrTail(limit: Int = 20): List<String> = synchronized(stderrLock) {
+        stderrLines.takeLast(limit.coerceIn(1, stderrMax))
+    }
+
     @Volatile
     private var scheduler: ScheduledExecutorService? = null
 
@@ -299,6 +319,7 @@ class AgyAcpClient(
         runCatching { process.destroy() }
         readerThread?.interrupt()
         dispatchThread?.interrupt()
+        stderrThread?.interrupt()
     }
 
     // ---- phases and sessions --------------------------------------------------
@@ -392,10 +413,33 @@ class AgyAcpClient(
         }
     }
 
+    // ---- the child's own words --------------------------------------------------
+
+    private fun drainStderr() {
+        try {
+            BufferedReader(InputStreamReader(process.errorStream, Charsets.UTF_8)).use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    synchronized(stderrLock) {
+                        stderrLines.addLast(line.take(400))
+                        while (stderrLines.size > stderrMax) stderrLines.removeFirst()
+                    }
+                }
+            }
+        } catch (_: IOException) {
+            // The child closed its stderr: the tail already recorded why, if it said anything.
+        }
+    }
+
     // ---- the reader -----------------------------------------------------------
 
     private fun ensureThreads() {
         if (!threadsStarted.compareAndSet(false, true)) return
+        if (stderrThread == null) {
+            val stderr = Thread(Runnable { drainStderr() }, "agy-acp-stderr").apply { isDaemon = true }
+            stderrThread = stderr
+            stderr.start()
+        }
         val reader = Thread(Runnable { readLoop() }, "agy-acp-reader").apply { isDaemon = true }
         readerThread = reader
         reader.start()
@@ -569,6 +613,7 @@ class AgyAcpClient(
         runCatching { process.destroy() }
         readerThread?.interrupt()
         dispatchThread?.interrupt()
+        stderrThread?.interrupt()
     }
 
     private fun cancelAllPermissions() {

@@ -20,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../agy/agy_controller.dart';
 import '../../agy/agy_history.dart';
+import 'agy_engine_card.dart';
 import '../../agy/agy_text.dart';
 import '../../agy/agy_wire.dart';
 import '../chat/composer.dart';
@@ -114,11 +115,9 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
   Future<void> _bootstrap() async {
     await _loadHistory();
     if (!mounted) return;
-    if (_owned) {
-      await _agy.open();
-      if (!mounted) return;
-      unawaited(_rememberCurrent());
-    }
+    await _agy.open();
+    if (!mounted) return;
+    unawaited(_rememberCurrent());
   }
 
   Future<void> _loadHistory() async {
@@ -364,6 +363,8 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
           onSession: _showSessionSheet,
           onNewSession: () => unawaited(_newSession()),
         ),
+        if (_agy.phase != AgyPhase.ready && _agy.phase != AgyPhase.busy)
+          AgyEngineCard(controller: _agy),
         Expanded(child: _body()),
         SafeArea(
           top: false,

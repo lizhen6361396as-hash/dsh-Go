@@ -13,6 +13,9 @@ abstract final class AgyText {
 
   // Entry: an engine row under 本机 in the host sheet, plus 全部功能.
   static String get title => 'agy';
+
+  /// The stock binary the app is allowed to start, guest-absolute (same constant the host uses).
+  static const String engineAgentPath = '/root/.local/bin/agy';
   static String get entryTitle => _en ? 'Antigravity' : 'Antigravity';
   static String get entrySubtitle => _en ? 'Local Antigravity CLI' : '本机 Antigravity CLI';
   static String get entryNote => _en ? 'ACP session' : 'ACP 会话';

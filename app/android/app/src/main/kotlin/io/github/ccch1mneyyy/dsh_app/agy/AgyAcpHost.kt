@@ -154,6 +154,10 @@ object AgyAcpHost {
             "sinceMs" to session?.startedAtMs,
             "sessionId" to session?.client?.sessionId,
             "exitCode" to lastExit,
+            // Why the child is not there: PRoot and the loader explain themselves on stderr, and a
+            // page with a black body needs that sentence more than a generic failure.
+            "stderrTail" to (session?.client?.stderrTail() ?: emptyList<String>()),
+            "argv" to session?.spawned?.argv,
             "owned" to access.hasOwner(),
             "foreground" to access.inForeground(),
             "agent" to lastAgent?.let {
@@ -167,14 +171,25 @@ object AgyAcpHost {
         )
     }
 
-    fun diagnostics(): Map<String, Any?> = linkedMapOf(
+    /**
+     * Everything the engine page may show about this channel: no credential, no turn content,
+     * only what decides whether `agy acp` is running and why it is not.
+     */
+    fun diagnostics(context: Context): Map<String, Any?> = linkedMapOf(
+        "ok" to true,
+        "agentInstalled" to runCatching {
+            val rootfs = File(context.applicationContext.filesDir, "runtime/rootfs")
+            File(rootfs, AgyAcpPolicy.AGENT_GUEST_PATH.trimStart('/')).isFile
+        }.getOrDefault(false),
+        "agentPath" to AgyAcpPolicy.AGENT_GUEST_PATH,
         "running" to (live != null),
         "generation" to (live?.generation ?: epoch),
         "events" to linkedMapOf("emitted" to emitted, "dropped" to dropped),
         "permissions" to linkedMapOf("requests" to permissionEvents, "refused" to refusedAnswers),
         "access" to linkedMapOf("owner" to access.hasOwner(), "foreground" to access.inForeground()),
-        // The child's stderr belongs to the protocol client; no tail is kept here.
-        "stderr" to "client",
+        "exitCode" to lastExit,
+        "stderrTail" to (live?.client?.stderrTail() ?: emptyList<String>()),
+        "argv" to live?.spawned?.argv,
     )
 
     /**

@@ -99,7 +99,9 @@ class AgyAcpPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChanne
         when (call.method) {
             "caps" -> result.success(AgyAcpHost.caps())
             "status" -> result.success(AgyAcpHost.status())
-            "diagnostics" -> result.success(AgyAcpHost.diagnostics())
+            "diagnostics" -> result.success(
+                AgyAcpHost.diagnostics(context ?: return result.error("agy", "Flutter 引擎已经断开", null)),
+            )
             "start" -> control.execute {
                 reply(result) {
                     val app = context ?: return@reply invalid("Flutter 引擎已经断开")
