@@ -53,6 +53,9 @@ object AgyAcpHost {
     private val lock = Any()
     private val main = Handler(Looper.getMainLooper())
 
+    /** Who may act and approve: exactly one Flutter entry, and only while the app is on screen. */
+    private val access = AgyAcpOwnership()
+
     @Volatile
     private var live: Session? = null
 
@@ -135,6 +138,8 @@ object AgyAcpHost {
             "sinceMs" to session?.startedAtMs,
             "sessionId" to session?.client?.sessionId,
             "exitCode" to lastExit,
+            "owned" to access.hasOwner(),
+            "foreground" to access.inForeground(),
             "agent" to lastAgent?.let {
                 linkedMapOf(
                     "protocolVersion" to it.protocolVersion,
@@ -151,28 +156,60 @@ object AgyAcpHost {
         "generation" to (live?.generation ?: epoch),
         "events" to linkedMapOf("emitted" to emitted, "dropped" to dropped),
         "permissions" to linkedMapOf("requests" to permissionEvents, "refused" to refusedAnswers),
+        "access" to linkedMapOf("owner" to access.hasOwner(), "foreground" to access.inForeground()),
         // The child's stderr belongs to the protocol client; no tail is kept here.
         "stderr" to "client",
     )
 
-    fun attachSink(listener: ((Map<String, Any?>) -> Unit)?) {
-        sink = listener
+    /**
+     * One Flutter entry subscribes to this session's events.
+     *
+     * Exactly one entry owns the session, and only its sink is installed — two entries must never
+     * both believe they are looking at the same turn. A background entry cannot take the session
+     * from the visible one; the visible one (the app is on screen) may take it from a background
+     * entry that attached first. The owner keeps it until it unsubscribes, or the app exits.
+     */
+    @Synchronized
+    fun subscribe(token: Any, listener: (Map<String, Any?>) -> Unit): Boolean {
+        val owned = access.claim(token)
+        if (owned) {
+            sink = listener
+            // A new attachment approves nothing that the previous one had pending.
+            live?.optionKinds?.clear()
+        }
+        return owned
     }
 
-    /** A fresh Flutter attachment: every approval of the previous one is forgotten. */
-    fun onClientAttached() {
-        live?.optionKinds?.clear()
+    /** The owner going away: no owner remains, and no pending approval survives it. */
+    @Synchronized
+    fun unsubscribe(token: Any) {
+        if (access.isOwner(token)) {
+            sink = null
+            live?.optionKinds?.clear()
+        }
+        access.release(token)
     }
 
-    /** No sink: the child keeps running, but nothing can be approved until a client re-attaches. */
-    fun onClientDetached() {
-        live?.optionKinds?.clear()
+    /**
+     * Foreground state of the app. Leaving the screen drops every pending approval: a prompt
+     * nobody can see is not a prompt, and an answer that arrives afterwards is stale by definition.
+     */
+    fun setForeground(value: Boolean) {
+        if (access.setForeground(value) && !value) live?.optionKinds?.clear()
     }
+
+    /** True while this entry owns the session (diagnostics and the channel's own bookkeeping). */
+    fun owns(token: Any?): Boolean = access.isOwner(token)
 
     // ── lifecycle ────────────────────────────────────────────────────────────────────
 
     /** Starts the one session. A running or transitioning session is refused, never restarted. */
-    fun start(context: Context): Map<String, Any?> {
+    fun start(token: Any?, context: Context): Map<String, Any?> {
+        // Starting is an act of the owning entry; the first caller may claim an unowned session.
+        if (!access.isOwner(token)) {
+            if (access.hasOwner()) return notOwner()
+            if (token != null) access.claim(token)
+        }
         val app = context.applicationContext
         synchronized(lock) {
             if (live != null) {
@@ -211,7 +248,7 @@ object AgyAcpHost {
             // session is known; the client's own generation is the one its events carry.
             live = session
             val call = runCatching { session.client.start() }.getOrNull()
-            val agent = (call as? AgyCall.Ok)?.value as? AgyAgentInfo
+            val agent = (call as? AgyCall.Ok<*>)?.value as? AgyAgentInfo
             if (agent == null) {
                 stopSession(app, session, "start_failed")
                 return fail(AgyAcpCodes.START_FAILED, "agy 没有完成握手")
@@ -231,7 +268,8 @@ object AgyAcpHost {
         }
     }
 
-    fun stop(context: Context): Map<String, Any?> {
+    fun stop(token: Any?, context: Context): Map<String, Any?> {
+        if (!access.canAct(token)) return notOwner()
         val session = live ?: return notRunning()
         stopSession(context.applicationContext, session, "stopped")
         return status()
@@ -279,12 +317,15 @@ object AgyAcpHost {
     // ── typed operations ─────────────────────────────────────────────────────────────
 
     /** Creates the agent session the chat will use. No prompt is sent here. */
-    fun newSession(context: Context, cwd: String?): Map<String, Any?> {
+    fun newSession(token: Any?, context: Context, cwd: String?): Map<String, Any?> {
+        if (!access.canAct(token)) return notOwner()
         val session = live ?: return notRunning()
+        // A different session invalidates every pending approval of the previous one.
+        session.optionKinds.clear()
         val directory = cwd?.takeIf { it.startsWith("/") } ?: AgyAcpPolicy.GUEST_HOME
         val call = runCatching { session.client.newSession(directory) }.getOrNull()
             ?: return failure(AgyAcpCodes.STATE, "agy 会话无法创建")
-        val id = (call as? AgyCall.Ok)?.value as? String
+        val id = (call as? AgyCall.Ok<*>)?.value as? String
             ?: return failureOf(call)
         return linkedMapOf("ok" to true, "sessionId" to id, "error" to null)
     }
@@ -294,8 +335,11 @@ object AgyAcpHost {
      * `resumeSession`. Nothing is generated, edited or replayed: if the agent did not advertise
      * `session/load`, the client refuses and so does the channel.
      */
-    fun loadSession(context: Context, sessionId: String?, cwd: String?): Map<String, Any?> {
+    fun loadSession(token: Any?, context: Context, sessionId: String?, cwd: String?): Map<String, Any?> {
+        if (!access.canAct(token)) return notOwner()
         val session = live ?: return notRunning()
+        // Resuming is a different session: approvals of the previous one never apply to it.
+        session.optionKinds.clear()
         val id = sessionId?.takeIf { it.isNotBlank() } ?: return invalid("缺少会话标识")
         if (lastAgent?.loadSession != true) {
             return failure(AgyAcpCodes.UNSUPPORTED_CAPABILITY, "agy 没有声明支持恢复会话")
@@ -303,13 +347,14 @@ object AgyAcpHost {
         val directory = cwd?.takeIf { it.startsWith("/") } ?: AgyAcpPolicy.GUEST_HOME
         val call = runCatching { session.client.resumeSession(id, directory) }.getOrNull()
             ?: return failure(AgyAcpCodes.STATE, "agy 无法恢复这个会话")
-        val resumed = (call as? AgyCall.Ok)?.value as? String
+        val resumed = (call as? AgyCall.Ok<*>)?.value as? String
             ?: return failureOf(call)
         return linkedMapOf("ok" to true, "sessionId" to resumed, "error" to null)
     }
 
     /** One prompt for the visible session. The host never composes, edits or replays prompts. */
-    fun prompt(context: Context, sessionId: String?, text: String?): Map<String, Any?> {
+    fun prompt(token: Any?, context: Context, sessionId: String?, text: String?): Map<String, Any?> {
+        if (!access.canAct(token)) return notOwner()
         val session = live ?: return notRunning()
         val prompt = text?.takeIf { it.isNotBlank() } ?: return invalid("提示内容为空")
         sessionId?.takeIf { it.isNotBlank() }?.let { expected ->
@@ -321,7 +366,7 @@ object AgyAcpHost {
         }
         val call = runCatching { session.client.sendPrompt(prompt) }.getOrNull()
             ?: return failure(AgyAcpCodes.STATE, "agy 无法接收提示")
-        val turn = (call as? AgyCall.Ok)?.value as? AgyTurn
+        val turn = (call as? AgyCall.Ok<*>)?.value as? AgyTurn
             ?: return failureOf(call)
         return linkedMapOf(
             "ok" to true,
@@ -332,7 +377,8 @@ object AgyAcpHost {
         )
     }
 
-    fun cancel(context: Context): Map<String, Any?> {
+    fun cancel(token: Any?, context: Context): Map<String, Any?> {
+        if (!access.canAct(token)) return notOwner()
         val session = live ?: return notRunning()
         val cancelled = runCatching { session.client.cancelTurn() }.getOrDefault(false)
         return linkedMapOf("ok" to true, "cancelled" to cancelled, "error" to null)
@@ -346,7 +392,9 @@ object AgyAcpHost {
      * cancellation, never as an allow. The client keeps the definitive one-time check; the host
      * repeats it so a stale or hand-written channel message cannot get further than a refusal.
      */
-    fun answer(context: Context, requestId: String?, optionId: String?, generation: Long): Map<String, Any?> {
+    fun answer(token: Any?, context: Context, requestId: String?, optionId: String?, generation: Long): Map<String, Any?> {
+        if (!access.isOwner(token)) return notOwner()
+        if (!access.inForeground()) return notForeground()
         val session = live ?: return notRunning()
         AgyAcpPolicy.answerReason(requestId, generation, session.generation)?.let { code ->
             refusedAnswers++
@@ -380,7 +428,8 @@ object AgyAcpHost {
                 refusedAnswers++
                 failure(reply.code, "这次授权没有被接受")
             }
-            else -> linkedMapOf("ok" to true, "error" to null)
+            AgyPermissionReply.Selected -> linkedMapOf("ok" to true, "decision" to "selected", "error" to null)
+            AgyPermissionReply.Rejected -> linkedMapOf("ok" to true, "decision" to "cancelled", "error" to null)
         }
     }
 
@@ -509,7 +558,7 @@ object AgyAcpHost {
     // ── helpers ──────────────────────────────────────────────────────────────────────
 
     private fun failureOf(call: AgyCall<*>): Map<String, Any?> = when (call) {
-        is AgyCall.Ok -> failure(AgyAcpCodes.PROTOCOL, "agy 的响应无法读取")
+        is AgyCall.Ok<*> -> failure(AgyAcpCodes.PROTOCOL, "agy 的响应无法读取")
         is AgyCall.Err -> failureOf(call.failure)
     }
 
@@ -530,6 +579,12 @@ object AgyAcpHost {
         }
         return failure(code, message)
     }
+
+    private fun notOwner(): Map<String, Any?> =
+        linkedMapOf("ok" to false, "error" to error(AgyAcpCodes.NOT_OWNER, "当前界面不持有 agy 会话"))
+
+    private fun notForeground(): Map<String, Any?> =
+        linkedMapOf("ok" to false, "error" to error(AgyAcpCodes.NOT_FOREGROUND, "App 不在前台，不能授权"))
 
     private fun notRunning(): Map<String, Any?> =
         linkedMapOf("ok" to false, "error" to error(AgyAcpCodes.NOT_RUNNING, "agy 没有在运行"))

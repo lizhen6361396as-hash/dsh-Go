@@ -97,11 +97,15 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         super.onStart()
+        // The agy ACP session may only be acted on while the app is on screen.
+        runCatching { io.github.ccch1mneyyy.dsh_app.agy.AgyAcpHost.setForeground(true) }
         RemoteBackgroundService.onHostStarted(applicationContext)
         AndroidBackgroundProtection.get(this).setAppVisible(true)
     }
 
     override fun onStop() {
+        // Off screen: no pending approval survives, and nothing new can be approved.
+        runCatching { io.github.ccch1mneyyy.dsh_app.agy.AgyAcpHost.setForeground(false) }
         RemoteBackgroundService.onHostStopped()
         AndroidBackgroundProtection.get(this).setAppVisible(false)
         super.onStop()

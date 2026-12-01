@@ -36,6 +36,12 @@ object AgyAcpCodes {
     /** The capability exists in ACP but this build does not offer it yet (e.g. resume). */
     const val UNSUPPORTED_CAPABILITY = "agy_unsupported_capability"
 
+    /** Another Flutter entry owns this session: it may read status, but not act or approve. */
+    const val NOT_OWNER = "agy_not_owner"
+
+    /** The app is not on screen: a prompt nobody can see cannot be approved. */
+    const val NOT_FOREGROUND = "agy_not_foreground"
+
     /** Transport/protocol/state/timeout/refusal, each mapped to one generic message. */
     const val REJECTED = "agy_rejected"
     const val TRANSPORT = "agy_transport"

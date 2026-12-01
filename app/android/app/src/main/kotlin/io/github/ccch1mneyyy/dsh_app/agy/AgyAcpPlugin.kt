@@ -36,6 +36,13 @@ class AgyAcpPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChanne
     @Volatile
     private var sink: EventChannel.EventSink? = null
 
+    /**
+     * This engine's identity for the session. The host grants the session to exactly one entry:
+     * an unrelated engine detaching can neither stop the child nor authorize its turn, because it
+     * never owned it in the first place.
+     */
+    private val token = Any()
+
     private val turn: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "agy-acp-turn").apply { isDaemon = true }
     }
@@ -66,25 +73,25 @@ class AgyAcpPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChanne
         methods = null
         events = null
         sink = null
-        appContext?.let { AgyAcpHost.shutdown(it, "engine_detached") }
+        // An engine going away proves nothing about the app: the child outlives an unrelated
+        // entry, and the app-exit path (MainActivity) owns the actual shutdown.
+        AgyAcpHost.unsubscribe(token)
         appContext = null
-        AgyAcpHost.attachSink(null)
     }
 
     override fun onListen(arguments: Any?, sink: EventChannel.EventSink?) {
-        this.sink = sink
-        AgyAcpHost.attachSink { event ->
+        val owned = AgyAcpHost.subscribe(token) { event ->
             // The host already publishes on the main thread; a sink that went away is simply gone.
             runCatching { this.sink?.success(event) }
         }
-        // New attachment: approvals from the previous one are forgotten, never replayed.
-        AgyAcpHost.onClientAttached()
+        // A second entry keeps its channel but receives nothing: two entries must never both
+        // believe they are looking at the same turn.
+        this.sink = if (owned) sink else null
     }
 
     override fun onCancel(arguments: Any?) {
         sink = null
-        AgyAcpHost.attachSink(null)
-        AgyAcpHost.onClientDetached()
+        AgyAcpHost.unsubscribe(token)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -96,31 +103,36 @@ class AgyAcpPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChanne
             "start" -> control.execute {
                 reply(result) {
                     val app = context ?: return@reply invalid("Flutter 引擎已经断开")
-                    AgyAcpHost.start(app)
+                    AgyAcpHost.start(token, app)
                 }
             }
             "stop" -> control.execute {
                 reply(result) {
                     val app = context ?: return@reply invalid("Flutter 引擎已经断开")
-                    AgyAcpHost.stop(app)
+                    AgyAcpHost.stop(token, app)
                 }
             }
             "newSession" -> turn.execute {
                 reply(result) {
                     val app = context ?: return@reply invalid("Flutter 引擎已经断开")
-                    AgyAcpHost.newSession(app, call.argument<String>("cwd"))
+                    AgyAcpHost.newSession(token, app, call.argument<String>("cwd"))
                 }
             }
             "prompt" -> turn.execute {
                 reply(result) {
                     val app = context ?: return@reply invalid("Flutter 引擎已经断开")
-                    AgyAcpHost.prompt(app, call.argument<String>("sessionId"), call.argument<String>("text"))
+                    AgyAcpHost.prompt(
+                        token,
+                        app,
+                        call.argument<String>("sessionId"),
+                        call.argument<String>("text"),
+                    )
                 }
             }
             "cancel" -> control.execute {
                 reply(result) {
                     val app = context ?: return@reply invalid("Flutter 引擎已经断开")
-                    AgyAcpHost.cancel(app)
+                    AgyAcpHost.cancel(token, app)
                 }
             }
             "answer" -> control.execute {
@@ -129,6 +141,7 @@ class AgyAcpPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChanne
                     val requestId = call.argument<String>("requestId")
                     if (requestId.isNullOrBlank()) return@reply invalid("缺少 requestId")
                     AgyAcpHost.answer(
+                        token,
                         app,
                         requestId,
                         call.argument<String>("optionId"),
@@ -139,7 +152,12 @@ class AgyAcpPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChanne
             "loadSession" -> control.execute {
                 reply(result) {
                     val app = context ?: return@reply invalid("Flutter 引擎已经断开")
-                    AgyAcpHost.loadSession(app, call.argument<String>("sessionId"), call.argument<String>("cwd"))
+                    AgyAcpHost.loadSession(
+                        token,
+                        app,
+                        call.argument<String>("sessionId"),
+                        call.argument<String>("cwd"),
+                    )
                 }
             }
             else -> result.notImplemented()

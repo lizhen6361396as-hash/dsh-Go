@@ -43,7 +43,7 @@ object AgyAcpPolicy {
     val ENV_NAMES: List<String> = listOf("HOME", "PATH", "TMPDIR", "TERM", "LANG")
 
     /** How long a permission prompt may stay unanswered before the client cancels it. */
-    const val PERMISSION_DEADLINE_MS = 120_000L
+    const val PERMISSION_DEADLINE_MS = 300_000L
 
     /** The environment the child is started with; the allowlist *is* [GUEST_COMMAND]'s list. */
     fun env(): Map<String, String> = linkedMapOf(
