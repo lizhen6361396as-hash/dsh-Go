@@ -101,6 +101,7 @@ import '../workspace/workspaces_page.dart';
 import 'balance_widgets.dart';
 import 'chat_header.dart';
 import '../agy/agy_chat_page.dart';
+import '../agy/agy_model_chip.dart';
 import 'chat_list.dart';
 import 'composer.dart';
 import 'composer_toast.dart';
@@ -395,11 +396,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       PiKernel.failed => HeaderStatus(StatusTone.error, PiText.kernelFailed),
       PiKernel.starting => HeaderStatus(StatusTone.busy, PiText.kernelStarting),
       PiKernel.offline => HeaderStatus(StatusTone.busy, PiText.kernelOffline),
-      PiKernel.online => pi.running
-          ? HeaderStatus(StatusTone.ok, '${PiText.kernelOnline} · ${PiText.streaming}')
-          : pi.connectedWithoutModels
-          ? HeaderStatus(StatusTone.warn, PiText.kernelOnlineNoModels)
-          : HeaderStatus(StatusTone.ok, PiText.kernelOnline),
+      PiKernel.online =>
+        pi.running
+            ? HeaderStatus(StatusTone.ok, '${PiText.kernelOnline} · ${PiText.streaming}')
+            : pi.connectedWithoutModels
+            ? HeaderStatus(StatusTone.warn, PiText.kernelOnlineNoModels)
+            : HeaderStatus(StatusTone.ok, PiText.kernelOnline),
     };
   }
 
@@ -463,8 +465,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     }
     // Only the picked bytes travel: `_drafts` is what the ＋ menu put there.
     final List<PiAttachment> attachments = <PiAttachment>[
-      for (final DraftAttachment draft in _drafts)
-        PiAttachment.inspect(name: draft.name, bytes: draft.bytes),
+      for (final DraftAttachment draft in _drafts) PiAttachment.inspect(name: draft.name, bytes: draft.bytes),
     ];
     // Pi downgrades an image to a placeholder for a model without image input;
     // the person is told before it leaves, and the session reports it after.
@@ -493,11 +494,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   /// * on another slot by now: the current UI is left alone and the *stored*
   ///   draft of the old slot is corrected, so coming back to it does not show
   ///   the message twice.
-  void _clearSubmitted({
-    required String sendKey,
-    required String text,
-    required Set<int> attachmentIds,
-  }) {
+  void _clearSubmitted({required String sendKey, required String text, required Set<int> attachmentIds}) {
     // The decision itself is pure and tested (`piDraftClear`): same slot clears
     // only what was submitted and only text that was not edited; another slot
     // clears nothing in the composer.
@@ -589,8 +586,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
           if (!mounted) return;
           final PiChatSnapshot pi = ref.read(piChatProvider);
           _toast(
-            pi.modelsError ??
-                (pi.models.isEmpty ? PiText.noModelAtAll : '${pi.models.length} ${PiText.modelsCount}'),
+            pi.modelsError ?? (pi.models.isEmpty ? PiText.noModelAtAll : '${pi.models.length} ${PiText.modelsCount}'),
           );
         },
       ),
@@ -1965,6 +1961,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
           controller: ref.read(agyModeProvider.notifier).controller,
           embedded: true,
           onOpenDrawer: widget.onOpenDrawer,
+          // agy's own model picker, in the chat's model-chip place (the same slot
+          // the DSH header uses), so 「用哪个模型」 is one tap from the composer's
+          // page — and the page keeps no model card of its own.
+          modelAction: const AgyModelChip(),
         ),
       );
     }
@@ -2043,8 +2043,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
               ? ChatIdleAction(
                   message: PiText.kernelOffline,
                   label: PiText.startPi,
-                  onTap: () =>
-                      unawaited(ref.read(piEngineProvider.notifier).startPi()),
+                  onTap: () => unawaited(ref.read(piEngineProvider.notifier).startPi()),
                 )
               : null)
         : idle;
@@ -2135,9 +2134,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             _ => PiText.title,
           }
         : switch (chat?.title ?? listedTitle) {
-      final t? when t.trim().isNotEmpty => chatTitleShown(t.trim()),
-      _ => l10n.commonNewChat,
-    };
+            final t? when t.trim().isNotEmpty => chatTitleShown(t.trim()),
+            _ => l10n.commonNewChat,
+          };
     final approval = chat?.approval;
     final question = chat?.question;
     final remoteStatus = local ? null : watchHostStatus(ref, host, showRelayPath: true);
@@ -2346,9 +2345,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                           ? null
                                           : () => showWorkspaceSheet(
                                               context,
-                                              onManage: () => Navigator.of(context).push(
-                                                MaterialPageRoute<void>(builder: (_) => const WorkspacesPage()),
-                                              ),
+                                              onManage: () => Navigator.of(
+                                                context,
+                                              ).push(MaterialPageRoute<void>(builder: (_) => const WorkspacesPage())),
                                             ),
                                     ),
                                   ],
@@ -2758,11 +2757,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                         : l10n.mediaHintImage,
                                     onSend: piActive ? _sendToPi : _send,
                                     // Queueing / steering is DSH's inbox: Pi has none.
-                                    onSendOptions: piActive
-                                        ? null
-                                        : (chat?.controlReady ?? true
-                                              ? _sendOptions
-                                              : null),
+                                    onSendOptions: piActive ? null : (chat?.controlReady ?? true ? _sendOptions : null),
                                     voice: _voice,
                                     onKeyEvent: _composerKey,
                                     onContentInserted: connected || piActive ? _pasteContent : null,
@@ -2771,7 +2766,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                     // Pi takes attachments too (contract v4), but only once
                                     // its session is up: the bridge's caps decide the budget.
                                     leading: AttachButton(
-                                      onPressed: piActive ? (piChat?.canAttach == true ? _attach : null) : (connected ? _attach : null),
+                                      onPressed: piActive
+                                          ? (piChat?.canAttach == true ? _attach : null)
+                                          : (connected ? _attach : null),
                                       disabledReason: piActive && piChat?.canAttach != true
                                           ? PiText.attachmentsUnavailable
                                           : null,

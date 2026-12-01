@@ -23,12 +23,11 @@ import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../web/local_web_screen.dart';
-import 'agy_engine_section.dart';
 import 'engine_capabilities.dart';
 import 'engine_status.dart';
+import 'engine_triple_section.dart';
 import 'linux_section.dart';
 import 'local_uninstall.dart';
-import 'pi_engine_section.dart';
 import 'reset_outcome.dart';
 import 'log_view.dart';
 import 'workspace_recovery_settings.dart';
@@ -126,16 +125,13 @@ class EngineScreen extends ConsumerWidget {
       slivers: [
         SliverList.list(
           children: [
-            // The two engines, each with its own switch, its own 启动 · 停止 ·
-            // 重启 and its own 「进入对话」: v31 moved the DSH capsules into the
-            // DSH row, so there is no page-level action row any more. The
-            // section keeps its own failure guard for those capsules (a DSH
-            // engine that failed to start must still let the person switch to
-            // Pi, and the failure card stays the way back for DSH).
-            const PiEngineSection(),
-            // agy is its own child with its own start/stop: its row lives here, next to the two
-            // engines, and it is drawn in every state so the control can always be reached.
-            const AgyEngineSection(),
+            // The three engines, side by side in one card: DSH · Pi · agy are
+            // three cells in one line (v32), each with its own state, and the
+            // chosen one's own row, switch/actions and 「进入对话」 are drawn
+            // underneath. Picking a cell is a view change — every engine keeps
+            // its own independent controls, and the DSH failure guard stays with
+            // the DSH capsules.
+            const EngineTripleSection(),
             const SizedBox(height: 24),
             // iOS gives each run a new Environment, so only HarmonyOS has this limit.
             if (ref.watch(operatingSystemProvider) == 'ohos' && !missing)
@@ -222,7 +218,6 @@ class EngineScreen extends ConsumerWidget {
     );
   }
 }
-
 
 /// 「重置运行环境」: the dialog says what goes and offers to keep the parts
 /// the user wrote (界面配置和技能, on by default) or installed (插件和设置).

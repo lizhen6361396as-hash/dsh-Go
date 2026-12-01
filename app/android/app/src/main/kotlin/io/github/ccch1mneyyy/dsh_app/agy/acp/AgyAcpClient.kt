@@ -126,6 +126,62 @@ class AgyAcpClient(
     var generation: Long = 0L
         private set
 
+    /**
+     * The selectors **this** session's own answer advertised, newest-first truth.
+     *
+     * Filled from the `session/new` / `session/load` result, replaced wholesale by every
+     * `session/set_config_option` answer and by every `config_option_update` the agent sends, and
+     * cleared the moment a different session is adopted. Nothing here is cached across sessions and
+     * nothing is fetched from anywhere else: a model list that the live session did not send does
+     * not exist for this client.
+     */
+    @Volatile
+    private var configOptions: List<AgyConfigOption> = emptyList()
+
+    /** The current session's catalog; empty when the agent advertised none or none is open. */
+    fun configOptions(): List<AgyConfigOption> = configOptions
+
+    /**
+     * The `session/load` in flight, if any: the conversation it is replaying is buffered here
+     * instead of being delivered as live updates (ACP replays history **before** it answers).
+     *
+     * Guarded by [loadLock] together with [sessionId], so the "stop buffering + adopt the session"
+     * step is atomic: no replayed update can slip between them and be lost.
+     */
+    private var loadInFlight: LoadReplay? = null
+
+    private val loadLock = Any()
+
+    private class LoadReplay(val sessionId: String) {
+        val updates = ArrayList<AgyUpdate>()
+        var chars = 0
+        var received = 0
+        var dropped = 0
+        var permissionsCancelled = 0
+
+        fun offer(update: AgyUpdate): Boolean {
+            received += 1
+            val size = update.charSize()
+            if (updates.size >= AgyReplay.MAX_UPDATES || chars + size > AgyReplay.MAX_CHARS) {
+                dropped += 1
+                return false
+            }
+            updates.add(update)
+            chars += size
+            return true
+        }
+
+        fun toReplay(): AgyReplay =
+            AgyReplay(updates.toList(), received, dropped, permissionsCancelled)
+    }
+
+    /** How much of the bounded replay budget one update costs. Content-free for tool calls. */
+    private fun AgyUpdate.charSize(): Int = when (this) {
+        is AgyUpdate.Text -> text.length
+        is AgyUpdate.Plan -> entries.sumOf { it.length }
+        else -> 1
+    }
+
     @Volatile
     private var lastFault: AgyFault? = null
 
@@ -224,6 +280,10 @@ class AgyAcpClient(
         val opened = result.optString("sessionId", "").takeIf { it.isNotEmpty() }
             ?: return protocolFailure("session/new returned no sessionId")
         openSession(opened)
+        // Only the answer just received defines this session's selectors. A null list means the
+        // agent sent no `configOptions` at all, which the page must report as "nothing selectable"
+        // instead of showing a picker built from somewhere else.
+        configOptions = AcpMessages.readConfigOptions(result) ?: emptyList()
         return AgyCall.Ok(opened)
     }
 
@@ -234,7 +294,7 @@ class AgyAcpClient(
      * the method is not probed hopefully, and this build never resumes on its own. Resuming is not
      * a turn: no prompt follows it, here or anywhere else.
      */
-    fun resumeSession(sessionId: String, cwd: String = "."): AgyCall<String> {
+    fun resumeSession(sessionId: String, cwd: String = "."): AgyCall<AgyLoadedSession> {
         if (!loadSessionAdvertised) {
             return AgyCall.Err(AgyFailure.State("the agent did not advertise session/load; it is not attempted"))
         }
@@ -242,11 +302,38 @@ class AgyAcpClient(
         if (cwd.isBlank()) return AgyCall.Err(AgyFailure.State("a session needs a cwd"))
         val refusal = sessionOpenRefusal()
         if (refusal != null) return AgyCall.Err(refusal)
+        // ACP replays the whole conversation as `session/update` notifications *before* it answers
+        // `session/load`. They are buffered against this load — keyed by the session id it names —
+        // instead of being delivered as live turns, because at this moment this client still owns
+        // the previous session (or none), and a replay delivered as live would either be dropped by
+        // the session filter or land on the wrong conversation.
+        val replay = LoadReplay(sessionId)
+        synchronized(loadLock) { loadInFlight = replay }
+        val stamp = generation
         val reply = request({ id -> AcpMessages.loadSession(id, sessionId, cwd) }, config.sessionTimeoutMs)
         val failure = reply.failure
-        if (failure != null) return AgyCall.Err(failure)
-        openSession(sessionId)
-        return AgyCall.Ok(sessionId)
+        if (failure != null) {
+            synchronized(loadLock) { if (loadInFlight === replay) loadInFlight = null }
+            return AgyCall.Err(failure)
+        }
+        // One atomic step: stop capturing and adopt the session. Deliveries that arrive after this
+        // are for the session the client now owns, so they are delivered as live updates instead of
+        // being lost in the gap between the answer and the adoption.
+        val buffered = synchronized(loadLock) {
+            if (loadInFlight === replay) loadInFlight = null
+            val captured = replay.toReplay()
+            if (generation == stamp) {
+                openSession(sessionId)
+                // The answer to `session/load` carries the resumed session's own current values, so
+                // a reattach shows that session's model rather than whatever the page had before.
+                configOptions = AcpMessages.readConfigOptions(reply.result) ?: emptyList()
+            }
+            captured
+        }
+        if (generation != stamp) {
+            return AgyCall.Err(AgyFailure.State("the session changed while it was being loaded"))
+        }
+        return AgyCall.Ok(AgyLoadedSession(sessionId, buffered))
     }
 
     /**
@@ -284,6 +371,58 @@ class AgyAcpClient(
         if (phase != Phase.PROMPTING) return false
         val open = sessionId ?: return false
         return send(AcpMessages.cancel(open))
+    }
+
+    /**
+     * Changes one selector of the live session through ACP's `session/set_config_option`.
+     *
+     * The model picker is this call with `configId == "model"`; nothing here is model-specific.
+     * Two rules make the answer trustworthy:
+     *
+     *  - **Only what the agent advertised.** [configId] must be an option of this session's own
+     *    catalog and [value] must be one of that option's listed values — a typo, an old value or a
+     *    guess is refused before anything is written, so the wire never carries an invented id.
+     *  - **Only the agent's answer changes anything.** On any failure the previous catalog stays
+     *    exactly as it was and [phase] is untouched: a rejected selector change is not a broken
+     *    session, and a running turn keeps running.
+     *
+     * ACP allows a selector change while the agent is generating, so this is not gated on
+     * [Phase.PROMPTING]; the client's `control` thread issues it while the turn thread waits.
+     */
+    fun setConfigOption(configId: String, value: String): AgyCall<List<AgyConfigOption>> {
+        if (configId.isBlank()) return AgyCall.Err(AgyFailure.State("a configuration option needs an id"))
+        if (value.isBlank()) return AgyCall.Err(AgyFailure.State("a configuration option needs a value"))
+        if (phase == Phase.DEAD) return AgyCall.Err(AgyFailure.Transport(closedDetail()))
+        val open = sessionId
+        if (phase == Phase.NEW || open == null) {
+            return AgyCall.Err(AgyFailure.State("no session is open (phase $phase)"))
+        }
+        val option = configOptions.firstOrNull { it.id == configId }
+            ?: return AgyCall.Err(AgyFailure.State("the session did not advertise option $configId"))
+        if (option.valueOf(value) == null) {
+            return AgyCall.Err(AgyFailure.State("the session did not advertise value $value for $configId"))
+        }
+        val stamp = generation
+        val reply = request(
+            { id -> AcpMessages.setConfigOption(id, open, configId, value) },
+            config.sessionTimeoutMs,
+        )
+        val failure = reply.failure
+        if (failure != null) return AgyCall.Err(failure)
+        // A `session/new` / `session/load` may have replaced the session while this answer was in
+        // flight. That answer then describes a session nobody is looking at, so it is dropped
+        // instead of overwriting the new session's catalog.
+        if (generation != stamp) {
+            return AgyCall.Err(AgyFailure.State("the session changed while the change was in flight"))
+        }
+        val result = reply.result
+            ?: return protocolFailure("session/set_config_option returned no result object")
+        // The spec makes the answer the complete state, so it replaces the catalog wholesale: a
+        // dependent option (a reasoning level that disappears with a model) is never left stale.
+        val updated = AcpMessages.readConfigOptions(result)
+            ?: return protocolFailure("session/set_config_option returned no configOptions")
+        configOptions = updated
+        return AgyCall.Ok(updated)
     }
 
     /**
@@ -371,6 +510,9 @@ class AgyAcpClient(
         }
         sessionId = id
         generation += 1
+        // A new session's catalog is its own: the previous session's choices are not carried over,
+        // and the caller adopts the new list from the answer it just received.
+        configOptions = emptyList()
         phase = Phase.READY
     }
 
@@ -579,12 +721,29 @@ class AgyAcpClient(
     }
 
     private fun deliver(params: JSONObject?) {
-        val open = sessionId ?: return
-        val from = AcpMessages.sessionIdOf(params)
-        // An update for a session this client no longer owns is not shown in the current one.
-        if (from != null && from != open) return
         val update = AcpMessages.parseUpdate(params) ?: return
-        val stamp = generation
+        val from = AcpMessages.sessionIdOf(params)
+        var target: String? = null
+        var stamp = 0L
+        synchronized(loadLock) {
+            val replay = loadInFlight
+            if (replay != null && (from == null || from == replay.sessionId)) {
+                // A `session/load` is replaying this conversation: its history belongs to the load's
+                // answer, not to a live turn on a session this client has not adopted yet.
+                replay.offer(update)
+            } else {
+                val open = sessionId
+                // An update for a session this client no longer owns is not shown in the current one.
+                if (open != null && (from == null || from == open)) {
+                    target = open
+                    stamp = generation
+                }
+            }
+        }
+        val open = target ?: return
+        // The agent's own change is the same truth as its answer to a set: adopt it, so a later
+        // set is validated against what the session actually offers now.
+        if (update is AgyUpdate.ConfigOptions) configOptions = update.options
         report { listener.onUpdate(update, open, stamp) }
     }
 

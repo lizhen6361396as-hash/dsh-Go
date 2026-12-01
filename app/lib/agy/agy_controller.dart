@@ -17,6 +17,24 @@ import 'agy_wire.dart';
 
 enum AgyPhase { connecting, ready, busy, authRequired, unavailable, failed, stopped }
 
+/// What a model picker may honestly say about the live session.
+///
+/// Derived only from the session's own ACP `configOptions`; there is no fallback list, no cached
+/// catalog and no second source. [reason] on [AgyController.modelReason] names the actual case.
+enum AgyModelPhase {
+  /// No session answer yet (or a set is in flight): the picker shows a spinner, not a choice.
+  loading,
+
+  /// The session advertised a `model` select with at least one value.
+  ready,
+
+  /// The session answered without a usable model selector — the picker says so and offers nothing.
+  unavailable,
+
+  /// The last switch was refused or failed. The previous value is still in force.
+  failed,
+}
+
 class AgyController extends ChangeNotifier {
   AgyController({required this.transport});
 
@@ -47,6 +65,22 @@ class AgyController extends ChangeNotifier {
   bool _disposed = false;
   Future<void>? _opening;
   bool _loadSessionAvailable = false;
+
+  /// The live session's own selectors (ACP `configOptions`), as the last answer carried them.
+  ///
+  /// Empty until the session answers. Nothing is remembered across sessions: `newSession` /
+  /// `loadSession` clear this before they call, and only the answer that comes back repopulates it.
+  List<AgyConfigOption> _configOptions = const <AgyConfigOption>[];
+
+  /// True only when a session answer **carried** the `configOptions` field. Distinguishes "the
+  /// agent advertised nothing" (unavailable + reason) from "we have not asked yet" (loading).
+  bool _configAnswered = false;
+
+  /// A `setConfigOption` call is in flight for the current selection.
+  bool _modelSwitching = false;
+
+  /// Why the last switch did not happen, in the agent's own words when it gave any.
+  String? _modelError;
 
   /// The session this page expects to find again. Leaving the page keeps the child (and its
   /// session) alive, so reopening must reattach to that same session instead of stopping it —
@@ -132,6 +166,85 @@ class AgyController extends ChangeNotifier {
   bool get canLoadSession => _loadSessionAvailable;
 
   bool get canSend => _phase == AgyPhase.ready && _sessionId != null;
+
+  // ── the session's own selectors (the model picker) ──────────────────────────
+  //
+  // Everything below is read from the live session's ACP `configOptions` and nowhere else. There is
+  // no built-in list of models, no provider, no relay: a session that advertises no model selector
+  // gets an honest "不可选" with the reason, never a picker this app made up.
+
+  /// The session's `model` selector (ACP `category: "model"`, else the option with `id: "model"`).
+  AgyConfigOption? get modelOption {
+    for (final AgyConfigOption option in _configOptions) {
+      if (option.category == 'model') return option;
+    }
+    for (final AgyConfigOption option in _configOptions) {
+      if (option.id == 'model') return option;
+    }
+    return null;
+  }
+
+  /// The choices the **session** advertised, in the agent's own order.
+  List<AgyConfigValue> get modelChoices => modelOption?.options ?? const <AgyConfigValue>[];
+
+  /// The live value the agent reports. Null when it advertised nothing we can read — the picker
+  /// then shows 「未提供」 rather than naming a model that may not be in use.
+  String? get selectedModelId => modelOption?.currentValue;
+
+  /// The label for [selectedModelId] when the agent listed it; null when it did not.
+  String? get selectedModelName => modelOption?.currentName;
+
+  bool get modelSwitching => _modelSwitching;
+
+  /// Why the last switch did not happen (the agent's own message when it sent one).
+  String? get modelError => _modelError;
+
+  /// The one state the picker renders. See [AgyModelPhase].
+  AgyModelPhase get modelPhase {
+    if (_modelSwitching) return _modelPhaseBase == AgyModelPhase.failed
+        ? AgyModelPhase.failed
+        : AgyModelPhase.loading;
+    return _modelPhaseBase;
+  }
+
+  AgyModelPhase get _modelPhaseBase {
+    if (_modelError != null) return AgyModelPhase.failed;
+    if (_sessionId == null) return AgyModelPhase.unavailable;
+    if (!_configAnswered) return AgyModelPhase.loading;
+    final AgyConfigOption? option = modelOption;
+    if (option == null) return AgyModelPhase.unavailable;
+    if (option.currentValue == null || option.currentValue!.isEmpty) return AgyModelPhase.unavailable;
+    return AgyModelPhase.ready;
+  }
+
+  /// One sentence for why there is nothing to choose, from the actual state.
+  String? get modelReason {
+    if (_modelError != null) return _modelError;
+    if (_sessionId == null) return AgyText.modelReasonNoSession;
+    if (!_configAnswered) return AgyText.modelReasonLoading;
+    final AgyConfigOption? option = modelOption;
+    if (option == null) return AgyText.modelReasonNotAdvertised;
+    if (option.currentValue == null || option.currentValue!.isEmpty) {
+      return AgyText.modelReasonNoCurrentValue;
+    }
+    return null;
+  }
+
+  /// True when the session may be replaced: no turn is running and nothing is being opened.
+  ///
+  /// [newSession] and [loadSession] both consult it, so any entry point — the page, the session
+  /// sheet, a drawer — gets the same refusal instead of a cleared transcript mid-answer.
+  bool get canSwitchSession =>
+      !_disposed && !_closing && !_turnInFlight && _phase != AgyPhase.busy;
+
+  /// The selection the person can make right now.
+  bool get canSelectModel =>
+      !_disposed &&
+      !_closing &&
+      !_modelSwitching &&
+      _sessionId != null &&
+      modelPhase == AgyModelPhase.ready &&
+      modelChoices.isNotEmpty;
 
   /// Attaches to the host: subscribes to its events and adopts the state it already has.
   ///
@@ -446,11 +559,13 @@ class AgyController extends ChangeNotifier {
         _sessionId = null;
         _sessionFailed = false;
         _error = _deathText();
+        _forgetConfigOptions();
       case 'stopped':
         _setPhase(AgyPhase.stopped);
         _sessionId = null;
         _sessionFailed = false;
         _error = null;
+        _forgetConfigOptions();
     }
     if (state == 'running') {
       _error = null;
@@ -466,10 +581,102 @@ class AgyController extends ChangeNotifier {
     return code == null ? AgyText.processExitedUnknown : AgyText.processExited(code);
   }
 
+  /// A session that ended takes its selectors with it: no picker survives the session it described.
+  void _forgetConfigOptions() {
+    _configOptions = const <AgyConfigOption>[];
+    _configAnswered = false;
+    _modelSwitching = false;
+    _modelError = null;
+  }
+
+  /// Adopts one answer's selectors. `null` means the answer carried no `configOptions` at all,
+  /// which is a fact of its own: the picker then says "the agent advertised nothing".
+  void _adoptConfigOptions(List<AgyConfigOption>? options) {
+    _configAnswered = options != null;
+    _configOptions = options ?? const <AgyConfigOption>[];
+  }
+
+  /// Changes the session's model through ACP's `session/set_config_option`.
+  ///
+  /// The three properties that matter, in order:
+  ///
+  ///  - **Nothing moves before the agent confirms.** The visible selection is
+  ///    `configOptions[model].currentValue`, and only the answer's own `configOptions` can change
+  ///    it. A refusal keeps the previous model, sets [modelError] to the agent's words, and leaves
+  ///    [phase], the transcript and a running turn completely alone — a model tap that fails is not
+  ///    an engine fault and must never hide 停止.
+  ///  - **Only advertised values.** [value] must be one of [modelChoices]; anything else is refused
+  ///    here without a request, because a value the session did not list is not a choice.
+  ///  - **Stale taps are dropped.** If the session, the op counter or the page changed while the
+  ///    agent was answering, the answer is discarded instead of being applied to a session it does
+  ///    not belong to.
+  Future<bool> selectModel(String value) async {
+    final AgyConfigOption? option = modelOption;
+    final String? session = _sessionId;
+    if (_disposed || _closing) return false;
+    if (option == null || session == null) return false;
+    if (_modelSwitching) return false;
+    if (option.valueOf(value) == null) {
+      _modelError = AgyText.modelNotListed;
+      notifyListeners();
+      return false;
+    }
+    if (option.currentValue == value) {
+      // Already the live value: no request, no flicker.
+      _modelError = null;
+      return true;
+    }
+    final int op = _op;
+    final int generation = _generation;
+    _modelSwitching = true;
+    _modelError = null;
+    notifyListeners();
+    try {
+      final AgyCallResult result = AgyCallResult.from(
+        await transport.call('setConfigOption', <String, Object?>{
+          'sessionId': session,
+          'configId': option.id,
+          'value': value,
+        }),
+      );
+      // The person may have stopped the child, switched sessions, or opened a new one meanwhile:
+      // that answer then belongs to a session this page no longer shows.
+      if (_staleOp(op) || _sessionId != session || _generation != generation) return false;
+      if (!result.ok) {
+        _modelError = _failureText(result.error, AgyText.modelSwitchFailed);
+        return false;
+      }
+      // The answer must carry the session's complete selector state — a dependent option (a
+      // reasoning level a model does not offer) is never left showing a value the agent dropped.
+      // An answer without it confirms nothing, so nothing changes and the tap is reported as failed.
+      final List<AgyConfigOption>? confirmed = result.configOptions;
+      if (confirmed == null) {
+        _modelError = AgyText.modelSwitchFailed;
+        return false;
+      }
+      _adoptConfigOptions(confirmed);
+      _modelError = null;
+      return true;
+    } on PlatformException catch (exception) {
+      if (_staleOp(op) || _sessionId != session) return false;
+      _modelError = _failureText(
+        AgyFailure(code: exception.code, message: exception.message),
+        AgyText.modelSwitchFailed,
+      );
+      return false;
+    } finally {
+      _modelSwitching = false;
+      notifyListeners();
+    }
+  }
+
   /// A brand-new session. The page's one explicit "new session" action; it
   /// never loads old history and never re-sends it.
   Future<bool> newSession({String? cwd}) async {
     if (_disposed || _closing) return false;
+    // A turn owns the page and the transcript it is writing. Swapping the session under it would
+    // clear rows that are still arriving, so this is refused before anything is cleared.
+    if (!canSwitchSession) return false;
     // Not a new act of its own: it runs inside the op that asked for it (a start, or the person's
     // press), and it must give up if a stop happened while the host was answering.
     final int op = _op;
@@ -477,6 +684,10 @@ class AgyController extends ChangeNotifier {
     _permissionTimer?.cancel();
     transcript.clear();
     _seenSeq = -1;
+    // The old session's selectors die with it: a new session's catalog is its own answer.
+    _configOptions = const <AgyConfigOption>[];
+    _configAnswered = false;
+    _modelError = null;
     _setPhase(AgyPhase.connecting);
     notifyListeners();
     try {
@@ -493,6 +704,7 @@ class AgyController extends ChangeNotifier {
       _error = null;
       _hint = null;
       _failure = null;
+      _adoptConfigOptions(result.configOptions);
       _setPhase(AgyPhase.ready);
       notifyListeners();
       return true;
@@ -509,11 +721,19 @@ class AgyController extends ChangeNotifier {
   Future<bool> loadSession(String sessionId) async {
     final String id = sessionId.trim();
     if (_disposed || _closing || id.isEmpty || !_loadSessionAvailable) return false;
+    // Same rule as `newSession`: a running turn is never cleared under the person's eyes.
+    if (!canSwitchSession) return false;
+    // A host that is not running has no session to resume, and this page never starts one as a side
+    // effect of loading: the answer is "no", the state is untouched, nothing is spawned.
+    if (!_processUp) return false;
     final int op = _op;
     _permission = null;
     _permissionTimer?.cancel();
     transcript.clear();
     _seenSeq = -1;
+    _configOptions = const <AgyConfigOption>[];
+    _configAnswered = false;
+    _modelError = null;
     _setPhase(AgyPhase.connecting);
     notifyListeners();
     try {
@@ -530,6 +750,9 @@ class AgyController extends ChangeNotifier {
       _error = null;
       _hint = null;
       _failure = null;
+      // A reattach shows the **resumed session's** model: the agent's `session/load` answer carries
+      // that session's own current values, so nothing the page believed before is reused.
+      _adoptConfigOptions(result.configOptions);
       _setPhase(AgyPhase.ready);
       notifyListeners();
       return true;
@@ -671,6 +894,7 @@ class AgyController extends ChangeNotifier {
         case 'failed':
           _sessionId = null;
           _processUp = false;
+          _forgetConfigOptions();
           _setPhase(AgyPhase.failed);
           _error = _deathText();
         default:
@@ -678,6 +902,7 @@ class AgyController extends ChangeNotifier {
           // 「正在启动」 with no way out of it.
           _sessionId = null;
           _processUp = false;
+          _forgetConfigOptions();
           _setPhase(AgyPhase.stopped);
       }
       notifyListeners();
@@ -872,6 +1097,11 @@ class AgyController extends ChangeNotifier {
           output: tool.rawOutput,
           status: _toolStatus(tool.status),
         );
+      // The agent changed a selector itself. This is the same truth as an answer to a set, so the
+      // picker follows it — and it touches nothing else: no phase, no transcript row, no turn.
+      case AgyConfigOptionsUpdate(:final List<AgyConfigOption> options):
+        _adoptConfigOptions(options);
+        _modelError = null;
     }
   }
 
@@ -989,6 +1219,7 @@ class AgyController extends ChangeNotifier {
   /// because nothing was refused — the session simply was never opened.
   void _applyNoSession() {
     _sessionFailed = true;
+    _forgetConfigOptions();
     _error = AgyText.sessionMissingBody;
     _hint = null;
     _setPhase(AgyPhase.failed);

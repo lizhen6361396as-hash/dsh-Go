@@ -6,6 +6,8 @@ import android.os.Looper
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyAcpClient
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyAgentInfo
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyCall
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyConfigOption
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyFailure
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyFault
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyPermissionReply
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyPermissionRequest
@@ -162,6 +164,12 @@ object AgyAcpHost {
         // Resuming only through the client's own `resumeSession`, only for a session the person
         // picked, and only when the agent advertised `session/load`.
         "loadSession" to (lastAgent?.loadSession == true),
+        // Selectors come from each session's own `configOptions` and are changed with ACP's
+        // `session/set_config_option`. No model catalog is kept here: what a session did not
+        // advertise is not offered.
+        "configOptions" to true,
+        "setConfigOption" to true,
+        "configCategories" to listOf("model"),
         "timeouts" to linkedMapOf(
             "startMs" to AgyAcpPolicy.START_TIMEOUT_MS,
             "newSessionMs" to AgyAcpPolicy.NEW_SESSION_TIMEOUT_MS,
@@ -560,7 +568,14 @@ object AgyAcpHost {
         // Replaced only now that the agent answered: a failed `session/new` leaves the previous
         // session, with its pending approvals, exactly as it was.
         forgetPendingApprovals(session)
-        return linkedMapOf("ok" to true, "sessionId" to id, "error" to null)
+        // The catalog is the answer's, read back from the client that just adopted the session:
+        // an empty list means the agent advertised no selectable option, and Dart says so.
+        return linkedMapOf(
+            "ok" to true,
+            "sessionId" to id,
+            "configOptions" to configOptionsJson(session.client.configOptions()),
+            "error" to null,
+        )
     }
 
     /**
@@ -582,7 +597,14 @@ object AgyAcpHost {
             ?: return failureOf(call)
         // Resuming replaced the session, so its approvals are the only ones that survive.
         forgetPendingApprovals(session)
-        return linkedMapOf("ok" to true, "sessionId" to resumed, "error" to null)
+        // A reattach shows the resumed session's own values: the agent's `session/load` answer is
+        // what the client adopted, not anything this page remembered before.
+        return linkedMapOf(
+            "ok" to true,
+            "sessionId" to resumed,
+            "configOptions" to configOptionsJson(session.client.configOptions()),
+            "error" to null,
+        )
     }
 
     /** One prompt for the visible session. The host never composes, edits or replays prompts. */
@@ -615,6 +637,49 @@ object AgyAcpHost {
         val session = live ?: return notRunning()
         val cancelled = runCatching { session.client.cancelTurn() }.getOrDefault(false)
         return linkedMapOf("ok" to true, "cancelled" to cancelled, "error" to null)
+    }
+
+    /**
+     * Changes one session selector — the model picker is `configId == "model"` — through ACP's
+     * `session/set_config_option`.
+     *
+     * What this never does: touch [AgyAcpState], stop a running turn, or re-open the session. A
+     * rejected selection is reported as its own code next to the picker, with the previous value
+     * still in force. [sessionId] is checked against the live session first, so a tap that lands
+     * after the person switched sessions can only be refused, never applied to the new one.
+     */
+    fun setConfigOption(
+        token: Any?,
+        context: Context,
+        sessionId: String?,
+        configId: String?,
+        value: String?,
+    ): Map<String, Any?> {
+        if (!access.canAct(token)) return notOwner()
+        val session = live ?: return notRunning()
+        val option = configId?.takeIf { it.isNotBlank() } ?: return invalid("缺少配置项标识")
+        val chosen = value?.takeIf { it.isNotBlank() } ?: return invalid("缺少配置项取值")
+        val current = session.client.sessionId
+        if (current == null) return failure(AgyAcpCodes.NOT_RUNNING, "agy 还没有会话")
+        // A session id that is not the live one is stale, not redirected: the choice belonged to a
+        // session that is gone.
+        if (sessionId != null && sessionId.isNotBlank() && sessionId != current) {
+            return failure(AgyAcpCodes.CONFIG_STALE, "这个会话已经更换，模型没有改变")
+        }
+        val call = runCatching { session.client.setConfigOption(option, chosen) }.getOrNull()
+            ?: return failure(AgyAcpCodes.STATE, "agy 当前无法更改这项设置")
+        // Only the client's answer decides: on failure nothing here changes, and on success the
+        // list is the one the client just adopted from the agent's own complete state.
+        return when (call) {
+            is AgyCall.Err -> failureOfConfig(call.failure)
+            else -> linkedMapOf(
+                "ok" to true,
+                "sessionId" to session.client.sessionId,
+                "configId" to option,
+                "configOptions" to configOptionsJson(session.client.configOptions()),
+                "error" to null,
+            )
+        }
     }
 
     /**
@@ -701,6 +766,12 @@ object AgyAcpHost {
                     is AgyUpdate.Plan -> linkedMapOf(
                         "sessionUpdate" to "plan",
                         "entries" to update.entries,
+                    )
+                    // The agent's own selector change (ACP `config_option_update`): the page adopts
+                    // this list exactly like an answer to its own set.
+                    is AgyUpdate.ConfigOptions -> linkedMapOf(
+                        "sessionUpdate" to "config_option_update",
+                        "configOptions" to configOptionsJson(update.options),
                     )
                     is AgyUpdate.Other -> linkedMapOf(
                         "sessionUpdate" to "other",
@@ -803,6 +874,31 @@ object AgyAcpHost {
 
     // ── helpers ──────────────────────────────────────────────────────────────────────
 
+    /**
+     * The channel shape of a session's selectors: only what the agent sent, nothing derived.
+     *
+     * `category` and `description` stay null when the agent omitted them; `currentValue` stays null
+     * when it was not a string, so the page can say "the agent did not say" instead of guessing.
+     */
+    private fun configOptionsJson(options: List<AgyConfigOption>): List<Map<String, Any?>> =
+        options.map { option ->
+            linkedMapOf(
+                "id" to option.id,
+                "name" to option.name,
+                "category" to option.category,
+                "type" to option.type,
+                "description" to option.description,
+                "currentValue" to option.currentValue,
+                "options" to option.options.map { value ->
+                    linkedMapOf(
+                        "value" to value.value,
+                        "name" to value.name,
+                        "description" to value.description,
+                    )
+                },
+            )
+        }
+
     /** Drops every approval the replaced session had pending: none of them may apply to the next. */
     private fun forgetPendingApprovals(session: Session) {
         session.optionKinds.clear()
@@ -830,6 +926,21 @@ object AgyAcpHost {
             else -> AgyAcpCodes.STATE to "agy 当前无法执行这个操作"
         }
         return failure(code, message)
+    }
+
+    /**
+     * A selector-change failure, mapped so Dart can tell "the agent refused this value" (keep the
+     * old one, show its reason) from "the connection is gone" (the page's normal fault path).
+     */
+    private fun failureOfConfig(failure: AgyFailure): Map<String, Any?> {
+        val mapped = failureOf(failure)
+        val code = (mapped["error"] as? Map<*, *>)?.get("code") as? String
+        val message = "模型没有改变"
+        return when (code) {
+            AgyAcpCodes.REJECTED -> failure(AgyAcpCodes.CONFIG_REJECTED, message)
+            AgyAcpCodes.STATE -> failure(AgyAcpCodes.CONFIG_UNAVAILABLE, message)
+            else -> failure(code ?: AgyAcpCodes.STATE, message)
+        }
     }
 
     private fun notOwner(): Map<String, Any?> =

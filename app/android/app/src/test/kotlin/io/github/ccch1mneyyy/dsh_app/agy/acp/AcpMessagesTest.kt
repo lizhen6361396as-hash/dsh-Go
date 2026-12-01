@@ -199,6 +199,159 @@ class AcpMessagesTest {
         assertTrue(AcpCodec.parse("not json at all") is AcpRecord.Invalid)
     }
 
+    // ---- session selectors: the model picker's wire -------------------------
+
+    @Test
+    fun setConfigOptionIsARequestWithTheSessionAndTheAdvertisedValue() {
+        val record = JSONObject(AcpMessages.setConfigOption(7, "s1", "model", "gemini-4-carbon"))
+        assertEquals("session/set_config_option", record.optString("method"))
+        assertTrue("a selector change is a request, so it can be confirmed", record.has("id"))
+        val params = record.getJSONObject("params")
+        assertEquals("s1", params.optString("sessionId"))
+        assertEquals("model", params.optString("configId"))
+        assertEquals("gemini-4-carbon", params.optString("value"))
+        assertEquals("nothing else is invented", 3, params.length())
+    }
+
+    @Test
+    fun aMissingConfigOptionsFieldIsNotAnEmptyCatalog() {
+        assertNull(
+            "an answer without the field means the agent advertised no selector",
+            AcpMessages.readConfigOptions(JSONObject().put("sessionId", "s1")),
+        )
+        assertNull(AcpMessages.readConfigOptions(null))
+        assertEquals(
+            "an explicit empty array is a real, empty answer",
+            0,
+            AcpMessages.readConfigOptions(JSONObject().put("configOptions", JSONArray()))
+                ?.size,
+        )
+    }
+
+    @Test
+    fun onlyUsableSelectOptionsSurvive() {
+        val array = Agent.options(
+            Agent.selectOption("model", "Model", "gemini-4-carbon", category = "model", values = listOf("gemini-4-neon" to "Gemini 4 Neon", "gemini-4-carbon" to "Gemini 4 Carbon")),
+            JSONObject().put("id", "brave_mode").put("name", "Brave").put("type", "boolean").put("currentValue", true),
+            JSONObject().put("id", "no_values").put("name", "Empty").put("type", "select").put("options", JSONArray()),
+            JSONObject().put("name", "No id").put("type", "select"),
+        )
+        val options = AcpMessages.readConfigOptions(JSONObject().put("configOptions", array))!!
+        assertEquals("only the select option with values is usable", 1, options.size)
+        val model = options.single()
+        assertEquals("model", model.id)
+        assertEquals("Model", model.name)
+        assertEquals("model", model.category)
+        assertEquals("select", model.type)
+        assertEquals("gemini-4-carbon", model.currentValue)
+        assertEquals(listOf("gemini-4-neon", "gemini-4-carbon"), model.options.map { it.value })
+        assertEquals("Gemini 4 Carbon", model.valueOf("gemini-4-carbon")?.name)
+        assertNull("a value the agent did not list is never produced", model.valueOf("gemini-4-hydrogen"))
+    }
+
+    @Test
+    fun anUnlistedCurrentValueIsKeptAsSentRatherThanReplaced() {
+        // The agent may report a current value that is not among the offered ones (a deprecated
+        // model, a stale conversation). The client must not silently pick another one.
+        val array = Agent.options(
+            Agent.selectOption("model", "Model", "gemini-3-legacy", category = "model", values = listOf("gemini-4-neon" to "Gemini 4 Neon")),
+        )
+        val model = AcpMessages.readConfigOptions(JSONObject().put("configOptions", array))!!.single()
+        assertEquals("gemini-3-legacy", model.currentValue)
+        assertNull(model.valueOf("gemini-3-legacy"))
+    }
+
+    @Test
+    fun theV1AndV2SpellingsOfAnOptionsIdentifierBothRead() {
+        // ACP v1 calls the option's identifier `id`; v2 renamed it `configId`. The two payloads
+        // below are otherwise identical, and both must produce the same picker.
+        val v1 = JSONObject()
+            .put("id", "model")
+            .put("name", "Model")
+            .put("category", "model")
+            .put("type", "select")
+            .put("currentValue", "gemini-4-carbon")
+            .put(
+                "options",
+                JSONArray()
+                    .put(JSONObject().put("value", "gemini-4-neon").put("name", "Gemini 4 Neon"))
+                    .put(JSONObject().put("value", "gemini-4-carbon").put("name", "Gemini 4 Carbon")),
+            )
+        val v2 = JSONObject(v1.toString().replaceFirst("\"id\"", "\"configId\""))
+
+        val fromV1 = AcpMessages.readConfigOptions(JSONObject().put("configOptions", Agent.options(v1)))!!.single()
+        val fromV2 = AcpMessages.readConfigOptions(JSONObject().put("configOptions", Agent.options(v2)))!!.single()
+        assertEquals("model", fromV1.id)
+        assertEquals("model", fromV2.id)
+        assertEquals(fromV1, fromV2)
+        assertEquals("gemini-4-carbon", fromV2.currentValue)
+        assertEquals(listOf("gemini-4-neon", "gemini-4-carbon"), fromV2.options.map { it.value })
+    }
+
+    @Test
+    fun anOptionWithNeitherIdentifierIsDroppedNotTurnedIntoAnEmptyCatalog() {
+        val nameless = JSONObject()
+            .put("name", "Model")
+            .put("type", "select")
+            .put("options", JSONArray().put(JSONObject().put("value", "x").put("name", "X")))
+        val readable = JSONObject()
+            .put("id", "model")
+            .put("name", "Model")
+            .put("type", "select")
+            .put("currentValue", "x")
+            .put("options", JSONArray().put(JSONObject().put("value", "x").put("name", "X")))
+        val options = AcpMessages.readConfigOptions(
+            JSONObject().put("configOptions", Agent.options(nameless, readable)),
+        )!!
+        assertEquals("the unusable entry is dropped, the usable one is kept", 1, options.size)
+        assertEquals("model", options.single().id)
+    }
+
+    @Test
+    fun groupedValuesAreFlattenedInTheAgentsOrder() {
+        val group = JSONObject()
+            .put("group", "recommended")
+            .put("name", "Recommended")
+            .put("options", JSONArray().put(JSONObject().put("value", "a").put("name", "A")))
+        val group2 = JSONObject()
+            .put("group", "other")
+            .put("name", "Other")
+            .put("options", JSONArray().put(JSONObject().put("value", "b").put("name", "B")))
+        val array = Agent.options(
+            JSONObject()
+                .put("id", "model")
+                .put("name", "Model")
+                .put("type", "select")
+                .put("currentValue", "b")
+                .put("options", JSONArray().put(group).put(group2)),
+        )
+        val model = AcpMessages.readConfigOptions(JSONObject().put("configOptions", array))!!.single()
+        assertEquals("the agent's order is the priority and is kept", listOf("a", "b"), model.options.map { it.value })
+        assertEquals("B", model.currentName)
+    }
+
+    @Test
+    fun aConfigOptionUpdateBecomesATypedUpdateAndNothingElse() {
+        val params = JSONObject()
+            .put("sessionId", "s1")
+            .put(
+                "update",
+                Agent.configOptionUpdate(
+                    Agent.options(Agent.selectOption("model", "Model", "gemini-4-hydrogen", category = "model", values = listOf("gemini-4-hydrogen" to "Gemini 4 Hydrogen"))),
+                ),
+            )
+        val update = AcpMessages.parseUpdate(params)
+        assertTrue(update is AgyUpdate.ConfigOptions)
+        val options = (update as AgyUpdate.ConfigOptions).options
+        assertEquals("gemini-4-hydrogen", options.single().currentValue)
+
+        // An update whose list cannot be read is reported as unknown, never as a wipe.
+        val broken = AcpMessages.parseUpdate(
+            JSONObject().put("sessionId", "s1").put("update", JSONObject().put("sessionUpdate", "config_option_update")),
+        )
+        assertTrue(broken is AgyUpdate.Other)
+    }
+
     private fun paramsOf(record: String): JSONObject = JSONObject(record).getJSONObject("params")
 
     private fun containsTrue(node: JSONObject): Boolean {

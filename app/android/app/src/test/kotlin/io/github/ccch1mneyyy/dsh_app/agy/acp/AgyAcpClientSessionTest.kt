@@ -2,6 +2,7 @@ package io.github.ccch1mneyyy.dsh_app.agy.acp
 
 import io.github.ccch1mneyyy.dsh_app.agy.AgyAcpCodes
 import java.util.concurrent.TimeUnit
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -247,5 +248,271 @@ class AgyAcpClientSessionTest {
         harness.process.agentSends(Agent.updateRecord("s1", Agent.agentChunk("mine")))
         assertTrue(harness.waitUntil { harness.listener.updates.size == 1 })
         assertEquals(listOf("AGENT:mine"), harness.listener.updates.toList())
+    }
+
+    // ---- session selectors: one session, one model ---------------------------
+
+    private fun modelOption(current: String): JSONArray = Agent.options(
+        Agent.selectOption(
+            "model",
+            "Model",
+            current,
+            category = "model",
+            values = listOf(
+                "gemini-4-neon" to "Gemini 4 Neon",
+                "gemini-4-carbon" to "Gemini 4 Carbon",
+            ),
+        ),
+        Agent.selectOption("thought_level", "Thinking Level", "high", category = "thought_level", values = listOf("low" to "Low", "high" to "High")),
+    )
+
+    /** Opens `id` with a catalog, so the tests below start from a real advertisement. */
+    private fun openWithCatalog(id: String, current: String = "gemini-4-neon"): String {
+        val call = harness.async { harness.client.newSession("/tmp/repo") }
+        val rpcId = harness.expectCall(AcpMessages.METHOD_NEW_SESSION)
+        harness.process.agentSends(Agent.resultRecord(rpcId, Agent.sessionNewWithOptions(id, modelOption(current))))
+        val reply = call.get(3, TimeUnit.SECONDS)
+        check(reply is AgyCall.Ok<*>) { "newSession() failed: $reply" }
+        return (reply as AgyCall.Ok<String>).value
+    }
+
+    @Test
+    fun theSessionAnswerIsTheOnlyCatalog() {
+        harness.startAgent()
+        assertEquals("nothing is offered before a session exists", emptyList<AgyConfigOption>(), harness.client.configOptions())
+        openWithCatalog("s1")
+        val options = harness.client.configOptions()
+        assertEquals(listOf("model", "thought_level"), options.map { it.id })
+        assertEquals("gemini-4-neon", options.first().currentValue)
+    }
+
+    @Test
+    fun setConfigOptionSendsTheAdvertisedValueAndAdoptsTheCompleteAnswer() {
+        harness.startAgent()
+        val sessionId = openWithCatalog("s1")
+
+        val call = harness.async { harness.client.setConfigOption("model", "gemini-4-carbon") }
+        val rpcId = harness.expectCall(AcpMessages.METHOD_SET_CONFIG_OPTION)
+        // The dependent option changed with the model: the answer is the whole state, not one value.
+        harness.process.agentSends(
+            Agent.resultRecord(
+                rpcId,
+                Agent.configOptionResult(
+                    Agent.options(
+                        Agent.selectOption(
+                            "model",
+                            "Model",
+                            "gemini-4-carbon",
+                            category = "model",
+                            values = listOf("gemini-4-neon" to "Gemini 4 Neon", "gemini-4-carbon" to "Gemini 4 Carbon"),
+                        ),
+                        Agent.selectOption("thought_level", "Thinking Level", "medium", category = "thought_level", values = listOf("medium" to "Medium")),
+                    ),
+                ),
+            ),
+        )
+
+        val reply = call.get(3, TimeUnit.SECONDS)
+        assertTrue("a confirmed change is Ok: $reply", reply is AgyCall.Ok<*>)
+        val adopted = (reply as AgyCall.Ok<List<AgyConfigOption>>).value
+        assertEquals("gemini-4-carbon", adopted.first { it.id == "model" }.currentValue)
+        assertEquals("the dependent option is not stale", "medium", adopted.first { it.id == "thought_level" }.currentValue)
+        assertEquals("the client's own catalog is the answer", adopted, harness.client.configOptions())
+        assertEquals("the session is untouched", sessionId, harness.client.sessionId)
+        assertEquals("a selector change is not a turn", AgyAcpClient.Phase.READY, harness.client.phase)
+        assertEquals(1L, harness.client.generation)
+        assertTrue("no approval was raised", harness.listener.permissions.isEmpty())
+    }
+
+    @Test
+    fun aRejectedChangeKeepsThePreviousValueAndTheSessionReady() {
+        harness.startAgent()
+        openWithCatalog("s1")
+        val before = harness.client.configOptions()
+
+        val call = harness.async { harness.client.setConfigOption("model", "gemini-4-carbon") }
+        val rpcId = harness.expectCall(AcpMessages.METHOD_SET_CONFIG_OPTION)
+        harness.process.agentSends(Agent.errorRecord(rpcId, -32602, "Unknown model ID: gemini-4-carbon"))
+
+        val reply = call.get(3, TimeUnit.SECONDS)
+        assertTrue("the refusal is reported, not thrown: $reply", reply is AgyCall.Err)
+        val failure = (reply as AgyCall.Err).failure
+        assertTrue("the agent's own rejection is kept: $failure", failure is AgyFailure.Rejected)
+        assertEquals(-32602, (failure as AgyFailure.Rejected).code)
+        assertEquals("the previous selection is still the truth", before, harness.client.configOptions())
+        assertEquals("gemini-4-neon", harness.client.configOptions().first { it.id == "model" }.currentValue)
+        assertEquals("a refusal is not a broken session", AgyAcpClient.Phase.READY, harness.client.phase)
+        assertEquals("s1", harness.client.sessionId)
+        assertTrue("nothing was re-sent", harness.process.awaitClientRecord() == null)
+    }
+
+    @Test
+    fun aValueTheSessionDidNotAdvertiseIsNeverWritten() {
+        harness.startAgent()
+        openWithCatalog("s1")
+
+        val unknownValue = harness.client.setConfigOption("model", "gpt-something")
+        assertTrue(unknownValue is AgyCall.Err)
+        assertTrue((unknownValue as AgyCall.Err).failure is AgyFailure.State)
+
+        val unknownOption = harness.client.setConfigOption("temperature", "1")
+        assertTrue(unknownOption is AgyCall.Err)
+        assertTrue((unknownOption as AgyCall.Err).failure is AgyFailure.State)
+
+        assertNull("no guessed value reached the wire", harness.process.awaitClientRecord())
+        assertEquals("gemini-4-neon", harness.client.configOptions().first { it.id == "model" }.currentValue)
+    }
+
+    @Test
+    fun aChangeIsAllowedWhileATurnIsRunning() {
+        harness.startAgent()
+        openWithCatalog("s1")
+
+        val turn = harness.promptAsync("运行 pwd")
+        val prompt = JSONObject(harness.process.awaitClientRecord()!!)
+        assertEquals("session/prompt", prompt.optString("method"))
+        assertEquals(AgyAcpClient.Phase.PROMPTING, harness.client.phase)
+
+        // ACP allows a selector change while the agent is generating; the change must not wait for
+        // the turn and must not disturb it.
+        val change = harness.async { harness.client.setConfigOption("model", "gemini-4-carbon") }
+        val changeId = harness.expectCall(AcpMessages.METHOD_SET_CONFIG_OPTION)
+        harness.process.agentSends(
+            Agent.resultRecord(changeId, Agent.configOptionResult(
+                Agent.options(Agent.selectOption("model", "Model", "gemini-4-carbon", category = "model", values = listOf("gemini-4-carbon" to "Gemini 4 Carbon"))),
+            )),
+        )
+        assertTrue(change.get(3, TimeUnit.SECONDS) is AgyCall.Ok<*>)
+        assertEquals("the turn is still the turn", AgyAcpClient.Phase.PROMPTING, harness.client.phase)
+
+        harness.process.agentSends(Agent.resultRecord(prompt.getLong("id"), Agent.promptDone("end_turn")))
+        assertEquals("end_turn", (turn.get(3, TimeUnit.SECONDS) as AgyCall.Ok<AgyTurn>).value.stopReason)
+        assertEquals(AgyAcpClient.Phase.READY, harness.client.phase)
+    }
+
+    @Test
+    fun aFailedChangeDoesNotEndARunningTurn() {
+        harness.startAgent()
+        openWithCatalog("s1")
+
+        val turn = harness.promptAsync("运行 pwd")
+        val prompt = JSONObject(harness.process.awaitClientRecord()!!)
+
+        val change = harness.async { harness.client.setConfigOption("model", "gemini-4-carbon") }
+        val changeId = harness.expectCall(AcpMessages.METHOD_SET_CONFIG_OPTION)
+        harness.process.agentSends(Agent.errorRecord(changeId, -32602, "Unknown model ID: gemini-4-carbon"))
+        assertTrue(change.get(3, TimeUnit.SECONDS) is AgyCall.Err)
+        assertEquals("the rejected change leaves the turn alone", AgyAcpClient.Phase.PROMPTING, harness.client.phase)
+        assertEquals("gemini-4-neon", harness.client.configOptions().first { it.id == "model" }.currentValue)
+
+        harness.process.agentSends(Agent.resultRecord(prompt.getLong("id"), Agent.promptDone("end_turn")))
+        assertTrue(turn.get(3, TimeUnit.SECONDS) is AgyCall.Ok<*>)
+        assertEquals(AgyAcpClient.Phase.READY, harness.client.phase)
+    }
+
+    @Test
+    fun theAgentsOwnChangeReplacesTheCatalogButNotTheSession() {
+        harness.startAgent()
+        openWithCatalog("s1")
+
+        harness.process.agentSends(
+            Agent.updateRecord("s1", Agent.configOptionUpdate(
+                Agent.options(Agent.selectOption("model", "Model", "gemini-4-hydrogen", category = "model", values = listOf("gemini-4-hydrogen" to "Gemini 4 Hydrogen"))),
+            )),
+        )
+        assertTrue(harness.waitUntil { harness.listener.updates.contains("config:model=gemini-4-hydrogen") })
+        assertEquals("gemini-4-hydrogen", harness.client.configOptions().first { it.id == "model" }.currentValue)
+        assertEquals("s1", harness.client.sessionId)
+        assertEquals(AgyAcpClient.Phase.READY, harness.client.phase)
+
+        // A stale value from the old catalog is refused now, and the new one is accepted.
+        assertTrue(harness.client.setConfigOption("model", "gemini-4-neon") is AgyCall.Err)
+        assertNull(harness.process.awaitClientRecord())
+    }
+
+    @Test
+    fun aSecondSessionStartsWithItsOwnCatalog() {
+        harness.startAgent()
+        openWithCatalog("s1")
+        val change = harness.async { harness.client.setConfigOption("model", "gemini-4-carbon") }
+        val rpcId = harness.expectCall(AcpMessages.METHOD_SET_CONFIG_OPTION)
+        harness.process.agentSends(
+            Agent.resultRecord(rpcId, Agent.configOptionResult(
+                Agent.options(Agent.selectOption("model", "Model", "gemini-4-carbon", category = "model", values = listOf("gemini-4-carbon" to "Gemini 4 Carbon"))),
+            )),
+        )
+        assertTrue(change.get(3, TimeUnit.SECONDS) is AgyCall.Ok<*>)
+        assertEquals("gemini-4-carbon", harness.client.configOptions().first().currentValue)
+
+        // The next session has its own answer: the previous session's choice is not carried over.
+        openWithCatalog("s2", current = "gemini-4-neon")
+        assertEquals("s2", harness.client.sessionId)
+        assertEquals("gemini-4-neon", harness.client.configOptions().first { it.id == "model" }.currentValue)
+    }
+
+    @Test
+    fun aFailedSessionLeavesThePreviousCatalogIntact() {
+        harness.startAgent()
+        openWithCatalog("s1")
+        val before = harness.client.configOptions()
+
+        val call = harness.async { harness.client.newSession("/tmp/repo") }
+        val rpcId = harness.expectCall(AcpMessages.METHOD_NEW_SESSION)
+        harness.process.agentSends(Agent.errorRecord(rpcId, -32000, "session limit"))
+        assertTrue(call.get(3, TimeUnit.SECONDS) is AgyCall.Err)
+
+        assertEquals("the rejected session changed nothing", before, harness.client.configOptions())
+        assertEquals("s1", harness.client.sessionId)
+    }
+
+    @Test
+    fun aReattachAdoptsTheLoadedSessionsOwnValues() {
+        harness.startAgent(loadSession = true)
+        openWithCatalog("s1")
+
+        val call = harness.async { harness.client.resumeSession("s2") }
+        val rpcId = harness.expectCall(AcpMessages.METHOD_LOAD_SESSION)
+        harness.process.agentSends(
+            Agent.resultRecord(rpcId, Agent.sessionNewWithOptions("s2", modelOption("gemini-4-carbon")).put("sessionId", "s2")),
+        )
+        assertTrue(call.get(3, TimeUnit.SECONDS) is AgyCall.Ok<*>)
+        assertEquals("s2", harness.client.sessionId)
+        assertEquals(
+            "the resumed session's model, not the one the page had before",
+            "gemini-4-carbon",
+            harness.client.configOptions().first { it.id == "model" }.currentValue,
+        )
+        assertEquals("a reattach is not a turn", AgyAcpClient.Phase.READY, harness.client.phase)
+    }
+
+    @Test
+    fun aChangeAnsweredAfterTheSessionWasReplacedIsDropped() {
+        harness.startAgent()
+        openWithCatalog("s1")
+
+        val change = harness.async { harness.client.setConfigOption("model", "gemini-4-carbon") }
+        val changeId = harness.expectCall(AcpMessages.METHOD_SET_CONFIG_OPTION)
+
+        // The person opens a new session while the agent still owes the answer.
+        val next = harness.async { harness.client.newSession("/tmp/repo") }
+        val newId = harness.expectCall(AcpMessages.METHOD_NEW_SESSION)
+        harness.process.agentSends(Agent.resultRecord(newId, Agent.sessionNewWithOptions("s2", modelOption("gemini-4-neon"))))
+        assertTrue(next.get(3, TimeUnit.SECONDS) is AgyCall.Ok<*>)
+        assertEquals("s2", harness.client.sessionId)
+
+        harness.process.agentSends(
+            Agent.resultRecord(changeId, Agent.configOptionResult(
+                Agent.options(Agent.selectOption("model", "Model", "gemini-4-carbon", category = "model", values = listOf("gemini-4-carbon" to "Gemini 4 Carbon"))),
+            )),
+        )
+        val reply = change.get(3, TimeUnit.SECONDS)
+        assertTrue("the late answer is refused: $reply", reply is AgyCall.Err)
+        assertTrue((reply as AgyCall.Err).failure is AgyFailure.State)
+        assertEquals(
+            "the new session keeps its own model",
+            "gemini-4-neon",
+            harness.client.configOptions().first { it.id == "model" }.currentValue,
+        )
+        assertEquals(AgyAcpClient.Phase.READY, harness.client.phase)
     }
 }

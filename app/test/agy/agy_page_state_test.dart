@@ -13,7 +13,7 @@ import 'dart:async';
 import 'package:dsh_app/agy/agy_text.dart';
 import 'package:dsh_app/agy/agy_wire.dart';
 import 'package:dsh_app/ui/agy/agy_chat_page.dart';
-import 'package:dsh_app/ui/agy/agy_engine_card.dart';
+import 'package:dsh_app/ui/agy/agy_engine_strip.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,10 +24,7 @@ import '../chat/support/harness.dart';
 /// A host that answers what the test says and hangs on one method, which is how
 /// "the bridge is still starting" looks from the page.
 class _FakeTransport implements AgyTransport {
-  _FakeTransport({
-    this.status = const <String, Object?>{'ok': true, 'state': 'stopped'},
-    this.hangOn,
-  });
+  _FakeTransport({this.status = const <String, Object?>{'ok': true, 'state': 'stopped'}, this.hangOn});
 
   final AgyJson status;
   final String? hangOn;
@@ -48,10 +45,7 @@ class _FakeTransport implements AgyTransport {
     calls.add(method);
     if (method == hangOn) return _hangs.future;
     return switch (method) {
-      'caps' => Future<AgyJson>.value(const <String, Object?>{
-        'ok': true,
-        'loadSession': false,
-      }),
+      'caps' => Future<AgyJson>.value(const <String, Object?>{'ok': true, 'loadSession': false}),
       'status' => Future<AgyJson>.value(status),
       'newSession' => Future<AgyJson>.value(const <String, Object?>{'ok': true, 'sessionId': 'agy-new'}),
       _ => Future<AgyJson>.value(const <String, Object?>{'ok': true}),
@@ -66,9 +60,8 @@ class _FakeTransport implements AgyTransport {
 
 /// The shell's container for the page, byte for byte the one chat_screen.dart
 /// puts around `AgyChatPage(embedded: true)`.
-Widget _shell(Widget page) => testApp(
-  Scaffold(backgroundColor: Colors.transparent, resizeToAvoidBottomInset: true, body: page),
-);
+Widget _shell(Widget page) =>
+    testApp(Scaffold(backgroundColor: Colors.transparent, resizeToAvoidBottomInset: true, body: page));
 
 /// The page's own async start-up (prefs, then `open()`) runs on microtasks.
 Future<void> _settle(WidgetTester tester) async {
@@ -88,7 +81,7 @@ void main() {
 
     // The page is drawn, and says it is waiting: no empty body, no bare backdrop.
     expect(tester.takeException(), isNull);
-    expect(find.byType(AgyEngineCard), findsOneWidget);
+    expect(find.byType(AgyEngineBar), findsOneWidget, reason: 'one compact line above the composer');
     expect(find.text(AgyText.statusConnecting), findsWidgets, reason: 'header and body both name the wait');
     // Two: the body's own wait spinner and the composer's, which is locked while
     // the host has not answered. Both are the page being honest, so count neither.
@@ -112,9 +105,7 @@ void main() {
   testWidgets('agy not running is stated, with the start key in the body', (WidgetTester tester) async {
     usePhoneView(tester);
     // A host that is stopped: attaching reads that state and never starts it.
-    final _FakeTransport transport = _FakeTransport(
-      status: const <String, Object?>{'ok': true, 'state': 'stopped'},
-    );
+    final _FakeTransport transport = _FakeTransport(status: const <String, Object?>{'ok': true, 'state': 'stopped'});
     await tester.pumpWidget(_shell(AgyChatPage(transport: transport, embedded: true)));
     await _settle(tester);
 
@@ -141,7 +132,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('the engine card stays while agy is ready, so 停止 is reachable', (WidgetTester tester) async {
+  testWidgets('a healthy page draws no card, and 停止 is still reachable', (WidgetTester tester) async {
     usePhoneView(tester);
     final _FakeTransport transport = _FakeTransport(
       status: const <String, Object?>{'ok': true, 'state': 'running', 'sessionId': 'agy-old'},
@@ -151,10 +142,19 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text(AgyText.statusReady), findsWidgets);
-    expect(find.byType(AgyEngineCard), findsOneWidget, reason: 'a running agy must still offer its stop key');
+    // The 72dp opaque block is gone: while agy is healthy the engine line draws
+    // nothing at all, so the page is the chat's own chrome (header, rows, composer).
+    expect(
+      tester.getSize(find.byType(AgyEngineBar)).height,
+      0,
+      reason: 'healthy: no strip between the transcript and the composer',
+    );
+    expect(find.text(AgyText.diagnostics), findsNothing, reason: 'no controls floating over the chat');
 
-    // Reachable, not merely present: the card's 停止 is live while agy runs, and
-    // tapping it is a native `stop` on the host.
+    // Reachable, not merely present: the status pill opens the sheet that owns
+    // the session, and 停止 is live there while agy runs.
+    await tester.tap(find.text(AgyText.title).first);
+    await tester.pumpAndSettle();
     expect(find.text(AgyText.stopAgy), findsOneWidget);
     await tester.tap(find.text(AgyText.stopAgy));
     await tester.pump();

@@ -70,7 +70,48 @@ sealed class AgyUpdate {
 
     data class Plan(val entries: List<String>) : AgyUpdate()
 
+    /**
+     * ACP `config_option_update`: the agent's whole configuration state, after it changed something
+     * itself. Only the options this client understands are kept — see [AgyConfigOption].
+     */
+    data class ConfigOptions(val options: List<AgyConfigOption>) : AgyUpdate()
+
     data class Other(val kind: String) : AgyUpdate()
+}
+
+/**
+ * One selectable value of a session configuration option (ACP `SessionConfigSelectOption`).
+ *
+ * [value] is the wire id the agent accepts back in `session/set_config_option`; [name] is what the
+ * person reads. Neither is ever derived from the other.
+ */
+data class AgyConfigValue(val value: String, val name: String, val description: String?)
+
+/**
+ * One session configuration option exactly as the agent advertised it (ACP
+ * `SessionConfigOption`), read from the `session/new` / `session/load` result or from a
+ * `config_option_update` notification.
+ *
+ * Only `select` options reach this type: this client does not advertise ACP's boolean
+ * `configOptions` capability, so a `boolean` option is an offer it could not honour and is dropped
+ * instead of being shown as a select with invented values. [currentValue] is the agent's own value
+ * and is `null` only when the agent sent a non-string; an option whose current value is not among
+ * [options] is still reported as the agent sent it — the page then says so instead of picking one.
+ */
+data class AgyConfigOption(
+    val id: String,
+    val name: String,
+    val category: String?,
+    val type: String,
+    val currentValue: String?,
+    val options: List<AgyConfigValue>,
+    val description: String?,
+) {
+    /** The advertised value with this id, or null: a value the agent did not list is never used. */
+    fun valueOf(id: String?): AgyConfigValue? = id?.let { wanted -> options.firstOrNull { it.value == wanted } }
+
+    /** What the person reads for [currentValue]; null when the agent listed no such value. */
+    val currentName: String? get() = valueOf(currentValue)?.name
 }
 
 enum class AgyFaultKind { DISCONNECTED, PROTOCOL, BACKLOG }
@@ -99,6 +140,43 @@ data class AgyPermissionRequest(
     val options: List<AgyPermissionOption>,
     val durableOptions: Int,
 )
+
+/**
+ * The history one `session/load` replayed, captured as a transaction rather than as live events.
+ *
+ * ACP makes the agent replay the whole conversation as `session/update` notifications **before** it
+ * answers `session/load`. Those notifications arrive while this client still has no session (or is
+ * still on the previous one), so delivering them as live events would either be dropped or land on
+ * the wrong conversation. They are therefore buffered against the load itself and handed back with
+ * its answer, in arrival order.
+ *
+ * Bounded on purpose ([MAX_UPDATES], [MAX_CHARS]): a long conversation must not be able to grow this
+ * client's memory. What did not fit is counted in [dropped], and [complete] says only what can be
+ * proven — that every item the agent sent **before its answer** is here. It is not a claim about a
+ * history the agent chose not to replay.
+ */
+data class AgyReplay(
+    val updates: List<AgyUpdate>,
+    val received: Int,
+    val dropped: Int,
+    /** Permission prompts refused during the load: a load never asks a person anything. */
+    val permissionsCancelled: Int,
+) {
+    val complete: Boolean get() = received == 0 || dropped == 0
+
+    companion object {
+        const val MAX_UPDATES = 400
+        const val MAX_CHARS = 262_144
+
+        val EMPTY = AgyReplay(emptyList(), 0, 0, 0)
+
+        /** The authority line the channel reports: what this replay is, and is not. */
+        const val AUTHORITY = "buffered_until_load_response"
+    }
+}
+
+/** What `session/load` brought back: the session, and the history it replayed before answering. */
+data class AgyLoadedSession(val sessionId: String, val replay: AgyReplay)
 
 /** What `answerPermission` did, so the host can report one of its own refusal codes. */
 sealed class AgyPermissionReply {

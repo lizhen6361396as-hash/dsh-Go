@@ -11,6 +11,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agy/agy_controller.dart';
+import '../../agy/agy_mode.dart';
+import '../../agy/agy_text.dart';
 import '../../l10n/l10n.dart';
 import '../../pi_mode/pi_engine.dart';
 import '../../pi_mode/pi_mode_controller.dart';
@@ -53,13 +56,14 @@ import '../workspace/workspace_switcher.dart';
 import '../workspace/workspaces_page.dart';
 import 'adaptive/adaptive_layout.dart' show WindowClass;
 import 'brand_mark.dart';
+import 'drawer/agy_conversation_list.dart';
+import 'drawer/archive_notice.dart';
 import 'drawer/drawer_actions.dart';
 import 'drawer/drawer_destination.dart';
-import 'drawer/archive_notice.dart';
 import 'drawer/drawer_filter_bar.dart';
 import 'drawer/drawer_list.dart';
-import 'drawer/selection_bars.dart';
 import 'drawer/pi_conversation_list.dart';
+import 'drawer/selection_bars.dart';
 import 'drawer/session_deletion.dart';
 import 'session_search_page.dart';
 
@@ -118,11 +122,34 @@ class SessionsDrawer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Which engine the page shows decides which conversations this drawer lists:
+    // agy is a UI-level mode (lib/agy/agy_mode.dart), so it is read here the way
+    // Pi is — never a second list, never a cross-engine row.
+    final bool agyActive = ref.watch(agyModeProvider);
+
     void newChat() {
       // 新对话 belongs to whichever engine the page shows: while it shows Pi,
       // this starts a new Pi conversation instead of selecting a DSH session
       // (which would move the page off Pi). Nothing is stopped either way — the
       // two engines are independent switches now.
+      if (agyActive) {
+        // agy's new session is the controller's own act, not a DSH selection:
+        // the mode's controller is the one the page draws. It starts nothing —
+        // with the child down (or a turn streaming) the drawer says so instead
+        // of asking the host for a session it cannot open.
+        final AgyController agy = ref.read(agyModeProvider.notifier).controller;
+        if (agy.streaming || !agy.canSwitchSession) {
+          _drawerSay(context, AgyText.newSessionWhileBusy);
+          return;
+        }
+        if (!agy.running) {
+          _drawerSay(context, AgyText.newSessionNeedsStart);
+          return;
+        }
+        unawaited(agy.newSession());
+        onClose();
+        return;
+      }
       if (ref.read(piEngineActiveProvider)) {
         unawaited(piMode.newConversation());
         onClose();
@@ -146,6 +173,7 @@ class SessionsDrawer extends ConsumerWidget {
     final piActive = ref.watch(piEngineActiveProvider);
     final selecting =
         !piActive &&
+        !agyActive &&
         ref.watch(drawerSelectionProvider.select((s) => s != null)) &&
         ref.watch(drawerScopeProvider)?.readOnly != true;
     // The drawer stays mounted with the shell: it keeps the unread record
@@ -217,8 +245,12 @@ class SessionsDrawer extends ConsumerWidget {
         onClose: onClose,
         // One bar, one list: while Pi is the engine it searches Pi's
         // conversations, never the DSH sessions the page is not showing.
-        onTap: piActive ? () => unawaited(showPiConversationSearch(context)) : null,
-        trailing: switcher || piActive ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
+        onTap: agyActive
+            ? () => unawaited(showAgyConversationSearch(context))
+            : piActive
+            ? () => unawaited(showPiConversationSearch(context))
+            : null,
+        trailing: switcher || piActive || agyActive ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
       ),
       // 伙伴小屋 has a fixed place here, whatever list or host is showing.
       CompanionDrawerRow(
@@ -232,7 +264,7 @@ class SessionsDrawer extends ConsumerWidget {
       // arrived) and the list's options, then the status filters. With no
       // switcher the options sit beside the search bar instead of alone on an
       // empty row.
-      if (switcher && !piActive)
+      if (switcher && !piActive && !agyActive)
         SmoothSize(
           duration: AppMotion.of(context, AppMotion.standard),
           curve: AppMotion.std,
@@ -244,7 +276,7 @@ class SessionsDrawer extends ConsumerWidget {
             ],
           ),
         ),
-      if (!piActive)
+      if (!piActive && !agyActive)
         SmoothSize(
           duration: AppMotion.of(context, AppMotion.standard),
           curve: AppMotion.std,
@@ -253,7 +285,9 @@ class SessionsDrawer extends ConsumerWidget {
         ),
     ];
     final list = _EdgeFade(
-      child: piActive
+      child: agyActive
+          ? AgyConversationList(onClose: onClose)
+          : piActive
           ? PiConversationList(onClose: onClose)
           : _SessionList(onClose: onClose, now: now),
     );
@@ -1224,4 +1258,16 @@ class _RoundButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One short sentence, said from the drawer itself.
+///
+/// The drawer is a drawer (an overlay, or a sidebar with no Scaffold of its
+/// own), so a key that cannot do what its label says — 新对话 while agy is
+/// stopped or still answering — explains itself here instead of disappearing.
+void _drawerSay(BuildContext context, String text) {
+  final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
+  messenger
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
 }

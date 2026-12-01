@@ -8,9 +8,15 @@ import org.json.JSONObject
  * The ACP v1 surface this app speaks, as strings.
  *
  * Client → agent requests: `initialize`, `session/new`, `session/prompt`, `session/load`
- * (only behind the agent's own `loadSession` claim) and the `session/cancel` notification.
+ * (only behind the agent's own `loadSession` claim), `session/set_config_option` (ACP's current way
+ * to change a session selector, models included) and the `session/cancel` notification.
  * Agent → client requests: `session/request_permission`, answered with a selection of one of the
  * options it advertised, or with `outcome: "cancelled"`.
+ *
+ * `session/set_model` and the `models` field are **not** used. They are ACP's legacy model surface
+ * and are absent from the current official schema; the live agent on this phone advertises its
+ * models as a `configOptions` entry with `category: "model"` instead, and answers a set with the
+ * complete list — which is the confirmation this page needs. See `AgyAcpClient.setConfigOption`.
  *
  * What the client never advertises: `fs.readTextFile`, `fs.writeTextFile`, `terminal`. An agent
  * that asks for them anyway gets a JSON-RPC error and a report, never a service — so no file is
@@ -26,6 +32,13 @@ object AcpMessages {
     const val METHOD_CANCEL = "session/cancel"
     const val METHOD_UPDATE = "session/update"
     const val METHOD_REQUEST_PERMISSION = "session/request_permission"
+    const val METHOD_SET_CONFIG_OPTION = "session/set_config_option"
+
+    /** ACP's selector for models, used as the `category` of the config option that lists them. */
+    const val CATEGORY_MODEL = "model"
+
+    /** The one option type this client understands; `boolean` needs a capability it never claims. */
+    const val OPTION_TYPE_SELECT = "select"
 
     const val ERROR_METHOD_NOT_FOUND = -32601
 
@@ -75,6 +88,18 @@ object AcpMessages {
                 "prompt",
                 JSONArray().put(JSONObject().put("type", TEXT_BLOCK).put("text", text)),
             ),
+    )
+
+    /**
+     * `session/set_config_option`: ACP's current way to change one session selector.
+     *
+     * [value] must be a value the agent advertised for [configId]; the caller proves that against
+     * the session's own catalog before building this record, so this function never invents an id.
+     */
+    fun setConfigOption(id: Long, sessionId: String, configId: String, value: String): String = request(
+        id,
+        METHOD_SET_CONFIG_OPTION,
+        JSONObject().put("sessionId", sessionId).put("configId", configId).put("value", value),
     )
 
     /** A notification: a turn is stopped by cancelling it, never by a second prompt. */
@@ -130,6 +155,83 @@ object AcpMessages {
         params?.optString("sessionId", "")?.takeIf { it.isNotEmpty() }
 
     /**
+     * The `configOptions` array of a `session/new` / `session/load` result, a
+     * `session/set_config_option` result or a `config_option_update` notification.
+     *
+     * `null` means **the agent did not send the field at all** — the caller must then say "no
+     * selectable model", not render an empty picker. An empty list means the agent sent the field
+     * and it carried no option this client can use, which is a different claim.
+     *
+     * Only `select` options survive: `boolean` needs an ACP client capability this app never
+     * advertises, so such an option is dropped rather than shown with invented values. Grouped
+     * `options` (ACP `SessionConfigSelectGroup`) are flattened in the agent's order — the order is
+     * the agent's priority, and a flat list keeps that visible to the person.
+     *
+     * The option identifier is read from `id` (ACP v1) or `configId` (ACP v2). Measured on the
+     * stock agent this app ships against (agy 1.5.21, `initialize` → `protocolVersion: 1`), a
+     * `session/new` answer carries the v1 shape:
+     * `{"id":"model","name":"Model","category":"model","type":"select",
+     *   "currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini 4 Neon"}]}`.
+     */
+    fun readConfigOptions(source: JSONObject?): List<AgyConfigOption>? {
+        val array = source?.optJSONArray("configOptions") ?: return null
+        val out = ArrayList<AgyConfigOption>()
+        for (index in 0 until array.length()) {
+            option(array.optJSONObject(index))?.let { out.add(it) }
+        }
+        return out
+    }
+
+    private fun option(raw: JSONObject?): AgyConfigOption? {
+        if (raw == null) return null
+        // ACP v1 names the option's identifier `id`; ACP v2 renamed the same field to `configId`
+        // (the request parameter is `configId` in both). Stock agy 1.5.21 answers the v1 shape —
+        // measured, see the class KDoc — but reading both keys costs nothing and stops a v2 agent
+        // from silently producing an empty picker.
+        val id = raw.optString("id", "")
+            .ifEmpty { raw.optString("configId", "") }
+            .takeIf { it.isNotEmpty() } ?: return null
+        if (raw.optString("type", "") != OPTION_TYPE_SELECT) return null
+        val current = raw.opt("currentValue")?.let { if (it is String) it else null }
+        // A select with no value is not something a person can choose or this client can send:
+        // it is dropped, and the page reports "nothing selectable" instead of an empty picker.
+        val choices = values(raw.optJSONArray("options"))
+        if (choices.isEmpty()) return null
+        return AgyConfigOption(
+            id = id,
+            name = raw.optString("name", "").ifEmpty { id },
+            category = raw.optString("category", "").ifEmpty { null },
+            type = OPTION_TYPE_SELECT,
+            currentValue = current,
+            options = choices,
+            description = raw.optString("description", "").ifEmpty { null },
+        )
+    }
+
+    /** Flat values, or values nested one level deep inside `{group, name, options}` groups. */
+    private fun values(array: JSONArray?): List<AgyConfigValue> {
+        if (array == null) return emptyList()
+        val out = ArrayList<AgyConfigValue>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val nested = item.optJSONArray("options")
+            if (nested != null) {
+                out.addAll(values(nested))
+                continue
+            }
+            val value = item.optString("value", "").takeIf { it.isNotEmpty() } ?: continue
+            out.add(
+                AgyConfigValue(
+                    value = value,
+                    name = item.optString("name", "").ifEmpty { value },
+                    description = item.optString("description", "").ifEmpty { null },
+                ),
+            )
+        }
+        return out
+    }
+
+    /**
      * One `session/update` notification, reduced to a renderable step.
      *
      * Text chunks keep their origin ([AgyUpdate.TextFrom]); `tool_call` and `tool_call_update`
@@ -152,6 +254,11 @@ object AcpMessages {
                 status = update.optString("status", "").ifEmpty { null },
             )
             "plan" -> AgyUpdate.Plan(planEntries(update))
+            // The agent changed a selector itself. Its list is taken as the whole truth for this
+            // session; one with no usable option is reported as an unknown kind rather than wiping
+            // the catalog the page is showing.
+            "config_option_update" -> readConfigOptions(update)?.let { AgyUpdate.ConfigOptions(it) }
+                ?: AgyUpdate.Other(kind)
             else -> AgyUpdate.Other(kind)
         }
     }

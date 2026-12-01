@@ -125,6 +125,9 @@ class RecordingListener : AgyAcpClient.Listener {
         is AgyUpdate.Text -> "${update.from}:${update.text}"
         is AgyUpdate.ToolCall -> "tool:${update.toolCallId}:${update.status ?: "-"}"
         is AgyUpdate.Plan -> "plan:${update.entries.joinToString("|")}"
+        is AgyUpdate.ConfigOptions -> "config:" + update.options.joinToString("|") { option ->
+            "${option.id}=${option.currentValue ?: "-"}"
+        }
         is AgyUpdate.Other -> "other:${update.kind}"
     }
 }
@@ -155,6 +158,42 @@ object Agent {
     }
 
     fun sessionNew(sessionId: String): JSONObject = JSONObject().put("sessionId", sessionId)
+
+    /** A `session/new` / `session/load` answer that also advertises selectors. */
+    fun sessionNewWithOptions(sessionId: String, configOptions: JSONArray): JSONObject =
+        JSONObject().put("sessionId", sessionId).put("configOptions", configOptions)
+
+    /** One `select` config option, exactly the shape ACP and stock agy answer with. */
+    fun selectOption(
+        id: String,
+        name: String,
+        currentValue: String?,
+        category: String? = null,
+        values: List<Pair<String, String>> = emptyList(),
+    ): JSONObject {
+        val array = JSONArray()
+        values.forEach { (value, label) ->
+            array.put(JSONObject().put("value", value).put("name", label))
+        }
+        val option = JSONObject().put("id", id).put("name", name).put("type", "select").put("options", array)
+        if (currentValue != null) option.put("currentValue", currentValue)
+        if (category != null) option.put("category", category)
+        return option
+    }
+
+    fun options(vararg options: JSONObject): JSONArray {
+        val array = JSONArray()
+        options.forEach { array.put(it) }
+        return array
+    }
+
+    /** `{configOptions:[...]}`: the answer to `session/set_config_option`. */
+    fun configOptionResult(options: JSONArray): JSONObject = JSONObject().put("configOptions", options)
+
+    /** A `session/update` carrying `config_option_update`. */
+    fun configOptionUpdate(options: JSONArray): JSONObject = JSONObject()
+        .put("sessionUpdate", "config_option_update")
+        .put("configOptions", options)
 
     fun promptDone(stopReason: String): JSONObject = JSONObject().put("stopReason", stopReason)
 

@@ -17,11 +17,14 @@
 // Run inside the app tree: `flutter test test/engine/pi_engine_section_test.dart`
 library;
 
+import 'package:dsh_app/agy/agy_text.dart';
 import 'package:dsh_app/pi_mode/pi_engine.dart';
 import 'package:dsh_app/pi_mode/pi_mode_strings.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/android_features.dart' show operatingSystemProvider;
+import 'package:dsh_app/ui/engine/agy_engine_section.dart';
+import 'package:dsh_app/ui/engine/engine_triple_section.dart';
 import 'package:dsh_app/ui/engine/pi_engine_section.dart';
 import 'package:dsh_app/ui/settings/settings_widgets.dart';
 import 'package:flutter/material.dart';
@@ -55,7 +58,9 @@ class _Channel {
           final bool on = args['on'] == true;
           setEngine.add((engine: engine, on: on));
           if (busyFirst && args['confirmBusy'] != true) {
-            return <String, Object?>{'result': <String, Object?>{'code': 'engine_busy'}};
+            return <String, Object?>{
+              'result': <String, Object?>{'code': 'engine_busy'},
+            };
           }
           return <String, Object?>{
             'result': <String, Object?>{'code': on ? 'engine_started' : 'engine_stopped'},
@@ -72,8 +77,7 @@ class _Channel {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final TestDefaultBinaryMessenger messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final TestDefaultBinaryMessenger messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -91,19 +95,25 @@ void main() {
     RuntimePhase phase = RuntimePhase.running,
   }) async {
     usePhoneSurface(tester);
-    final RecordingRuntime runtime = RecordingRuntime(LocalRuntimeState(loaded: true, status: RuntimeStatus(phase: phase)));
-    await tester.pumpWidget(goldenApp(
-      home: const Scaffold(body: SingleChildScrollView(child: PiEngineSection())),
-      brightness: Brightness.light,
-      overrides: [
-        operatingSystemProvider.overrideWithValue('android'),
-        localRuntimeProvider.overrideWith(() => runtime),
-        runtimeBridgeProvider.overrideWithValue(FakeBridge()),
-      ],
-    ));
+    final RecordingRuntime runtime = RecordingRuntime(
+      LocalRuntimeState(loaded: true, status: RuntimeStatus(phase: phase)),
+    );
+    await tester.pumpWidget(
+      goldenApp(
+        home: const Scaffold(body: SingleChildScrollView(child: EngineTripleSection())),
+        brightness: Brightness.light,
+        overrides: [
+          operatingSystemProvider.overrideWithValue('android'),
+          localRuntimeProvider.overrideWith(() => runtime),
+          runtimeBridgeProvider.overrideWithValue(FakeBridge()),
+        ],
+      ),
+    );
     await tester.pump();
-    final ProviderContainer container =
-        ProviderScope.containerOf(tester.element(find.byType(PiEngineSection)), listen: false);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(EngineTripleSection)),
+      listen: false,
+    );
     return (container: container, runtime: runtime);
   }
 
@@ -130,32 +140,61 @@ void main() {
   InkWell capsule(WidgetTester tester, String label) =>
       tester.widget<InkWell>(find.ancestor(of: find.text(label), matching: find.byType(InkWell)).first);
 
-  testWidgets('each engine row carries its own actions', (WidgetTester tester) async {
+  /// One engine's cell in the triple's header: the tap target of its name.
+  Future<void> select(WidgetTester tester, String label) async {
+    await tester.tap(find.text(label).first);
+    await tester.pump();
+  }
+
+  testWidgets('the three engines sit side by side, and each keeps its own controls', (WidgetTester tester) async {
     final ({ProviderContainer container, RecordingRuntime runtime}) h = await pump(tester);
     await mode(tester, h.container, dshOn: true, piOn: true);
 
-    expect(find.text(PiText.engineDsh), findsOneWidget);
-    expect(find.text(PiText.enginePi), findsOneWidget);
-    // The DSH capsules are the labels the page used to have at the bottom; they
-    // now sit under the DSH row, above Pi's.
+    // One row, three cells: agy is not on a line of its own any more.
+    final Rect dshCell = tester.getRect(find.text(PiText.engineDsh).first);
+    final Rect piCell = tester.getRect(find.text(PiText.enginePi).first);
+    final Rect agyCell = tester.getRect(find.text(AgyText.title).first);
+    expect(piCell.top, moreOrLessEquals(dshCell.top, epsilon: 1), reason: 'one line, not stacked rows');
+    expect(agyCell.top, moreOrLessEquals(dshCell.top, epsilon: 1), reason: 'agy is a cell, not a second section');
+    expect(piCell.left, greaterThan(dshCell.left));
+    expect(agyCell.left, greaterThan(piCell.left), reason: 'the order is DSH · Pi · agy');
+
+    // The chosen cell owns the detail block underneath: DSH first, with its own
+    // 启动 · 停止 · 重启 and no Pi or agy block on screen.
+    expect(find.byType(DshEngineDetail), findsOneWidget);
+    expect(find.byType(PiEngineDetail), findsNothing);
     expect(find.text('启动'), findsOneWidget, reason: 'the DSH start');
+
+    await select(tester, PiText.enginePi);
+    expect(find.byType(PiEngineDetail), findsOneWidget);
+    expect(find.byType(DshEngineDetail), findsNothing);
     expect(find.text(PiText.startPi), findsOneWidget, reason: 'Pi has its own start');
-    final double dshRowBottom = tester.getRect(find.byType(SettingsTile).first).bottom;
-    final double dshStopTop = tester.getRect(find.text('停止').first).top;
-    final double piRowTop = tester.getRect(find.byType(SettingsTile).last).top;
-    expect(dshStopTop, greaterThanOrEqualTo(dshRowBottom), reason: 'DSH actions sit under the DSH row');
-    expect(dshStopTop, lessThan(piRowTop), reason: 'and above the Pi row, not at the bottom of the page');
+
+    await select(tester, AgyText.title);
+    expect(find.byType(AgyEngineDetail), findsOneWidget, reason: 'agy keeps its own actions-based row');
+    expect(find.text(AgyText.startAgy), findsOneWidget);
+    expect(find.text(AgyText.stopAgy), findsOneWidget);
+    expect(find.text(AgyText.diagnostics), findsOneWidget);
+
+    // Picking a cell is a view change: no engine was started, stopped or switched.
+    expect(_Channel.setEngine, isEmpty);
+    expect(h.runtime.starts, isEmpty);
+    expect(h.runtime.stops, 0);
   });
 
   testWidgets('a stopped DSH engine does not grey out Pi\'s buttons', (WidgetTester tester) async {
-    // DSH down (installed, not running), Pi on: each row keeps its own rules.
-    final ({ProviderContainer container, RecordingRuntime runtime}) h =
-        await pump(tester, phase: RuntimePhase.installed);
+    // DSH down (installed, not running), Pi on: each engine keeps its own rules.
+    final ({ProviderContainer container, RecordingRuntime runtime}) h = await pump(
+      tester,
+      phase: RuntimePhase.installed,
+    );
     await mode(tester, h.container, dshOn: false, piOn: true);
 
     expect(capsule(tester, '启动').onTap, isNotNull, reason: 'the DSH start is live: the DSH engine is down');
-    expect(capsule(tester, PiText.startPi).onTap, isNotNull, reason: 'and Pi\'s row is not affected by that');
     expect(capsule(tester, '停止').onTap, isNull, reason: 'nothing to stop on the DSH side');
+
+    await select(tester, PiText.enginePi);
+    expect(capsule(tester, PiText.startPi).onTap, isNotNull, reason: 'and Pi\'s row is not affected by that');
   });
 
   testWidgets('a running DSH engine does not resurrect Pi\'s row', (WidgetTester tester) async {
@@ -166,6 +205,8 @@ void main() {
 
     expect(capsule(tester, '停止').onTap, isNotNull, reason: 'the DSH engine is running');
     expect(capsule(tester, '启动').onTap, isNull, reason: 'a running engine has nothing to start');
+
+    await select(tester, PiText.enginePi);
     expect(find.text(PiText.startPi), findsNothing, reason: 'Pi is off: its capsules step aside');
   });
 
@@ -174,9 +215,14 @@ void main() {
     await mode(tester, h.container, dshOn: true, piOn: true);
     // No explicit choice yet: the page follows the phone, and Pi wins the tie.
     expect(h.container.read(piEngineProvider).shown, ChatEngine.pi);
-    expect(find.text(PiText.inConversation), findsOneWidget);
-    expect(find.text(PiText.enterConversation), findsOneWidget);
 
+    // The chosen cell follows the shown engine: Pi's detail is the one drawn.
+    expect(find.byType(PiEngineDetail), findsOneWidget);
+    expect(find.text(PiText.inConversation), findsOneWidget, reason: "Pi's own chip marks it");
+
+    // DSH's chip is one cell away, and it is the visible way across.
+    await select(tester, PiText.engineDsh);
+    expect(find.text(PiText.enterConversation), findsOneWidget);
     await tester.tap(find.text(PiText.enterConversation));
     await tester.pump();
 
@@ -189,10 +235,13 @@ void main() {
   });
 
   testWidgets('「进入对话」 is unavailable while that engine is off', (WidgetTester tester) async {
-    final ({ProviderContainer container, RecordingRuntime runtime}) h =
-        await pump(tester, phase: RuntimePhase.installed);
+    final ({ProviderContainer container, RecordingRuntime runtime}) h = await pump(
+      tester,
+      phase: RuntimePhase.installed,
+    );
     await mode(tester, h.container, dshOn: false, piOn: true);
     // The DSH chip is there but dead: tapping it changes nothing.
+    await select(tester, PiText.engineDsh);
     final Finder dshChip = find.text(PiText.enterConversation);
     expect(dshChip, findsOneWidget);
     await tester.tap(dshChip, warnIfMissed: false);

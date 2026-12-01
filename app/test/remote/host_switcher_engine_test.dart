@@ -54,19 +54,15 @@ class _Home extends ConsumerWidget {
     return Stack(
       children: <Widget>[
         if (active)
-          AgyChatPage(
-            controller: ref.read(agyModeProvider.notifier).controller,
-            embedded: true,
-          )
+          AgyChatPage(controller: ref.read(agyModeProvider.notifier).controller, embedded: true)
         else
           const Scaffold(body: SizedBox.expand()),
         Align(
           alignment: Alignment.topRight,
           child: SafeArea(
             child: TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => HostSheet(onManage: () {})),
-              ),
+              onPressed: () =>
+                  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HostSheet(onManage: () {}))),
               child: const Text('open'),
             ),
           ),
@@ -158,11 +154,7 @@ class _Engine extends PiEngineController {
       // where they were; nothing is entered.
       final String? detail = failDetail;
       if (detail != null) state = state.copyWith(switchError: detail);
-      return EngineSetResult(
-        code: code,
-        switches: const EngineSwitches(dshOn: false, piOn: false),
-        detail: detail,
-      );
+      return EngineSetResult(code: code, switches: const EngineSwitches(dshOn: false, piOn: false), detail: detail);
     }
     final bool pi = engine == EngineChoice.pi;
     state = state.copyWith(dshOn: pi ? state.dshOn : on, piOn: pi ? on : state.piOn);
@@ -184,8 +176,7 @@ class _Hosts extends HostsController {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final TestDefaultBinaryMessenger messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final TestDefaultBinaryMessenger messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -210,24 +201,28 @@ void main() {
   }) async {
     final _Engine controller = _Engine(engine, failCode: failCode, failDetail: failDetail);
     usePhoneSurface(tester);
-    await tester.pumpWidget(goldenApp(
-      home: const _Home(),
-      brightness: Brightness.light,
-      overrides: <Override>[
-        operatingSystemProvider.overrideWithValue(os),
-        piEngineProvider.overrideWith(() => controller),
-        localRuntimeProvider.overrideWith(
-          () => RecordingRuntime(LocalRuntimeState(loaded: true, status: RuntimeStatus(phase: phase))),
-        ),
-        runtimeBridgeProvider.overrideWithValue(FakeBridge()),
-        hostsProvider.overrideWith(_Hosts.new),
-      ],
-    ));
+    await tester.pumpWidget(
+      goldenApp(
+        home: const _Home(),
+        brightness: Brightness.light,
+        overrides: <Override>[
+          operatingSystemProvider.overrideWithValue(os),
+          piEngineProvider.overrideWith(() => controller),
+          localRuntimeProvider.overrideWith(
+            () => RecordingRuntime(LocalRuntimeState(loaded: true, status: RuntimeStatus(phase: phase))),
+          ),
+          runtimeBridgeProvider.overrideWithValue(FakeBridge()),
+          hostsProvider.overrideWith(_Hosts.new),
+        ],
+      ),
+    );
     await tester.pump();
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    final ProviderContainer container =
-        ProviderScope.containerOf(tester.element(find.byType(HostSheet)), listen: false);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(HostSheet)),
+      listen: false,
+    );
     return (container: container, engine: controller);
   }
 
@@ -248,6 +243,20 @@ void main() {
     expect(find.descendant(of: engineTile('本机 · Pi'), matching: find.byIcon(AppIcons.selected)), findsNothing);
     // The host row keeps its own mark, so the two read the same way.
     expect(container.read(activeHostProvider).isLocal, isTrue);
+
+    // agy is the third row of the same group, under Pi, and it never carries the
+    // 「未开启」 badge: it has no switch to be off (its lifecycle is actions).
+    expect(find.text('本机 · agy'), findsOneWidget);
+    final double dshTop = tester.getRect(engineTile('本机 · DSH')).top;
+    final double piTop = tester.getRect(engineTile('本机 · Pi')).top;
+    final double agyTop = tester.getRect(engineTile('本机 · agy')).top;
+    expect(piTop, greaterThan(dshTop));
+    expect(agyTop, greaterThan(piTop), reason: 'one list of three engines, in order');
+    expect(
+      find.descendant(of: engineTile('本机 · agy'), matching: find.text(PiText.engineNotOn)),
+      findsNothing,
+      reason: 'agy is not an on/off engine',
+    );
   });
 
   testWidgets('an engine that is off says so', (WidgetTester tester) async {
@@ -290,8 +299,10 @@ void main() {
   });
 
   testWidgets('an engine that is off is switched on before entering', (WidgetTester tester) async {
-    final ({ProviderContainer container, _Engine engine}) h =
-        await openSheet(tester, engine: const PiEngineState(shown: ChatEngine.dsh));
+    final ({ProviderContainer container, _Engine engine}) h = await openSheet(
+      tester,
+      engine: const PiEngineState(shown: ChatEngine.dsh),
+    );
     final ProviderContainer container = h.container;
 
     await tester.tap(find.text('本机 · Pi'));
@@ -327,7 +338,11 @@ void main() {
   });
 
   testWidgets('a platform without Pi has no Pi sub-row', (WidgetTester tester) async {
-    await openSheet(tester, os: 'ios', engine: const PiEngineState(shown: ChatEngine.dsh, dshOn: true));
+    await openSheet(
+      tester,
+      os: 'ios',
+      engine: const PiEngineState(shown: ChatEngine.dsh, dshOn: true),
+    );
     expect(find.text('本机 · DSH'), findsOneWidget);
     expect(find.text('本机 · Pi'), findsNothing);
   });
@@ -382,9 +397,13 @@ void main() {
     expect(container.read(agyModeProvider), isTrue);
   });
 
-  testWidgets('SSH rows are untouched: no sub-rows, and entering an engine leaves them alone', (WidgetTester tester) async {
-    final ({ProviderContainer container, _Engine engine}) h =
-        await openSheet(tester, engine: const PiEngineState(shown: ChatEngine.dsh));
+  testWidgets('SSH rows are untouched: no sub-rows, and entering an engine leaves them alone', (
+    WidgetTester tester,
+  ) async {
+    final ({ProviderContainer container, _Engine engine}) h = await openSheet(
+      tester,
+      engine: const PiEngineState(shown: ChatEngine.dsh),
+    );
     final ProviderContainer container = h.container;
     expect(find.text('书房'), findsOneWidget, reason: 'the saved SSH host is still one plain row');
     // The engine sub-rows are separate tiles under 本机, never children of a

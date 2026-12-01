@@ -14,8 +14,8 @@ import kotlin.concurrent.thread
  * EventChannel [AgyAcpChannel.EVENTS].
  *
  * The seam is **typed**: the app sends operations (`start`, `newSession`, `prompt`, `cancel`,
- * `answer`, `stop`, `loadSession`) and receives typed events (`update`, `permission`,
- * `permission_expired`, `unsupported_request`, `fault`, `state`). No raw ACP record crosses it in
+ * `answer`, `stop`, `loadSession`, `setConfigOption`) and receives typed events (`update`,
+ * `permission`, `permission_expired`, `unsupported_request`, `fault`, `state`). No raw ACP record crosses it in
  * either direction — the protocol client owns the wire, the host owns the process.
  *
  * Two pools, deliberately:
@@ -148,6 +148,20 @@ class AgyAcpPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChanne
                         requestId,
                         call.argument<String>("optionId"),
                         call.argument<Number>("generation")?.toLong() ?: 0L,
+                    )
+                }
+            }
+            // Not on the `turn` thread: ACP allows a selector change while the agent is
+            // generating, and a change pressed during a turn must not queue behind that turn.
+            "setConfigOption" -> control.execute {
+                reply(result) {
+                    val app = context ?: return@reply invalid("Flutter 引擎已经断开")
+                    AgyAcpHost.setConfigOption(
+                        token,
+                        app,
+                        call.argument<String>("sessionId"),
+                        call.argument<String>("configId"),
+                        call.argument<String>("value"),
                     )
                 }
             }

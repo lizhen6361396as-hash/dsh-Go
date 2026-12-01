@@ -14,7 +14,7 @@
 // Methods (the host's typed envelope, `{ok, sessionId?, stopReason?, error?}`):
 //   caps()                      -> {protocol, frame, permissions:"explicit",
 //                                   options:["allow_once","reject_once"],
-//                                   loadSession, timeouts, ...}
+//                                   loadSession, configOptions, configCategories, timeouts, ...}
 //   status()                    -> {ok, state:"stopped|starting|running|stopping|failed",
 //                                   generation, sessionId?, pid?, exitCode?, diedAtMs?,
 //                                   stopReason?, agent?, stderr?, argv?, ...}
@@ -22,22 +22,35 @@
 //                                  host's bounded, content-free digests (counts + a fixed
 //                                  vocabulary + argv length), never raw lines or a raw command.}
 //   start() / stop()            -> {ok, state, error?}
-//   newSession({cwd?})          -> {ok, sessionId?, error?}
-//   loadSession({sessionId,cwd?}) -> {ok, sessionId?, error?}
+//   newSession({cwd?})          -> {ok, sessionId?, configOptions?, error?}
+//   loadSession({sessionId,cwd?}) -> {ok, sessionId?, configOptions?, error?}
 //   prompt({sessionId, text})   -> {ok, sessionId?, stopReason?, cancelled?, error?}
 //   cancel({sessionId})         -> {ok, cancelled?, error?}
 //   answer({requestId, optionId, generation}) -> {ok, error?}
+//   setConfigOption({sessionId, configId, value})
+//                               -> {ok, sessionId?, configId?, configOptions?, error?}
+//                                  ACP's `session/set_config_option`. The answer carries the
+//                                  session's **complete** selector state, so it is the only thing
+//                                  that may change the visible selection; a failure leaves the
+//                                  previous value in force and the session untouched.
 //
 // Events are maps with `type`:
 //   state              {type, generation, state, reason?, loadSession?}
 //   update             {type, generation, clientGeneration, sessionId, seq,
 //                       update:{sessionUpdate:"agent_message_chunk", text} |
-//                                {sessionUpdate:"tool_call", toolCallId, title, kind, status}}
+//                                {sessionUpdate:"tool_call", toolCallId, title, kind, status} |
+//                                {sessionUpdate:"config_option_update", configOptions:[...]}}
 //   permission         {type, generation, clientGeneration, sessionId, requestId,
 //                       toolCall:{toolCallId,title,kind}, options:[{optionId,kind,label}],
 //                       expiresAtMs}
 //   permission_expired {type, generation, requestId}
 //   fault              {type, generation, code, kind, message}
+//
+// Selectors (`configOptions`) are the ACP `SessionConfigOption` shape, unedited:
+//   {id, name, category?, type:"select", description?, currentValue?,
+//    options:[{value, name, description?}]}
+// `configOptions` being absent (null) means the agent advertised no selector at all — an empty
+// list means it sent the field and nothing this app can offer. The two are never conflated here.
 library;
 
 import 'dart:async';
@@ -103,7 +116,14 @@ class AgyChannelTransport implements AgyTransport {
 
 /// The result envelope every method answers with.
 class AgyCallResult {
-  const AgyCallResult({required this.ok, this.sessionId, this.stopReason, this.error});
+  const AgyCallResult({
+    required this.ok,
+    this.sessionId,
+    this.stopReason,
+    this.error,
+    this.configOptions,
+    this.configId,
+  });
 
   factory AgyCallResult.from(AgyJson json) {
     final AgyFailure? failure = AgyFailure.from(json['error']);
@@ -112,6 +132,8 @@ class AgyCallResult {
       sessionId: stringOf(json['sessionId']),
       stopReason: stringOf(json['stopReason']),
       error: failure,
+      configOptions: AgyConfigOption.listFrom(json['configOptions']),
+      configId: stringOf(json['configId']),
     );
   }
 
@@ -119,6 +141,112 @@ class AgyCallResult {
   final String? sessionId;
   final String? stopReason;
   final AgyFailure? error;
+
+  /// The session's selectors, or **null** when the host carried none: "the agent advertised
+  /// nothing" is a different fact from "an empty list", and the page says which.
+  final List<AgyConfigOption>? configOptions;
+
+  /// Which selector a `setConfigOption` answer changed, as the host echoed it.
+  final String? configId;
+}
+
+/// One selectable value of a session selector (ACP `SessionConfigSelectOption`).
+class AgyConfigValue {
+  const AgyConfigValue({required this.value, required this.name, this.description});
+
+  final String value;
+  final String name;
+  final String? description;
+}
+
+/// One session selector as the live session advertised it (ACP `SessionConfigOption`).
+///
+/// This app only understands `select` options: it never advertises ACP's boolean capability, so a
+/// `boolean` option is dropped instead of being shown with invented values. [currentValue] is the
+/// agent's own value and stays null when it sent none; it is never inferred from [options].
+class AgyConfigOption {
+  const AgyConfigOption({
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.options,
+    this.category,
+    this.description,
+    this.currentValue,
+  });
+
+  /// Parses one option; null when it is not a usable `select` with at least one value.
+  static AgyConfigOption? from(Object? raw) {
+    if (raw is! Map) return null;
+    final Object? id = raw['id'];
+    if (id is! String || id.isEmpty) return null;
+    if (stringOf(raw['type']) != 'select') return null;
+    final List<AgyConfigValue> values = _values(raw['options']);
+    return AgyConfigOption(
+      id: id,
+      name: stringOf(raw['name']) ?? id,
+      type: 'select',
+      options: List<AgyConfigValue>.unmodifiable(values),
+      category: stringOf(raw['category']),
+      description: stringOf(raw['description']),
+      currentValue: raw['currentValue'] is String ? raw['currentValue'] as String : null,
+    );
+  }
+
+  /// The whole list, or **null** when the payload carried no `configOptions` field at all.
+  static List<AgyConfigOption>? listFrom(Object? raw) {
+    if (raw is! List) return null;
+    final List<AgyConfigOption> out = <AgyConfigOption>[];
+    for (final Object? entry in raw) {
+      final AgyConfigOption? option = from(entry);
+      if (option != null) out.add(option);
+    }
+    return List<AgyConfigOption>.unmodifiable(out);
+  }
+
+  /// Flat values, or values nested one level inside ACP `SessionConfigSelectGroup` entries.
+  static List<AgyConfigValue> _values(Object? raw) {
+    if (raw is! List) return const <AgyConfigValue>[];
+    final List<AgyConfigValue> out = <AgyConfigValue>[];
+    for (final Object? entry in raw) {
+      if (entry is! Map) continue;
+      final Object? nested = entry['options'];
+      if (nested is List) {
+        out.addAll(_values(nested));
+        continue;
+      }
+      final String? value = stringOf(entry['value']);
+      if (value == null || value.isEmpty) continue;
+      out.add(
+        AgyConfigValue(
+          value: value,
+          name: stringOf(entry['name']) ?? value,
+          description: stringOf(entry['description']),
+        ),
+      );
+    }
+    return out;
+  }
+
+  final String id;
+  final String name;
+  final String type;
+  final List<AgyConfigValue> options;
+  final String? category;
+  final String? description;
+  final String? currentValue;
+
+  /// The advertised value with this id, or null: a value the agent did not list is never sent.
+  AgyConfigValue? valueOf(String? id) {
+    if (id == null) return null;
+    for (final AgyConfigValue value in options) {
+      if (value.value == id) return value;
+    }
+    return null;
+  }
+
+  /// The label a person should see for [currentValue], or null when there is no advertised value.
+  String? get currentName => valueOf(currentValue)?.name;
 }
 
 /// `{code, message, hint?}`: what the host says went wrong.
@@ -361,6 +489,11 @@ sealed class AgyUpdate {
           rawInput: jsonOf(json['rawInput']),
           rawOutput: jsonOf(json['rawOutput']),
         );
+      // The agent changed a selector itself. A list that cannot be read is not applied: the
+      // selection the page shows stays the last one an answer actually confirmed.
+      case 'config_option_update' || 'configOptionsUpdate':
+        final List<AgyConfigOption>? options = AgyConfigOption.listFrom(json['configOptions']);
+        return options == null ? null : AgyConfigOptionsUpdate(options: options);
       default:
         return null;
     }
@@ -375,6 +508,12 @@ class AgyTextUpdate extends AgyUpdate {
 class AgyThinkingUpdate extends AgyUpdate {
   const AgyThinkingUpdate({required this.text});
   final String text;
+}
+
+/// ACP `config_option_update`: the session's complete selector state, sent by the agent.
+class AgyConfigOptionsUpdate extends AgyUpdate {
+  const AgyConfigOptionsUpdate({required this.options});
+  final List<AgyConfigOption> options;
 }
 
 class AgyToolCallUpdate extends AgyUpdate {

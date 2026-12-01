@@ -17,7 +17,7 @@ import 'package:dsh_app/agy/agy_mode.dart';
 import 'package:dsh_app/agy/agy_text.dart';
 import 'package:dsh_app/agy/agy_wire.dart';
 import 'package:dsh_app/ui/agy/agy_chat_page.dart';
-import 'package:dsh_app/ui/agy/agy_engine_card.dart';
+import 'package:dsh_app/ui/agy/agy_engine_strip.dart';
 import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:flutter/material.dart';
@@ -92,8 +92,15 @@ void main() {
     // The shell's own branch (chat_screen.dart: `final bool agyActive = ref.watch(agyModeProvider)`).
     expect(tester.takeException(), isNull, reason: 'no assertion from drawing agy inside the shell');
     expect(find.byType(AgyChatPage), findsOneWidget);
-    expect(find.byType(AgyEngineCard), findsOneWidget);
+    expect(find.byType(AgyEngineBar), findsOneWidget, reason: 'the compact engine line, not the old card');
     expect(find.byType(Composer), findsOneWidget, reason: "agy's page uses the real composer");
+    // The 72dp opaque card under the header is gone: what is left of the engine
+    // surface is a single line (or nothing at all while agy is healthy).
+    expect(
+      tester.getSize(find.byType(AgyEngineBar)).height,
+      lessThan(64),
+      reason: 'the engine surface is a line above the composer, never a block',
+    );
     expect(find.text(AgyText.statusStopped), findsWidgets, reason: 'a stopped host is stated, not blank');
 
     // Route entry is a view change: the host was read, never started.

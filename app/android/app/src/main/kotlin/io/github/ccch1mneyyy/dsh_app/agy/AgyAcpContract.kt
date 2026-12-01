@@ -33,6 +33,22 @@ object AgyAcpCodes {
     const val PERMISSION_UNKNOWN_OPTION = "agy_permission_unknown_option"
     const val INVALID_ARGUMENT = "agy_invalid_argument"
 
+    /**
+     * `session/set_config_option` (the model picker included) was answered with an error by the
+     * agent. The session is untouched: the previous value still applies and any running turn keeps
+     * running, so the page reports this next to the picker and never as an engine fault.
+     */
+    const val CONFIG_REJECTED = "agy_config_rejected"
+
+    /**
+     * The session did not advertise the option, or not with this value. Nothing was written —
+     * this app never sends a config id or a value the live session did not list.
+     */
+    const val CONFIG_UNAVAILABLE = "agy_config_unavailable"
+
+    /** The person's session has already been replaced: that selection belongs to another session. */
+    const val CONFIG_STALE = "agy_config_stale"
+
     /** The capability exists in ACP but this build does not offer it yet (e.g. resume). */
     const val UNSUPPORTED_CAPABILITY = "agy_unsupported_capability"
 

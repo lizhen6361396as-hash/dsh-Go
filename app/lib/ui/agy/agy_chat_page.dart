@@ -12,18 +12,21 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../agy/agy_controller.dart';
+import '../../agy/agy_conversations.dart';
 import '../../agy/agy_history.dart';
 import '../../l10n/l10n.dart';
-import 'agy_engine_card.dart';
+import 'agy_engine_strip.dart';
+import 'agy_notice_row.dart';
 import '../../agy/agy_text.dart';
 import '../../agy/agy_wire.dart';
+import '../shell/drawer/agy_conversation_list.dart' show openAgyConversation;
 import '../chat/composer.dart';
 import '../chat/widgets/assistant_message.dart';
 import '../chat/widgets/chat_card.dart';
@@ -37,17 +40,24 @@ import '../theme/glass.dart';
 import '../theme/shapes.dart';
 import '../theme/theme.dart';
 
-class AgyChatPage extends StatefulWidget {
+class AgyChatPage extends ConsumerStatefulWidget {
   const AgyChatPage({
     super.key,
     this.transport,
     this.controller,
     this.embedded = false,
     this.onOpenDrawer,
+    this.modelAction,
   });
 
   /// Test seam. Null uses the real `dsh/agy_acp` channels.
   final AgyTransport? transport;
+
+  /// agy's own model picker, drawn where the chat's model chip sits (top bar,
+  /// right of the title). Null: no model entry — the page keeps today's layout,
+  /// and the composer still works: this slot never decides whether a send is
+  /// allowed.
+  final Widget? modelAction;
 
   /// The shell's controller when agy is the selected mode. Null: this page owns
   /// a controller (the 全部功能 route).
@@ -59,20 +69,32 @@ class AgyChatPage extends StatefulWidget {
   final VoidCallback? onOpenDrawer;
 
   @override
-  State<AgyChatPage> createState() => _AgyChatPageState();
+  ConsumerState<AgyChatPage> createState() => _AgyChatPageState();
 }
 
-class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
+class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingObserver {
   late final AgyController _agy;
   late final bool _owned;
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
   int _count = 0;
-  List<_AgySessionRef> _sessions = const <_AgySessionRef>[];
+  List<AgyConversation> _sessions = const <AgyConversation>[];
+
   /// The conversation kept on this device: reopened pages show it while the agent
   /// catches up (Pi's rule — the rows are the app's, not the agent's).
   AgyHistory _history = AgyHistory.empty();
   Timer? _saveDebounce;
+
+  /// The floating 「回到底端」 key. DSH's own rule (`chat_list.dart`'s `_showJump`):
+  /// it appears once the person has scrolled away from the newest row, never
+  /// otherwise — and it is a notifier, not `setState`, because a scrolling list
+  /// must not rebuild its rows to toggle one key.
+  final ValueNotifier<bool> _showJump = ValueNotifier<bool>(false);
+
+  /// Far enough to count as "reading history" (and near enough to count as "at the
+  /// end"): two thresholds, so a row that grows under the finger cannot flicker it.
+  static const double _jumpShowGap = 120;
+  static const double _jumpHideGap = 24;
 
   @override
   void initState() {
@@ -81,6 +103,7 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     _agy = (widget.controller ?? AgyController(transport: widget.transport ?? AgyChannelTransport()))
       ..addListener(_changed);
     WidgetsBinding.instance.addObserver(this);
+    _scroll.addListener(_onScroll);
     unawaited(_loadSessions());
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_bootstrap()));
   }
@@ -96,6 +119,8 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     // running turn and its history stay with the process, and the next open reattaches to them.
     // Only the permission card, which must not outlive its screen, is cancelled on the wire.
     _saveDebounce?.cancel();
+    _scroll.removeListener(_onScroll);
+    _showJump.dispose();
     unawaited(_saveHistory());
     _agy.cancelPendingPermission();
     if (_owned) unawaited(_agy.detach());
@@ -159,8 +184,16 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     if (_agy.transcript.streaming) return;
     final List<AgyHistoryRow> rows = agyHistoryRowsOf(_agy.transcript.items);
     if (rows.isEmpty) return;
+    // Reopening a conversation replays it: `loadSession` clears the transcript and
+    // rebuilds it from whatever the host replays — recent turns only, or none at
+    // all while a replay is still arriving. Writing that copy back would shrink the
+    // conversation on this device a little more on every reopen, so a shorter copy
+    // never replaces a longer one. (An empty transcript already returned above, and
+    // a genuinely different conversation has its own id.)
+    final List<AgyHistoryRow> kept = await AgyConversations.rowsOf(id);
+    if (rows.length < kept.length) return;
     String title = '';
-    for (final _AgySessionRef ref in _sessions) {
+    for (final AgyConversation ref in _sessions) {
       if (ref.id == id) {
         title = ref.title;
         break;
@@ -184,7 +217,7 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     setState(() {});
     if (follow) _scrollToEnd();
     final String? id = _agy.sessionId;
-    if (!_owned && id != null && _sessions.every((_AgySessionRef ref) => ref.id != id)) {
+    if (!_owned && id != null && _sessions.every((AgyConversation ref) => ref.id != id)) {
       unawaited(_rememberCurrent());
     }
   }
@@ -193,6 +226,35 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     if (!_scroll.hasClients) return true;
     final ScrollPosition position = _scroll.position;
     return position.maxScrollExtent - position.pixels <= 48;
+  }
+
+  /// Shows the key when the list is away from its end, hides it when it is back.
+  ///
+  /// A stream that appends rows while the person reads history must not move the
+  /// view (that is `_changed`'s `follow` rule); what it may do is keep this key
+  /// on screen, because the newest row really is below.
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final ScrollPosition position = _scroll.position;
+    final double gap = position.maxScrollExtent - position.pixels;
+    final bool show = _showJump.value ? gap > _jumpHideGap : gap > _jumpShowGap;
+    if (show != _showJump.value) _showJump.value = show;
+  }
+
+  /// 「回到底端」: animate to the newest row, then follow again (`_atBottom` is
+  /// what `_changed` reads, so one jump re-arms the stream's auto-scroll).
+  void _jumpToLatest() {
+    _showJump.value = false;
+    if (!_scroll.hasClients) return;
+    final ScrollPosition position = _scroll.position;
+    if (position.maxScrollExtent - position.pixels <= 0.5) return;
+    unawaited(
+      _scroll.animateTo(
+        position.maxScrollExtent,
+        duration: AppMotion.of(context, AppMotion.standard),
+        curve: AppMotion.std,
+      ),
+    );
   }
 
   void _scrollToEnd() {
@@ -220,13 +282,17 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     if (mounted) _scrollToEnd();
   }
 
-  Future<void> _loadSession(String id) async {
-    if (!_agy.canLoadSession) {
-      _toast(AgyText.resumeUnsupported);
-      return;
-    }
-    final bool loaded = await _agy.loadSession(id);
-    if (!loaded) _toast(AgyText.failedBody);
+  /// One rule for reopening, shared with the drawer (`openAgyConversation`): the
+  /// current conversation just closes, a turn in flight refuses, a host without
+  /// `session/load` (or a page that is not ready) opens the device's own record
+  /// read-only, and only a ready host with the capability really resumes.
+  Future<void> _openConversation(AgyConversation row) async {
+    await openAgyConversation(context, ref, row);
+    if (!mounted) return;
+    // A different conversation starts at its own first row: the key belongs to the
+    // thread on screen, and following starts again at its newest line.
+    _showJump.value = false;
+    _scrollToEnd();
   }
 
   void _toast(String text) {
@@ -236,23 +302,12 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
+  /// The device's record of agy conversations — the same store the drawer lists
+  /// (`agy_conversations.dart`), so a conversation forgotten there cannot come
+  /// back the next time this page saves.
   Future<void> _loadSessions() async {
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final String? raw = prefs.getString('agy.sessions');
-      if (raw == null || raw.isEmpty) return;
-      final Object? decoded = jsonDecode(raw);
-      if (decoded is! List) return;
-      final List<_AgySessionRef> refs = <_AgySessionRef>[];
-      for (final Object? entry in decoded) {
-        if (entry is Map && entry['id'] is String) {
-          refs.add(_AgySessionRef(entry['id']! as String, entry['title'] is String ? entry['title']! as String : ''));
-        }
-      }
-      if (mounted) setState(() => _sessions = refs.take(12).toList());
-    } catch (_) {
-      // A stale local cache is not a reason to fail the page.
-    }
+    final List<AgyConversation> rows = await AgyConversations.load();
+    if (mounted) setState(() => _sessions = rows);
   }
 
   Future<void> _rememberCurrent({String? title}) async {
@@ -260,7 +315,7 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     if (id == null || id.isEmpty) return;
     String shown = title ?? '';
     if (shown.isEmpty) {
-      for (final _AgySessionRef ref in _sessions) {
+      for (final AgyConversation ref in _sessions) {
         if (ref.id == id) {
           shown = ref.title;
           break;
@@ -268,15 +323,8 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
       }
     }
     if (shown.isEmpty) shown = AgyText.newSession;
-    final List<_AgySessionRef> next = <_AgySessionRef>[
-      _AgySessionRef(id, shown),
-      ..._sessions.where((_AgySessionRef ref) => ref.id != id),
-    ].take(12).toList();
+    final List<AgyConversation> next = await AgyConversations.rememberSaved(id, title: shown);
     if (mounted) setState(() => _sessions = next);
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      await prefs.setString('agy.sessions', jsonEncode(next.map((_AgySessionRef ref) => ref.toJson()).toList()));
-    } catch (_) {}
   }
 
   Future<void> _showSessionSheet() {
@@ -294,6 +342,16 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
             children: <Widget>[
+              // The engine's own controls, on the surface that owns the session.
+              // The page draws no permanent status card any more (the user's
+              // 「大黑框」), so while agy is healthy this is where 启动 · 停止 ·
+              // 诊断 live — one tap from the status pill that says 「agy 就绪」.
+              AgyEngineSheetRow(
+                controller: _agy,
+                onDone: () {
+                  if (sheet.mounted) Navigator.of(sheet).pop();
+                },
+              ),
               Text(AgyText.sessionLabel, style: theme.textTheme.titleMedium),
               const SizedBox(height: AppSpace.sm),
               Text(
@@ -301,7 +359,7 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
               ),
               const SizedBox(height: AppSpace.md),
-              for (final _AgySessionRef ref in _sessions)
+              for (final AgyConversation ref in _sessions)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(AppIcons.history),
@@ -313,7 +371,7 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
                   enabled: _agy.canLoadSession && ref.id != _agy.sessionId,
                   onTap: () {
                     Navigator.of(sheet).pop();
-                    unawaited(_loadSession(ref.id));
+                    unawaited(_openConversation(ref));
                   },
                 ),
               if (!_agy.canLoadSession)
@@ -359,33 +417,55 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
         _Header(
           status: status,
           embedded: widget.embedded,
+          modelAction: widget.modelAction,
           onBack: () => Navigator.of(context).maybePop(),
           onDrawer: widget.onOpenDrawer,
           onSession: _showSessionSheet,
           onNewSession: () => unawaited(_newSession()),
         ),
-        // Always on screen: the state, the start/stop key and the reason it is not
-        // running are the page's own answer while the body has nothing in it — and
-        // 「停止」 has to be reachable *while* agy runs, not only after it stopped.
-        AgyEngineCard(controller: _agy),
-        Expanded(child: _body()),
+        Expanded(
+          child: Stack(
+            children: <Widget>[
+              _body(),
+              // 回到底端: the chat's own key, drawn only while the newest row is
+              // out of sight, floated just above the composer so a keyboard, a
+              // short thread or a narrow phone never has to be handled specially.
+              Positioned(
+                right: AppSpace.floatInset + 4,
+                bottom: 8,
+                child: _JumpToLatest(visible: _showJump, onTap: _jumpToLatest),
+              ),
+            ],
+          ),
+        ),
         SafeArea(
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(AppSpace.floatInset, 4, AppSpace.floatInset, 8),
-            child: Composer(
-              controller: _input,
-              // The page's own state line and cards say why a send is
-              // refused; the composer keeps its normal look and only locks.
-              connected: true,
-              running: _agy.streaming,
-              busy: _agy.phase != AgyPhase.ready && _agy.phase != AgyPhase.busy,
-              sessionReady: true,
-              placeholder: AgyText.placeholder,
-              maxLines: 6,
-              keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
-              onSend: _send,
-              onStop: () => unawaited(_agy.cancel()),
+            // Above the composer, where the chat page puts its own inline
+            // banner: the state belongs next to the thing that sends, not in a
+            // block under the header (and it draws nothing at all while agy is
+            // healthy). 启动 · 停止 · 诊断 stay reachable from the header pill.
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                AgyEngineBar(controller: _agy, sparse: _agy.transcript.items.isEmpty),
+                Composer(
+                  controller: _input,
+                  // The page's own state line and cards say why a send is
+                  // refused; the composer keeps its normal look and only locks.
+                  connected: true,
+                  running: _agy.streaming,
+                  busy: _agy.phase != AgyPhase.ready && _agy.phase != AgyPhase.busy,
+                  sessionReady: true,
+                  placeholder: AgyText.placeholder,
+                  maxLines: 6,
+                  keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+                  onSend: _send,
+                  onStop: () => unawaited(_agy.cancel()),
+                ),
+              ],
             ),
           ),
         ),
@@ -398,11 +478,7 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
       return Material(type: MaterialType.transparency, child: content);
     }
     return AppBackdrop(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        resizeToAvoidBottomInset: true,
-        body: content,
-      ),
+      child: Scaffold(backgroundColor: Colors.transparent, resizeToAvoidBottomInset: true, body: content),
     );
   }
 
@@ -419,7 +495,8 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
       return _Empty(phase: _agy.phase, onStart: () => unawaited(_agy.refresh()));
     }
     final int lastAssistant = items.lastIndexWhere((ChatItem item) => item is AssistantChatItem);
-    final int extra = (permission == null ? 0 : 1) + (showAuth ? 1 : 0) + (showUnavailable ? 1 : 0) + (showFailed ? 1 : 0);
+    final int extra =
+        (permission == null ? 0 : 1) + (showAuth ? 1 : 0) + (showUnavailable ? 1 : 0) + (showFailed ? 1 : 0);
     return ListView.builder(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -465,10 +542,7 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
           }
         }
         if (permission != null && slot == 0) {
-          return _PermissionCard(
-            request: permission,
-            onAnswer: (String optionId) => unawaited(_agy.answer(optionId)),
-          );
+          return _PermissionCard(request: permission, onAnswer: (String optionId) => unawaited(_agy.answer(optionId)));
         }
         return const SizedBox.shrink();
       },
@@ -480,7 +554,13 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
       UserChatItem() => UserBubble(text: item.text),
       AssistantChatItem() => AssistantMessage(item: item, showActions: showActions && !item.streaming),
       ToolChatItem() => ToolRow(item: item, onRespond: _noApproval),
-      NoticeChatItem() => NoticeRow(item: item),
+      // An agy failure is a sentence the controller already made safe, with no
+      // DSH `failure` object behind it — the shared row would drop it and print
+      // 「本轮出错了」 instead. Everything else stays the chat's own row.
+      NoticeChatItem() =>
+        item.kind == 'error' && item.failure == null
+            ? AgyErrorNotice(text: item.text.trim().isEmpty ? AgyText.turnFailed : item.text, controller: _agy)
+            : NoticeRow(item: item),
       _ => const SizedBox.shrink(),
     };
     return Padding(
@@ -500,6 +580,57 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
   Future<void> _noApproval(ApprovalRequest request, ApprovalDecision decision) async {}
 }
 
+/// 「回到底端」: DSH's own jump key (`chat_list.dart`'s `_JumpToBottom`), with this
+/// page's single job — there are no pending approvals to count here, so it is the
+/// circle only: 44dp, chrome glass, no blur (it floats over content that scrolls),
+/// and it never takes taps while invisible.
+class _JumpToLatest extends StatelessWidget {
+  const _JumpToLatest({required this.visible, required this.onTap});
+
+  final ValueListenable<bool> visible;
+  final VoidCallback onTap;
+
+  static const double _size = 44;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final Duration quick = AppMotion.of(context, AppMotion.quick);
+    return ValueListenableBuilder<bool>(
+      valueListenable: visible,
+      builder: (BuildContext context, bool shown, Widget? child) => IgnorePointer(
+        ignoring: !shown,
+        child: AnimatedOpacity(
+          opacity: shown ? 1 : 0,
+          duration: quick,
+          curve: AppMotion.std,
+          child: AnimatedScale(scale: shown ? 1 : 0.9, duration: quick, curve: AppMotion.std, child: child),
+        ),
+      ),
+      child: SizedBox.square(
+        dimension: _size,
+        child: Semantics(
+          button: true,
+          label: AgyText.jumpToLatest,
+          excludeSemantics: true,
+          child: GlassSurface(
+            tier: GlassTier.chrome,
+            // Floating over the list: re-sampling the backdrop every frame is the
+            // expensive part, and DSH's own jump key does the same.
+            blur: false,
+            circle: true,
+            onTap: onTap,
+            child: Tooltip(
+              message: AgyText.jumpToLatest,
+              child: Center(child: Icon(AppIcons.scrollToBottom, size: 22, color: theme.colorScheme.onSurface)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AgyStatus {
   const _AgyStatus(this.tone, this.label);
   final StatusTone tone;
@@ -514,6 +645,7 @@ class _Header extends StatelessWidget {
     required this.onDrawer,
     required this.onSession,
     required this.onNewSession,
+    this.modelAction,
   });
 
   final _AgyStatus status;
@@ -522,6 +654,18 @@ class _Header extends StatelessWidget {
   final VoidCallback? onDrawer;
   final VoidCallback onSession;
   final VoidCallback onNewSession;
+
+  /// agy's model entry, in the chat's model-chip place (right of the title).
+  final Widget? modelAction;
+
+  /// The title pill: 44 like the keys beside it, taller when large text needs
+  /// it — the chat header's own rule ([ChatHeader.pillHeightOf]), so the two
+  /// pages do not drift apart at 1.5× and above.
+  static double _pillHeight(BuildContext context) {
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    final double needed = scaler.scale(15) * 1.35 + scaler.scale(11) * 1.3 + 10;
+    return needed < 44 ? 44 : needed;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -545,27 +689,38 @@ class _Header extends StatelessWidget {
               stadium: true,
               onTap: onSession,
               padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: SizedBox(
-                height: 44,
-                child: Row(
-                  children: <Widget>[
-                    Text(AgyText.title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-                    const SizedBox(width: AppSpace.sm),
-                    StatusDot(tone: status.tone, size: 6),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: Text(
-                        status.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: _pillHeight(context)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(
+                          AgyText.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: AppSpace.sm),
+                      StatusDot(tone: status.tone, size: 6),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          status.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
+          if (modelAction case final Widget model) ...<Widget>[const SizedBox(width: AppSpace.sm), model],
           const SizedBox(width: AppSpace.sm),
           _RoundKey(icon: AppIcons.newChat, onTap: onNewSession, label: AgyText.newSession),
         ],
@@ -609,15 +764,16 @@ abstract final class _PageText {
       : '正在等本机 agy 应答…'; // l10n:keep page-local copy
 
   /// Stopped: what to press, said in the body where the person is looking. The
-  /// label is the card's own, so the two can never drift apart.
+  /// label is the composer's own key, so the two can never drift apart.
   static String get stoppedHint => _en
-      ? 'agy is not running. Press ${AgyText.startAgy} above to start it.' // l10n:keep page-local copy
-      : 'agy 没在跑。点上面的「${AgyText.startAgy}」把它起来。'; // l10n:keep page-local copy
+      ? 'agy is not running. Press ${AgyText.startAgy} below to start it.' // l10n:keep page-local copy
+      : 'agy 没在跑。点下面的「${AgyText.startAgy}」把它起来。'; // l10n:keep page-local copy
 
-  /// Failed / unavailable / needs a sign-in: the card above carries the details.
+  /// Failed / unavailable / needs a sign-in: the compact line above the composer
+  /// carries the reason and the retry (the page has no card of its own any more).
   static String get cardHint => _en
-      ? 'The reason and the retry are in the card above.' // l10n:keep page-local copy
-      : '原因和重试在上面那张卡片里。'; // l10n:keep page-local copy
+      ? 'The reason and the retry are in the line above the composer.' // l10n:keep page-local copy
+      : '原因和重试在输入条上方那条提示里。'; // l10n:keep page-local copy
 }
 
 class _Empty extends StatelessWidget {
@@ -627,8 +783,7 @@ class _Empty extends StatelessWidget {
   final VoidCallback onStart;
 
   /// A state the page cannot fix by itself, with the key that tries.
-  bool get _canStart =>
-      phase == AgyPhase.stopped || phase == AgyPhase.failed || phase == AgyPhase.unavailable;
+  bool get _canStart => phase == AgyPhase.stopped || phase == AgyPhase.failed || phase == AgyPhase.unavailable;
 
   String get _title => switch (phase) {
     AgyPhase.connecting => AgyText.statusConnecting,
@@ -658,10 +813,7 @@ class _Empty extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             if (phase == AgyPhase.connecting)
-              const SizedBox.square(
-                dimension: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
+              const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
             else
               Icon(AppIcons.bot, size: 36, color: colors.textTertiary),
             const SizedBox(height: AppSpace.md),
@@ -801,7 +953,10 @@ class _PermissionCard extends StatelessWidget {
                     ],
                   ),
                 const SizedBox(height: AppSpace.sm),
-                Text(AgyText.permissionOnceOnly, style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+                Text(
+                  AgyText.permissionOnceOnly,
+                  style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+                ),
               ],
             ),
           ),
@@ -809,13 +964,4 @@ class _PermissionCard extends StatelessWidget {
       ),
     );
   }
-}
-
-class _AgySessionRef {
-  const _AgySessionRef(this.id, this.title);
-
-  final String id;
-  final String title;
-
-  Map<String, Object?> toJson() => <String, Object?>{'id': id, 'title': title};
 }

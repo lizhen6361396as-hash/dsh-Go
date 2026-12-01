@@ -60,11 +60,9 @@ abstract final class AgyText {
     };
     final String next = childUp
         ? (_en
-            ? 'The agy child is still running: use Stop agy to end it, or Retry to open the session again.'
-            : 'agy 子进程仍在运行：点「停止 agy」可以结束它，点「重试」再建一次会话。')
-        : (_en
-            ? 'The agy child is gone: use Start agy to begin again.'
-            : 'agy 子进程已不在运行：点「启动 agy」重新开始。');
+              ? 'The agy child is still running: use Stop agy to end it, or Retry to open the session again.'
+              : 'agy 子进程仍在运行：点「停止 agy」可以结束它，点「重试」再建一次会话。')
+        : (_en ? 'The agy child is gone: use Start agy to begin again.' : 'agy 子进程已不在运行：点「启动 agy」重新开始。');
     final String step = resume
         ? (_en ? 'The session could not be resumed' : '恢复会话失败')
         : (_en ? 'The session could not be opened' : '新建会话失败');
@@ -84,6 +82,8 @@ abstract final class AgyText {
       : '停止没有生效（$code）。回到 agy 对话页再按一次「停止 agy」。';
 
   // Composer.
+  /// The floating key that returns to the newest row.
+  static String get jumpToLatest => _en ? 'Jump to latest' : '回到最新'; // l10n:keep agy-local copy
   static String get placeholder => _en ? 'Message agy…' : '给 agy 发消息…';
   static String get newSession => _en ? 'New session' : '新会话';
   static String get sessionLabel => _en ? 'Session' : '会话';
@@ -94,33 +94,98 @@ abstract final class AgyText {
       : '这个 agy 没有声明官方 session/load，旧会话无法恢复。';
   static String get sessionCurrent => _en ? 'Current' : '当前';
 
+  // The drawer's list: the agy conversations this device remembers.
+  static String get conversationsTitle => _en ? 'agy conversations' : 'agy 会话';
+  static String get noSessions => _en ? 'No agy conversations yet' : '还没有 agy 会话';
+
+  /// A conversation that cannot be reopened is still readable: the rows are this
+  /// device's copy. This is the label, never a claim that it can continue.
+  static String get localRecordTitle => _en ? 'This device only' : '仅本机记录';
+  static String get localRecordNote => _en
+      ? 'This agy does not advertise official session/load, so this conversation can be read here but not continued.'
+      : '这个 agy 没有声明官方 session/load：这条会话只能在这里查看，无法继续。';
+  static String get localRecordStopped => _en
+      ? 'agy is not running: these are this device\'s lines. Start agy, then reopen the session from the chat page to continue it.'
+      : 'agy 未启动：下面只是本机保存的内容。启动 agy 后，在对话页可以恢复这一会话继续。';
+
+  /// A reopen that switched the session but brought no lines back: the host
+  /// answered `session/load`, and this client has not adopted the replay yet.
+  /// Said plainly, so an empty page is never mistaken for an empty conversation.
+  static String get localRecordReopened => _en
+      ? 'agy switched to this session, but the conversation did not come back with it. Below is what this device kept.'
+      : 'agy 已切到这一会话，但对话内容没有跟着回来。下面是本机保存的内容。';
+
+  static String get localRecordEmpty =>
+      _en ? 'No lines were kept for this conversation on this device.' : '这个会话在本机没有保存下来内容。';
+
+  /// While a turn streams the session owns the page: switching would drop it.
+  static String get switchWhileBusy =>
+      _en ? 'agy is still answering. Wait for this turn to end, then switch conversations.' : 'agy 还在回答这一轮：等它结束再切换会话。';
+  static String get newSessionWhileBusy =>
+      _en ? 'agy is still answering. Stop the turn before starting a new session.' : 'agy 还在回答这一轮：先停止这一轮，再开新会话。';
+  static String get newSessionNeedsStart => _en
+      ? 'agy is not running. Start it from the chat page, then a new session can begin.'
+      : 'agy 未启动：先在对话页启动 agy，才能开新会话。';
+
+  /// A resume the host refused: said as such, never as "the conversation moved".
+  static String get resumeFailed =>
+      _en ? 'agy did not reopen that session. Nothing here was sent.' : 'agy 没能打开那条会话，这里没有发送任何内容。';
+
+  // Forgetting one remembered conversation.
+  static String get forgetTitle => _en ? 'Forget this conversation?' : '忘记这条会话？';
+  static String forgetBody(String title) => _en
+      ? '“$title” will leave this drawer and the local copy of its lines goes with it. The agy session itself belongs to agy.'
+      : '「$title」会从抽屉里消失，本机保存的内容也一起删掉。agy 那边的会话不受影响。';
+  static String get forgetConversation => _en ? 'Forget' : '忘记';
+
+  // Model picker. Every sentence here describes the live session's own ACP
+  // `configOptions`; none of them names a model this app did not receive.
+  static String get modelPickerTitle => _en ? 'Model' : '模型';
+  static String get modelLoading => _en ? 'Reading models…' : '读取模型中…';
+  static String get modelUnavailable => _en ? 'No model list' : '没有模型列表';
+
+  /// The session answered without a usable `model` selector.
+  static String get modelReasonNotAdvertised => _en
+      ? 'This agy session did not offer a model selector, so there is nothing to choose here.'
+      : '这个 agy 会话没有提供模型选择项，这里没有可选项。';
+  static String get modelReasonLoading => _en ? 'Waiting for this session\'s model list.' : '正在等这个会话给出模型列表。';
+  static String get modelReasonNoSession =>
+      _en ? 'No agy session yet: the model list belongs to a session.' : '还没有 agy 会话：模型列表属于某个会话。';
+  static String get modelReasonNoCurrentValue =>
+      _en ? 'agy did not say which model this session is using.' : 'agy 没有说明这个会话正在用哪个模型。';
+
+  /// A tap on a value the session did not list: refused here, never sent.
+  static String get modelNotListed => _en ? 'That model is not one this session offered.' : '这个模型不在当前会话提供的选项里。';
+  static String get modelSwitchFailed =>
+      _en ? 'agy did not change the model. The previous one is still in use.' : 'agy 没有切换模型，仍在用上一个。';
+  static String modelSwitched(String name) => _en ? 'Model: $name' : '模型：$name';
+
+  /// The running turn is untouched by a picker: this says so where the tap happened.
+  static String get modelBusyHint =>
+      _en ? 'A turn is running. The model change applies to the next message.' : '这一轮还在生成，切换会在下一条消息生效。';
+
   // Permission: one-time only, one request at a time.
   static String get permissionTitle => _en ? 'agy wants to run a tool' : 'agy 想运行一个工具';
   static String permissionFor(String tool) => _en ? 'Allow $tool once?' : '允许运行 $tool？';
   static String get permissionAllowOnce => _en ? 'Allow once' : '允许这一次';
   static String get permissionReject => '拒绝';
   static String get permissionExpired => _en ? 'This request expired. Ask agy to try again.' : '这条请求已过期，让 agy 重新发起。';
-  static String get permissionNoOption => _en
-      ? 'agy offered no one-time option. Nothing was sent.'
-      : 'agy 没有给一次性选项，这里不会代你授权。';
-  static String get permissionExpiredNotice => _en
-      ? 'That permission request expired; agy has to ask again.'
-      : '这次权限请求已过期，agy 会重新询问。';
-  static String get permissionDropped => _en
-      ? 'The app left the foreground, so the pending request was dropped.'
-      : 'App 离开前台，挂起的权限请求已撤销。';
-  static String get permissionOnceOnly => _en
-      ? 'Only this request. agy has to ask again next time.'
-      : '只对这一次有效；下次 agy 还要再问。';
+  static String get permissionNoOption =>
+      _en ? 'agy offered no one-time option. Nothing was sent.' : 'agy 没有给一次性选项，这里不会代你授权。';
+  static String get permissionExpiredNotice =>
+      _en ? 'That permission request expired; agy has to ask again.' : '这次权限请求已过期，agy 会重新询问。';
+  static String get permissionDropped =>
+      _en ? 'The app left the foreground, so the pending request was dropped.' : 'App 离开前台，挂起的权限请求已撤销。';
+  static String get permissionOnceOnly =>
+      _en ? 'Only this request. agy has to ask again next time.' : '只对这一次有效；下次 agy 还要再问。';
 
   // Login guidance. Nothing here reads, shows or forwards a credential.
   static String get authTitle => _en ? 'agy is not signed in' : 'agy 还没有登录';
   static String get authBody => _en
       ? 'Finish the Antigravity sign-in once, then come back and retry. This page never reads or stores your credential.'
       : '先在 agy 里完成一次登录，再回来重试。这个页面不读取、不保存你的凭据。';
-  static String get authHint => _en
-      ? 'In a terminal: run `agy` and follow its sign-in prompt.'
-      : '在终端里运行 `agy`，按它的提示完成登录。';
+  static String get authHint =>
+      _en ? 'In a terminal: run `agy` and follow its sign-in prompt.' : '在终端里运行 `agy`，按它的提示完成登录。';
   static String get authRetry => _en ? 'I signed in — retry' : '我已登录，重试';
 
   // Failure / unavailable.
@@ -130,14 +195,11 @@ abstract final class AgyText {
       : '这个版本需要手机本机环境里的 Antigravity CLI。这里不会发送任何内容。';
   static String get retry => _en ? 'Retry' : '重试';
   static String get failedTitle => _en ? 'agy stopped' : 'agy 没能继续';
-  static String get failedBody => _en
-      ? 'The session ended before answering. Your text stayed in this page.'
-      : '会话在回答前结束了；你输入的文字还留在这个页面里。';
+  static String get failedBody =>
+      _en ? 'The session ended before answering. Your text stayed in this page.' : '会话在回答前结束了；你输入的文字还留在这个页面里。';
   static String get sendFailed => _en ? 'agy did not accept that message' : 'agy 没有收到这条消息';
   static String get notReady => _en ? 'agy is not ready yet.' : 'agy 还没就绪。';
-  static String get emptyTranscript => _en
-      ? 'Say something to start this agy session.'
-      : '说点什么，开始这个 agy 会话。';
+  static String get emptyTranscript => _en ? 'Say something to start this agy session.' : '说点什么，开始这个 agy 会话。';
 
   // Turn notices.
   static String get turnCancelled => _en ? 'Stopped.' : '已停止。';
@@ -152,12 +214,8 @@ abstract final class AgyText {
   static String get hideDiagnostics => _en ? 'Hide diagnostics' : '收起诊断';
 
   /// A child that ended on its own: the exit code, and nothing it printed.
-  static String processExited(int code) => _en
-      ? 'agy exited by itself (exit $code).'
-      : 'agy 子进程已退出（exit $code）。';
-  static String get processExitedUnknown => _en
-      ? 'agy exited by itself.'
-      : 'agy 子进程自己退出了。';
+  static String processExited(int code) => _en ? 'agy exited by itself (exit $code).' : 'agy 子进程已退出（exit $code）。';
+  static String get processExitedUnknown => _en ? 'agy exited by itself.' : 'agy 子进程自己退出了。';
 
   /// stderr as a count and a fixed vocabulary, never as text.
   static String stderrSummary(int lines) => _en ? 'stderr: $lines line(s)' : 'stderr：$lines 行';
@@ -166,7 +224,19 @@ abstract final class AgyText {
   static String get engineRowTitle => _en ? 'Antigravity (agy)' : 'Antigravity（agy）';
   static String get enterChat => _en ? 'Open chat' : '进入对话';
   static String get inChat => _en ? 'In chat' : '正在对话';
-  static String get enterChatHint => _en
-      ? 'Show agy\'s conversation. Nothing is started.'
-      : '切换到 agy 的对话。这里不启动任何东西。';
+  static String get enterChatHint => _en ? 'Show agy\'s conversation. Nothing is started.' : '切换到 agy 的对话。这里不启动任何东西。';
+
+  // The triple's header cell: one short word, at most three CJK glyphs, so a
+  // 320dp phone with large text still draws it on one line (no ellipsis).
+  static String get cellReady => _en ? 'Ready' : '就绪';
+  static String get cellBusy => _en ? 'Working' : '生成中';
+  static String get cellConnecting => _en ? 'Starting' : '启动中';
+  static String get cellOffline => _en ? 'Offline' : '未启动';
+  static String get cellFailed => _en ? 'Failed' : '出错';
+  static String get cellAuth => _en ? 'Sign in' : '需登录';
+  static String get cellUnavailable => _en ? 'N/A' : '不可用';
+
+  // The drawer's conversation list strings live above, next to the session
+  // labels they belong with (one declaration each: this file is edited by
+  // several agents, so a second copy is a compile error, not a merge).
 }

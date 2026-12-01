@@ -105,6 +105,10 @@ class AgyHistory {
         'sessions': _sessions.map((String id, AgyHistorySession session) => MapEntry<String, Object?>(id, session.toJson())),
       });
 
+  /// Every kept session, in no particular order: the drawer's list sorts what it
+  /// shows, and a caller that has no list key still finds the ids here.
+  Iterable<AgyHistorySession> get sessions => _sessions.values;
+
   AgyHistorySession? session(String? id) => id == null ? null : _sessions[id];
 
   List<AgyHistoryRow> rowsOf(String? id) => session(id)?.rows ?? const <AgyHistoryRow>[];
