@@ -9,12 +9,14 @@ import 'package:dsh_client/dsh_client.dart' show PluginBundle;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agy/agy_text.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/native/native_icons.dart';
 import '../../plugins/native/native_state.dart';
 import '../../plugins/seams/seams.dart';
 import '../../state/android_features.dart';
 import '../../state/plugins_state.dart';
+import '../agy/agy_chat_page.dart';
 import '../common/feature_tile.dart';
 import '../agents/team_page.dart';
 import '../bots/bots_page.dart';
@@ -271,6 +273,13 @@ final featureSections = <FeatureSection>[
       summary: (l10n) => l10n.catalogReferenceSummary,
       icon: AppIcons.mention,
       action: _backToChat,
+    ),
+    FeatureItem.localized(
+      id: 'agy',
+      title: (_) => AgyText.entryTitle,
+      summary: (_) => AgyText.featureSummary,
+      icon: AppIcons.bot,
+      native: (_) => const AgyChatPage(),
     ),
   ]),
   FeatureSection.localized((l10n) => l10n.catalogAutomationSection, [

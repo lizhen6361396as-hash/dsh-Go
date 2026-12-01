@@ -1,0 +1,217 @@
+// The agy controller: one session, direct prompts, one explicit permission,
+// and no default authorisation.
+library;
+
+import 'dart:async';
+
+import 'package:dsh_app/agy/agy_controller.dart';
+import 'package:dsh_app/agy/agy_wire.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _FakeTransport implements AgyTransport {
+  final List<({String method, AgyJson args})> calls = <({String method, AgyJson args})>[];
+  final StreamController<AgyJson> _events = StreamController<AgyJson>.broadcast();
+  final Map<String, AgyJson> replies = <String, AgyJson>{};
+  Completer<AgyJson>? prompt;
+  int statusCalls = 0;
+
+  @override
+  Future<AgyJson> call(String method, [AgyJson arguments = const <String, Object?>{}]) async {
+    calls.add((method: method, args: arguments));
+    if (method == 'prompt' && prompt != null) return prompt!.future;
+    if (method == 'status' && !replies.containsKey('status')) {
+      statusCalls++;
+      // First read: the host is stopped. After `start`: one session, no id yet
+      // (newSession creates it).
+      return statusCalls == 1
+          ? <String, Object?>{'ok': true, 'state': 'stopped'}
+          : <String, Object?>{'ok': true, 'state': 'running'};
+    }
+    return replies[method] ?? <String, Object?>{'ok': true};
+  }
+
+  @override
+  Stream<AgyJson> get events => _events.stream;
+
+  void emit(AgyJson event) => _events.add(event);
+
+  @override
+  Future<void> dispose() async {
+    await _events.close();
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  _FakeTransport ready() {
+    final _FakeTransport transport = _FakeTransport();
+    transport.replies.addAll(<String, AgyJson>{
+      'caps': <String, Object?>{'protocol': 1, 'loadSession': true},
+      'newSession': <String, Object?>{'ok': true, 'sessionId': 's1'},
+      'loadSession': <String, Object?>{'ok': true, 'sessionId': 'old-session'},
+    });
+    return transport;
+  }
+
+  test('open: caps → start → status → newSession, then ready', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    expect(controller.phase, AgyPhase.ready);
+    expect(controller.sessionId, 's1');
+    expect(transport.calls.map((c) => c.method), <String>[
+      'caps',
+      'status',
+      'start',
+      'status',
+      'newSession',
+    ]);
+  });
+
+  test('loadSession is official session/load, explicit, and never a prompt', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    final bool loaded = await controller.loadSession('old-session');
+    expect(loaded, isTrue);
+    final ({String method, AgyJson args}) call = transport.calls.last;
+    expect(call.method, 'loadSession');
+    expect(call.args['sessionId'], 'old-session');
+    expect(transport.calls.where((c) => c.method == 'prompt'), isEmpty);
+    expect(controller.phase, AgyPhase.ready);
+  });
+
+  test('send goes straight to this session and streamed text becomes a row', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+    transport.prompt = Completer<AgyJson>();
+
+    final Future<bool> sending = controller.send('你好');
+    await Future<void>.delayed(Duration.zero);
+
+    final ({String method, AgyJson args}) prompt = transport.calls.last;
+    expect(prompt.method, 'prompt');
+    expect(prompt.args['sessionId'], 's1');
+    expect(prompt.args['text'], '你好');
+    expect(controller.phase, AgyPhase.busy);
+
+    transport.emit(<String, Object?>{
+      'type': 'update',
+      'generation': 1,
+      'sessionId': 's1',
+      'seq': 1,
+      'update': <String, Object?>{
+        'sessionUpdate': 'agent_message_chunk',
+        'text': '回答',
+      },
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.transcript.items.length, 2);
+
+    transport.prompt!.complete(<String, Object?>{'ok': true, 'stopReason': 'end_turn'});
+    expect(await sending, isTrue);
+    expect(controller.phase, AgyPhase.ready);
+    expect(controller.streaming, isFalse);
+  });
+
+  test('answer sends the exact one-time optionId, request and generation', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    transport.emit(<String, Object?>{
+      'type': 'permission',
+      'generation': 2,
+      'sessionId': 's1',
+      'requestId': 'r1',
+      'toolCall': <String, Object?>{'toolCallId': 't1', 'title': 'bash'},
+      'options': <Object?>[
+        <String, Object?>{'optionId': 'allow-1', 'kind': 'allow_once'},
+        <String, Object?>{'optionId': 'deny-1', 'kind': 'reject_once'},
+        <String, Object?>{'optionId': 'always-1', 'kind': 'allow_always'},
+      ],
+    });
+    await Future<void>.delayed(Duration.zero);
+
+    final AgyPermissionEvent permission = controller.permission!;
+    expect(permission.allowOnce?.optionId, 'allow-1');
+    expect(permission.rejectOnce?.optionId, 'deny-1');
+
+    await controller.answer('allow-1');
+    final ({String method, AgyJson args}) answer = transport.calls.last;
+    expect(answer.method, 'answer');
+    expect(answer.args['requestId'], 'r1');
+    expect(answer.args['optionId'], 'allow-1');
+    expect(answer.args['generation'], 2);
+    expect(controller.permission, isNull);
+  });
+
+  test('an allow_always-only request is never answered by itself', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    transport.emit(<String, Object?>{
+      'type': 'permission',
+      'generation': 1,
+      'sessionId': 's1',
+      'requestId': 'r1',
+      'options': <Object?>[
+        <String, Object?>{'optionId': 'always-1', 'kind': 'allow_always'},
+      ],
+    });
+    await Future<void>.delayed(Duration.zero);
+
+    expect(controller.permission?.hasOneTimeChoice, isFalse);
+    expect(transport.calls.where((c) => c.method == 'answer'), isEmpty);
+  });
+
+  test('an auth failure is guidance, not a prompt', () async {
+    final _FakeTransport transport = _FakeTransport();
+    transport.replies.addAll(<String, AgyJson>{
+      'caps': <String, Object?>{'protocol': 1},
+      'status': <String, Object?>{'ok': true, 'state': 'auth_required'},
+    });
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    expect(controller.phase, AgyPhase.authRequired);
+    expect(transport.calls.where((c) => c.method == 'prompt'), isEmpty);
+  });
+
+  test('updates from an older generation are dropped', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    transport.emit(<String, Object?>{
+      'type': 'permission',
+      'generation': 3,
+      'sessionId': 's1',
+      'requestId': 'r1',
+      'options': <Object?>[
+        <String, Object?>{'optionId': 'a', 'kind': 'allow_once'},
+      ],
+    });
+    await Future<void>.delayed(Duration.zero);
+    final int before = controller.transcript.items.length;
+
+    transport.emit(<String, Object?>{
+      'type': 'update',
+      'generation': 2,
+      'sessionId': 's1',
+      'seq': 99,
+      'update': <String, Object?>{
+        'sessionUpdate': 'agent_message_chunk',
+        'text': '旧',
+      },
+    });
+    await Future<void>.delayed(Duration.zero);
+
+    expect(controller.transcript.items.length, before);
+  });
+}

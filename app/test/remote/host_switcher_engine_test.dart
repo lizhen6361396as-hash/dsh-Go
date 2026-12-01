@@ -27,6 +27,7 @@ import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/android_features.dart' show operatingSystemProvider;
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/ui/agy/agy_chat_page.dart';
 import 'package:dsh_app/ui/remote/host_switcher.dart';
 import 'package:dsh_app/ui/settings/settings_widgets.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
@@ -48,6 +49,8 @@ class _Channel {
   static void reset() => setEngine.clear();
 
   static void install(TestDefaultBinaryMessenger messenger) {
+    // EventChannel's `listen` call goes through the same channel name.
+    messenger.setMockMethodCallHandler(const MethodChannel('dsh/agy_acp/events'), (MethodCall call) async => null);
     messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
       if (call.method != 'setEngine') {
         if (call.method == 'turn') return <String, Object?>{'busy': false};
@@ -61,6 +64,31 @@ class _Channel {
         'result': <String, Object?>{'code': on ? 'engine_started' : 'engine_stopped'},
         'mode': <String, Object?>{'dshOn': engine == 'dsh' ? on : false, 'piOn': engine == 'pi' ? on : false},
       };
+    });
+  }
+}
+
+/// The mocked `dsh/agy_acp` channel: a ready session, so opening the page does
+/// not leave a MissingPluginException behind in the test log.
+class _AgyChannel {
+  static const MethodChannel channel = MethodChannel('dsh/agy_acp');
+
+  static void install(TestDefaultBinaryMessenger messenger) {
+    // EventChannel's `listen` call goes through the same channel name.
+    messenger.setMockMethodCallHandler(const MethodChannel('dsh/agy_acp/events'), (MethodCall call) async => null);
+    messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+      switch (call.method) {
+        case 'caps':
+          return <String, Object?>{'ok': true, 'available': true};
+        case 'start' || 'stop':
+          return <String, Object?>{'ok': true};
+        case 'status':
+          return <String, Object?>{'ok': true, 'state': 'running', 'sessionId': 'agy-test'};
+        case 'newSession':
+          return <String, Object?>{'ok': true, 'sessionId': 'agy-test'};
+        default:
+          return <String, Object?>{'ok': true};
+      }
     });
   }
 }
@@ -128,10 +156,12 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     _Channel.reset();
     _Channel.install(messenger);
+    _AgyChannel.install(messenger);
   });
 
   tearDown(() {
     messenger.setMockMethodCallHandler(_Channel.channel, null);
+    messenger.setMockMethodCallHandler(_AgyChannel.channel, null);
   });
 
   /// Pushes the sheet as a real route (it pops itself when an engine is entered).
@@ -278,17 +308,43 @@ void main() {
     expect(find.text('本机 · Pi'), findsNothing);
   });
 
+  testWidgets('本机 · agy opens its own page and back leaves DSH/Pi where it was', (WidgetTester tester) async {
+    final ({ProviderContainer container, _Engine engine}) h = await openSheet(
+      tester,
+      engine: const PiEngineState(shown: ChatEngine.pi, dshOn: true, piOn: true),
+    );
+    final ProviderContainer container = h.container;
+
+    await tester.tap(find.text('本机 · agy'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AgyChatPage), findsOneWidget, reason: 'the row opens agy');
+    expect(find.text('agy'), findsWidgets);
+    // Not a DSH/Pi switch: the engine the chat page shows is untouched.
+    expect(container.read(piEngineProvider).shown, ChatEngine.pi);
+    expect(h.engine.calls, isEmpty, reason: 'opening agy is not an engine switch');
+    expect(find.byType(HostSheet), findsNothing, reason: 'the sheet closes before the page');
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AgyChatPage), findsNothing);
+    expect(container.read(piEngineProvider).shown, ChatEngine.pi, reason: 'back lands on the same engine');
+    expect(container.read(activeHostProvider).isLocal, isTrue);
+  });
+
   testWidgets('SSH rows are untouched: no sub-rows, and entering an engine leaves them alone', (WidgetTester tester) async {
     final ({ProviderContainer container, _Engine engine}) h =
         await openSheet(tester, engine: const PiEngineState(shown: ChatEngine.dsh));
     final ProviderContainer container = h.container;
     expect(find.text('书房'), findsOneWidget, reason: 'the saved SSH host is still one plain row');
     // The engine sub-rows are separate tiles under 本机, never children of a
-    // remote row: exactly two of them exist, and the SSH tile has none.
+    // remote row: exactly three of them exist, and the SSH tile has none.
     final Finder sshTile = find.ancestor(of: find.text('书房'), matching: find.byType(SettingsTile)).first;
     expect(find.descendant(of: sshTile, matching: find.byType(SettingsTile)), findsNothing);
     expect(find.text('本机 · DSH'), findsOneWidget);
     expect(find.text('本机 · Pi'), findsOneWidget);
+    expect(find.text('本机 · agy'), findsOneWidget);
 
     await tester.tap(find.text('本机 · Pi'));
     await tester.pumpAndSettle();

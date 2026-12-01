@@ -1,0 +1,629 @@
+// Antigravity (agy): its own conversation, drawn with the chat's own rows.
+//
+// The rows are the app's real ones — [UserBubble], [AssistantMessage] (markdown,
+// thinking, streaming), [ToolRow] and [NoticeRow] — and the input is the real
+// [Composer]. Only the list around them belongs to agy, because the DSH list is
+// built on `chatProvider`; agy has its own ACP session and never joins a DSH
+// conversation.
+//
+// Entered from 切换主机 → 本机 → 本机 · agy (the same surface as 本机 · Pi) and
+// from 全部功能. A separate page is deliberate: the DSH/Pi routing and the
+// delegation enum stay untouched, so switching back is exactly where it was.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../agy/agy_controller.dart';
+import '../../agy/agy_text.dart';
+import '../../agy/agy_wire.dart';
+import '../chat/composer.dart';
+import '../chat/widgets/assistant_message.dart';
+import '../chat/widgets/chat_card.dart';
+import '../chat/widgets/notice_row.dart';
+import '../chat/widgets/tool_row.dart';
+import '../chat/widgets/user_bubble.dart';
+import '../common/status_dot.dart';
+import '../theme/app_icons.dart';
+import '../theme/backdrop.dart';
+import '../theme/glass.dart';
+import '../theme/shapes.dart';
+import '../theme/theme.dart';
+
+/// Opens agy from anywhere that has a [Navigator].
+Future<void> openAgyChat(BuildContext context, {AgyTransport? transport}) {
+  return Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => AgyChatPage(transport: transport)),
+  );
+}
+
+class AgyChatPage extends StatefulWidget {
+  const AgyChatPage({super.key, this.transport});
+
+  /// Test seam. Null uses the real `dsh/agy_acp` channels.
+  final AgyTransport? transport;
+
+  @override
+  State<AgyChatPage> createState() => _AgyChatPageState();
+}
+
+class _AgyChatPageState extends State<AgyChatPage> {
+  late final AgyController _agy;
+  final TextEditingController _input = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+  int _count = 0;
+  List<_AgySessionRef> _sessions = const <_AgySessionRef>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _agy = AgyController(transport: widget.transport ?? AgyChannelTransport())..addListener(_changed);
+    unawaited(_loadSessions());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_agy.open().then((_) {
+        if (mounted) unawaited(_rememberCurrent());
+      }));
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_agy.shutdown());
+    _agy
+      ..removeListener(_changed)
+      ..dispose();
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    final int next = _agy.transcript.items.length + (_agy.permission == null ? 0 : 1);
+    final bool follow = next != _count && _atBottom;
+    _count = next;
+    setState(() {});
+    if (follow) _scrollToEnd();
+  }
+
+  bool get _atBottom {
+    if (!_scroll.hasClients) return true;
+    final ScrollPosition position = _scroll.position;
+    return position.maxScrollExtent - position.pixels <= 48;
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.maxScrollExtent);
+    });
+  }
+
+  Future<void> _send() async {
+    final String text = _input.text;
+    if (text.trim().isEmpty) return;
+    if (!_agy.canSend) return;
+    _input.clear();
+    unawaited(_rememberCurrent(title: text.trim().split('\n').first));
+    final bool sent = await _agy.send(text);
+    if (!sent && mounted && _input.text.isEmpty) _input.text = text;
+  }
+
+  Future<void> _newSession() async {
+    final bool created = await _agy.newSession();
+    if (!created) return;
+    _rememberCurrent(title: AgyText.newSession);
+    if (mounted) _scrollToEnd();
+  }
+
+  Future<void> _loadSession(String id) async {
+    if (!_agy.canLoadSession) {
+      _toast(AgyText.resumeUnsupported);
+      return;
+    }
+    final bool loaded = await _agy.loadSession(id);
+    if (!loaded) _toast(AgyText.failedBody);
+  }
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _loadSessions() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString('agy.sessions');
+      if (raw == null || raw.isEmpty) return;
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final List<_AgySessionRef> refs = <_AgySessionRef>[];
+      for (final Object? entry in decoded) {
+        if (entry is Map && entry['id'] is String) {
+          refs.add(_AgySessionRef(entry['id']! as String, entry['title'] is String ? entry['title']! as String : ''));
+        }
+      }
+      if (mounted) setState(() => _sessions = refs.take(12).toList());
+    } catch (_) {
+      // A stale local cache is not a reason to fail the page.
+    }
+  }
+
+  Future<void> _rememberCurrent({String? title}) async {
+    final String? id = _agy.sessionId;
+    if (id == null || id.isEmpty) return;
+    String shown = title ?? '';
+    if (shown.isEmpty) {
+      for (final _AgySessionRef ref in _sessions) {
+        if (ref.id == id) {
+          shown = ref.title;
+          break;
+        }
+      }
+    }
+    if (shown.isEmpty) shown = AgyText.newSession;
+    final List<_AgySessionRef> next = <_AgySessionRef>[
+      _AgySessionRef(id, shown),
+      ..._sessions.where((_AgySessionRef ref) => ref.id != id),
+    ].take(12).toList();
+    if (mounted) setState(() => _sessions = next);
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString('agy.sessions', jsonEncode(next.map((_AgySessionRef ref) => ref.toJson()).toList()));
+    } catch (_) {}
+  }
+
+  Future<void> _showSessionSheet() {
+    final ThemeData theme = Theme.of(context);
+    final DshColors colors = DshColors.of(context);
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (BuildContext sheet) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.7),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            children: <Widget>[
+              Text(AgyText.sessionLabel, style: theme.textTheme.titleMedium),
+              const SizedBox(height: AppSpace.sm),
+              Text(
+                _agy.sessionId ?? AgyText.noSession,
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+              ),
+              const SizedBox(height: AppSpace.md),
+              for (final _AgySessionRef ref in _sessions)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(AppIcons.history),
+                  title: Text(ref.title.isEmpty ? ref.id : ref.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: ref.title.isEmpty ? null : Text(ref.id, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  trailing: ref.id == _agy.sessionId
+                      ? Icon(AppIcons.selected, size: 20, color: theme.colorScheme.primary)
+                      : null,
+                  enabled: _agy.canLoadSession && ref.id != _agy.sessionId,
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    unawaited(_loadSession(ref.id));
+                  },
+                ),
+              if (!_agy.canLoadSession)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpace.sm),
+                  child: Text(
+                    AgyText.resumeUnsupported,
+                    style: theme.textTheme.bodySmall?.copyWith(color: colors.warning),
+                  ),
+                ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(AppIcons.newChat),
+                title: Text(AgyText.newSession),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  unawaited(_newSession());
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  _AgyStatus get _status => switch (_agy.phase) {
+    AgyPhase.connecting => _AgyStatus(StatusTone.busy, AgyText.statusConnecting),
+    AgyPhase.ready => _AgyStatus(StatusTone.ok, AgyText.statusReady),
+    AgyPhase.busy => _AgyStatus(StatusTone.busy, AgyText.statusBusy),
+    AgyPhase.authRequired => _AgyStatus(StatusTone.warn, AgyText.statusAuth),
+    AgyPhase.unavailable => _AgyStatus(StatusTone.error, AgyText.statusUnavailable),
+    AgyPhase.failed => _AgyStatus(StatusTone.error, AgyText.statusFailed),
+    AgyPhase.stopped => _AgyStatus(StatusTone.idle, AgyText.statusStopped),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final _AgyStatus status = _status;
+    return AppBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        resizeToAvoidBottomInset: true,
+        body: Column(
+          children: <Widget>[
+            SizedBox(height: MediaQuery.paddingOf(context).top),
+            _Header(
+              status: status,
+              onBack: () => Navigator.of(context).maybePop(),
+              onSession: _showSessionSheet,
+              onNewSession: () => unawaited(_newSession()),
+            ),
+            Expanded(child: _body()),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(AppSpace.floatInset, 4, AppSpace.floatInset, 8),
+                child: Composer(
+                  controller: _input,
+                  // The page's own state line and cards say why a send is
+                  // refused; the composer keeps its normal look and only locks.
+                  connected: true,
+                  running: _agy.streaming,
+                  busy: _agy.phase != AgyPhase.ready && _agy.phase != AgyPhase.busy,
+                  sessionReady: true,
+                  placeholder: AgyText.placeholder,
+                  maxLines: 6,
+                  keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+                  onSend: () => unawaited(_send()),
+                  onStop: () => unawaited(_agy.cancel()),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _body() {
+    final List<ChatItem> items = _agy.transcript.items;
+    final AgyPermissionEvent? permission = _agy.permission;
+    final bool showAuth = _agy.phase == AgyPhase.authRequired;
+    final bool showUnavailable = _agy.phase == AgyPhase.unavailable && items.isEmpty;
+    final bool showFailed = _agy.phase == AgyPhase.failed && items.isEmpty;
+
+    if (items.isEmpty && permission == null && !showAuth && !showUnavailable && !showFailed) {
+      return _Empty(phase: _agy.phase);
+    }
+    final int lastAssistant = items.lastIndexWhere((ChatItem item) => item is AssistantChatItem);
+    final int extra = (permission == null ? 0 : 1) + (showAuth ? 1 : 0) + (showUnavailable ? 1 : 0) + (showFailed ? 1 : 0);
+    return ListView.builder(
+      controller: _scroll,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      itemCount: items.length + extra,
+      itemBuilder: (BuildContext context, int index) {
+        if (index < items.length) {
+          return _row(items[index], index, showActions: index == lastAssistant);
+        }
+        int slot = index - items.length;
+        if (showUnavailable) {
+          if (slot-- == 0) {
+            return _StateCard(
+              icon: AppIcons.bot,
+              title: AgyText.unavailableTitle,
+              body: _agy.error ?? AgyText.unavailableBody,
+              action: AgyText.retry,
+              onAction: () => unawaited(_agy.refresh()),
+            );
+          }
+        }
+        if (showAuth) {
+          if (slot-- == 0) {
+            return _StateCard(
+              icon: AppIcons.noApiKey,
+              title: AgyText.authTitle,
+              body: AgyText.authBody,
+              hint: _agy.hint ?? AgyText.authHint,
+              action: AgyText.authRetry,
+              onAction: () => unawaited(_agy.refresh()),
+            );
+          }
+        }
+        if (showFailed) {
+          if (slot-- == 0) {
+            return _StateCard(
+              icon: AppIcons.error,
+              title: AgyText.failedTitle,
+              body: _agy.error ?? AgyText.failedBody,
+              hint: AgyText.authHint,
+              action: AgyText.retry,
+              onAction: () => unawaited(_agy.refresh()),
+            );
+          }
+        }
+        if (permission != null && slot == 0) {
+          return _PermissionCard(
+            request: permission,
+            onAnswer: (String optionId) => unawaited(_agy.answer(optionId)),
+          );
+        }
+        return const SizedBox.shrink();
+      },
+    );
+  }
+
+  Widget _row(ChatItem item, int index, {required bool showActions}) {
+    final Widget child = switch (item) {
+      UserChatItem() => UserBubble(text: item.text),
+      AssistantChatItem() => AssistantMessage(item: item, showActions: showActions && !item.streaming),
+      ToolChatItem() => ToolRow(item: item, onRespond: _noApproval),
+      NoticeChatItem() => NoticeRow(item: item),
+      _ => const SizedBox.shrink(),
+    };
+    return Padding(
+      key: ValueKey<String>(item.key),
+      padding: EdgeInsets.only(top: index == 0 ? 0 : (item is ToolChatItem ? AppSpace.xs : AppSpace.sm)),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: AppSpace.readingWidth),
+          child: SizedBox(width: double.infinity, child: child),
+        ),
+      ),
+    );
+  }
+
+  /// agy's approvals are the page's one card, answered with an exact option id;
+  /// the tool row itself never asks.
+  Future<void> _noApproval(ApprovalRequest request, ApprovalDecision decision) async {}
+}
+
+class _AgyStatus {
+  const _AgyStatus(this.tone, this.label);
+  final StatusTone tone;
+  final String label;
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.status, required this.onBack, required this.onSession, required this.onNewSession});
+
+  final _AgyStatus status;
+  final VoidCallback onBack;
+  final VoidCallback onSession;
+  final VoidCallback onNewSession;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final DshColors colors = DshColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpace.floatInset, 6, AppSpace.floatInset, 6),
+      child: Row(
+        children: <Widget>[
+          _RoundKey(icon: AppIcons.back, onTap: onBack, label: MaterialLocalizations.of(context).backButtonTooltip),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: GlassSurface(
+              tier: GlassTier.pill,
+              stadium: true,
+              onTap: onSession,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: SizedBox(
+                height: 44,
+                child: Row(
+                  children: <Widget>[
+                    Text(AgyText.title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(width: AppSpace.sm),
+                    StatusDot(tone: status.tone, size: 6),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        status.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpace.sm),
+          _RoundKey(icon: AppIcons.newChat, onTap: onNewSession, label: AgyText.newSession),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoundKey extends StatelessWidget {
+  const _RoundKey({required this.icon, required this.onTap, required this.label});
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      dimension: 44,
+      child: GlassSurface(
+        tier: GlassTier.chrome,
+        circle: true,
+        onTap: onTap,
+        child: Tooltip(
+          message: label,
+          child: Center(child: Icon(icon, size: 22, color: Theme.of(context).colorScheme.onSurface)),
+        ),
+      ),
+    );
+  }
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty({required this.phase});
+
+  final AgyPhase phase;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final DshColors colors = DshColors.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(AppIcons.bot, size: 36, color: colors.textTertiary),
+            const SizedBox(height: AppSpace.md),
+            Text(
+              phase == AgyPhase.connecting ? AgyText.statusConnecting : AgyText.emptyTranscript,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: colors.textTertiary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StateCard extends StatelessWidget {
+  const _StateCard({
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.action,
+    required this.onAction,
+    this.hint,
+  });
+
+  final IconData icon;
+  final String title;
+  final String body;
+  final String? hint;
+  final String action;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final DshColors colors = DshColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.md, bottom: AppSpace.sm),
+      child: ChatCard(
+        icon: icon,
+        title: title,
+        tone: ChatCardTone.attention,
+        titleMaxLines: 2,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(ChatCard.inset, 0, ChatCard.inset, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(body, style: theme.textTheme.bodySmall?.copyWith(height: 1.5)),
+                if (hint case final String hint?) ...<Widget>[
+                  const SizedBox(height: AppSpace.sm),
+                  Text(hint, style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary)),
+                ],
+                const SizedBox(height: AppSpace.md),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FilledButton.tonal(onPressed: onAction, child: Text(action)),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PermissionCard extends StatelessWidget {
+  const _PermissionCard({required this.request, required this.onAnswer});
+
+  final AgyPermissionEvent request;
+  final ValueChanged<String> onAnswer;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final DshColors colors = DshColors.of(context);
+    final bool expired = request.expiredAt(DateTime.now());
+    final AgyPermissionOption? allow = request.allowOnce;
+    final AgyPermissionOption? reject = request.rejectOnce;
+    final bool enabled = !expired && request.hasOneTimeChoice;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.md),
+      child: ChatCard(
+        icon: AppIcons.approval,
+        title: AgyText.permissionTitle,
+        tone: ChatCardTone.attention,
+        titleMaxLines: 2,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(ChatCard.inset, 0, ChatCard.inset, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  request.detail?.trim().isNotEmpty == true
+                      ? request.detail!.trim()
+                      : AgyText.permissionFor(request.toolName),
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+                ),
+                const SizedBox(height: AppSpace.md),
+                if (expired)
+                  Text(AgyText.permissionExpired, style: theme.textTheme.bodySmall?.copyWith(color: colors.warning))
+                else if (!request.hasOneTimeChoice)
+                  Text(AgyText.permissionNoOption, style: theme.textTheme.bodySmall?.copyWith(color: colors.warning))
+                else
+                  Row(
+                    children: <Widget>[
+                      if (reject case final AgyPermissionOption option)
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: enabled ? () => onAnswer(option.optionId) : null,
+                            child: Text(option.label ?? AgyText.permissionReject),
+                          ),
+                        ),
+                      if (reject != null && allow != null) const SizedBox(width: AppSpace.sm),
+                      if (allow case final AgyPermissionOption option)
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: enabled ? () => onAnswer(option.optionId) : null,
+                            child: Text(option.label ?? AgyText.permissionAllowOnce),
+                          ),
+                        ),
+                    ],
+                  ),
+                const SizedBox(height: AppSpace.sm),
+                Text(AgyText.permissionOnceOnly, style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AgySessionRef {
+  const _AgySessionRef(this.id, this.title);
+
+  final String id;
+  final String title;
+
+  Map<String, Object?> toJson() => <String, Object?>{'id': id, 'title': title};
+}

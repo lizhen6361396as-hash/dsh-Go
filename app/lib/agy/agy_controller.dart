@@ -1,0 +1,477 @@
+// Antigravity (agy) session state: one local ACP session, the rows it produced,
+// and exactly one pending permission answer.
+//
+// This controller owns no DSH session and no provider. It speaks only the typed
+// methods in `agy_wire.dart`; the Kotlin host owns ACP.
+library;
+
+import 'dart:async';
+
+import 'package:dsh_client/dsh_client.dart' show ToolStatus;
+import 'package:flutter/services.dart';
+
+import 'agy_text.dart';
+import 'agy_transcript.dart';
+import 'agy_wire.dart';
+
+enum AgyPhase { connecting, ready, busy, authRequired, unavailable, failed, stopped }
+
+class AgyController extends ChangeNotifier {
+  AgyController({required this.transport});
+
+  final AgyTransport transport;
+
+  final AgyTranscript transcript = AgyTranscript();
+
+  AgyPhase _phase = AgyPhase.connecting;
+  String? _sessionId;
+  String? _error;
+  String? _hint;
+  AgyFailure? _failure;
+  AgyPermissionEvent? _permission;
+  Timer? _permissionTimer;
+  StreamSubscription<AgyJson>? _events;
+  int _generation = 0;
+  int _seenSeq = -1;
+  bool _opened = false;
+  bool _disposed = false;
+  bool _loadSessionAvailable = false;
+
+  AgyPhase get phase => _phase;
+  String? get sessionId => _sessionId;
+  String? get error => _error;
+  String? get hint => _hint;
+  AgyFailure? get failure => _failure;
+  AgyPermissionEvent? get permission => _permission;
+  bool get streaming => _phase == AgyPhase.busy;
+
+  /// The agent advertised official `session/load` (host `caps.loadSession`).
+  bool get canLoadSession => _loadSessionAvailable;
+
+  bool get canSend => _phase == AgyPhase.ready && _sessionId != null;
+
+  /// Starts listening and brings the session up. Safe to call once.
+  Future<void> open() async {
+    if (_opened) return;
+    _opened = true;
+    _events = transport.events.listen(_onEvent, onError: _onStreamError);
+    await refresh();
+  }
+
+  /// caps → start → status → (newSession when the host has none). This is the
+  /// manual retry after a login or a failure too: nothing is ever replayed.
+  Future<void> refresh() async {
+    if (_disposed) return;
+    _setPhase(AgyPhase.connecting);
+    _clearFailure();
+    notifyListeners();
+    try {
+      final AgyJson capsJson = await transport.call('caps');
+      _loadSessionAvailable = capsJson['loadSession'] == true;
+      final AgyJson status = await transport.call('status');
+      final AgyCallResult statusResult = AgyCallResult.from(status);
+      if (!statusResult.ok) {
+        _applyFailure(statusResult.error, AgyText.failedBody);
+        return;
+      }
+      final String state = stringOf(status['state']) ?? '';
+      if (state == 'auth_required' || status['authRequired'] == true) {
+        _setPhase(AgyPhase.authRequired);
+        notifyListeners();
+        return;
+      }
+      _adoptStatus(state);
+      if (state == 'running') {
+        // A page that opens starts its own session: history is only shown by
+        // an explicit `loadSession`, never adopted from whatever the host
+        // still holds.
+        await newSession();
+        return;
+      }
+      if (state == 'starting' || state == 'stopping') {
+        _setPhase(AgyPhase.connecting);
+        notifyListeners();
+        return;
+      }
+
+      final AgyCallResult started = AgyCallResult.from(await transport.call('start'));
+      if (!started.ok) {
+        // A race with another attachment: the refusal means "already there",
+        // so read the status it returned instead of failing the page.
+        final String? code = started.error?.code;
+        if (code == 'agy_busy' || code == 'agy_starting') {
+          final AgyJson again = await transport.call('status');
+          final String againState = stringOf(again['state']) ?? '';
+          _adoptStatus(againState);
+          if (againState == 'running') await newSession();
+          return;
+        }
+        _applyFailure(started.error, AgyText.failedBody);
+        return;
+      }
+      final AgyJson after = await transport.call('status');
+      final AgyCallResult afterResult = AgyCallResult.from(after);
+      if (!afterResult.ok) {
+        _applyFailure(afterResult.error, AgyText.failedBody);
+        return;
+      }
+      final String afterState = stringOf(after['state']) ?? '';
+      _adoptStatus(afterState);
+      await newSession();
+    } on PlatformException catch (exception) {
+      _applyFailure(
+        AgyFailure(code: exception.code, message: exception.message, hint: exception.details?.toString()),
+        AgyText.failedBody,
+      );
+    } catch (exception) {
+      _applyFailure(AgyFailure(code: 'io', message: '$exception'), AgyText.failedBody);
+    }
+  }
+
+  void _adoptStatus(String state) {
+    switch (state) {
+      case 'running':
+        _setPhase(AgyPhase.ready);
+      case 'starting' || 'stopping':
+        _setPhase(AgyPhase.connecting);
+      case 'stopped':
+        _setPhase(AgyPhase.stopped);
+        _sessionId = null;
+    }
+    if (state == 'running') {
+      _error = null;
+      _hint = null;
+      _failure = null;
+    }
+    notifyListeners();
+  }
+
+  /// A brand-new session. The page's one explicit "new session" action; it
+  /// never loads old history and never re-sends it.
+  Future<bool> newSession({String? cwd}) async {
+    if (_disposed) return false;
+    _permission = null;
+    _permissionTimer?.cancel();
+    transcript.clear();
+    _seenSeq = -1;
+    _setPhase(AgyPhase.connecting);
+    notifyListeners();
+    try {
+      final AgyCallResult result = AgyCallResult.from(
+        await transport.call('newSession', <String, Object?>{if (cwd != null) 'cwd': cwd}),
+      );
+      if (!result.ok || result.sessionId == null || result.sessionId!.isEmpty) {
+        _applyFailure(result.error, AgyText.failedBody);
+        return false;
+      }
+      _sessionId = result.sessionId;
+      _error = null;
+      _hint = null;
+      _failure = null;
+      _setPhase(AgyPhase.ready);
+      return true;
+    } on PlatformException catch (exception) {
+      _applyFailure(AgyFailure(code: exception.code, message: exception.message), AgyText.failedBody);
+      return false;
+    }
+  }
+
+  /// Resumes exactly one stored session the person picked, through the host's
+  /// official `loadSession` (ACP `session/load`). Nothing is replayed into the
+  /// prompt: the transcript comes only from the updates the agent sends.
+  Future<bool> loadSession(String sessionId) async {
+    final String id = sessionId.trim();
+    if (_disposed || id.isEmpty || !_loadSessionAvailable) return false;
+    _permission = null;
+    _permissionTimer?.cancel();
+    transcript.clear();
+    _seenSeq = -1;
+    _setPhase(AgyPhase.connecting);
+    notifyListeners();
+    try {
+      final AgyCallResult result = AgyCallResult.from(
+        await transport.call('loadSession', <String, Object?>{'sessionId': id}),
+      );
+      if (!result.ok || result.sessionId == null) {
+        _applyFailure(result.error, AgyText.failedBody);
+        return false;
+      }
+      _sessionId = result.sessionId;
+      _setPhase(AgyPhase.ready);
+      notifyListeners();
+      return true;
+    } on PlatformException catch (exception) {
+      _applyFailure(AgyFailure(code: exception.code, message: exception.message), AgyText.failedBody);
+      return false;
+    }
+  }
+
+  /// Sends what the person typed straight to this session. No queue, no slash
+  /// commands, no DSH prompt.
+  Future<bool> send(String text) async {
+    final String trimmed = text.trim();
+    final String? session = _sessionId;
+    if (trimmed.isEmpty || session == null || _phase == AgyPhase.busy) return false;
+    if (_phase != AgyPhase.ready) {
+      transcript.addNotice('error', AgyText.notReady);
+      notifyListeners();
+      return false;
+    }
+    transcript.addUser(trimmed);
+    _setPhase(AgyPhase.busy);
+    _error = null;
+    _hint = null;
+    _failure = null;
+    notifyListeners();
+    String? stopReason;
+    bool accepted = true;
+    try {
+      final AgyCallResult result = AgyCallResult.from(
+        await transport.call('prompt', <String, Object?>{'sessionId': session, 'text': trimmed}),
+      );
+      if (!result.ok) {
+        accepted = false;
+        transcript.addNotice('error', _failureText(result.error, AgyText.sendFailed));
+        _error = _failureText(result.error, AgyText.sendFailed);
+        _hint = result.error?.hint;
+        if (result.error?.isAuth == true) {
+          _setPhase(AgyPhase.authRequired);
+          return false;
+        }
+      } else {
+        stopReason = result.stopReason;
+      }
+    } on PlatformException catch (exception) {
+      accepted = false;
+      transcript.addNotice('error', _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.sendFailed));
+      _error = _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.sendFailed);
+      if (exception.code == 'agy_auth' || exception.code == 'auth_required') {
+        _setPhase(AgyPhase.authRequired);
+        return false;
+      }
+    } finally {
+      transcript.finish(stopReason: stopReason);
+      if (_phase == AgyPhase.busy) _setPhase(AgyPhase.ready);
+      notifyListeners();
+    }
+    return accepted;
+  }
+
+  /// The page is going away: the host process is not kept alive for nobody.
+  /// A later page starts it again and may explicitly resume a stored session.
+  Future<void> shutdown() async {
+    try {
+      await transport.call('stop');
+    } catch (_) {
+      // Already stopped or the channel is gone: nothing left to do.
+    }
+  }
+
+  /// Stops the turn that is running. The prompt call comes back by itself.
+  Future<void> cancel() async {
+    final String? session = _sessionId;
+    if (session == null) return;
+    try {
+      await transport.call('cancel', <String, Object?>{'sessionId': session});
+    } on PlatformException catch (exception) {
+      transcript.addNotice('error', _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.failedTitle));
+      notifyListeners();
+    }
+  }
+
+  /// Answers exactly one request with exactly one option id. `allow_always`
+  /// never reaches this page: only [AgyPermissionEvent.allowOnce] and
+  /// [AgyPermissionEvent.rejectOnce] are offered.
+  Future<void> answer(String optionId) async {
+    final AgyPermissionEvent? request = _permission;
+    if (request == null || optionId.isEmpty) return;
+    final bool oneTime = request.options.any(
+      (AgyPermissionOption option) =>
+          option.optionId == optionId &&
+          (option.kind == AgyPermissionKind.allowOnce || option.kind == AgyPermissionKind.rejectOnce),
+    );
+    // Never relay an "always" option, even if a caller handed us its id.
+    if (!oneTime) return;
+    _permission = null;
+    _permissionTimer?.cancel();
+    if (request.toolCallId != null) transcript.markToolRunning(request.toolCallId!);
+    notifyListeners();
+    try {
+      final AgyCallResult result = AgyCallResult.from(
+        await transport.call('answer', <String, Object?>{
+          'requestId': request.requestId,
+          'optionId': optionId,
+          'generation': request.generation ?? _generation,
+        }),
+      );
+      if (!result.ok) {
+        // Not foreground / no longer the owner: the request is still the
+        // person's to answer when the page is usable again.
+        final String code = result.error?.code ?? '';
+        if (code != 'agy_permission_stale' && code != 'agy_permission_always_refused') {
+          _permission = request;
+        }
+        transcript.addNotice('error', _failureText(result.error, AgyText.failedTitle));
+        notifyListeners();
+      }
+    } on PlatformException catch (exception) {
+      _permission = request;
+      transcript.addNotice('error', _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.failedTitle));
+      notifyListeners();
+    }
+  }
+
+  void _onEvent(AgyJson json) {
+    if (_disposed) return;
+    final AgyEvent? event = AgyEvent.parse(json);
+    if (event == null) return;
+    final String? eventSession = event.sessionId;
+    if (eventSession != null && _sessionId != null && eventSession != _sessionId) return;
+    final int? generation = event.generation;
+    if (generation != null) {
+      if (_generation > 0 && generation < _generation) return;
+      if (generation > _generation) _generation = generation;
+    }
+    final int? seq = event.seq;
+    if (seq != null) {
+      if (seq <= _seenSeq) return;
+      _seenSeq = seq;
+    }
+    switch (event) {
+      case AgyStateEvent(:final String state):
+        switch (state) {
+          case 'starting' || 'connecting':
+            _setPhase(AgyPhase.connecting);
+          case 'ready' || 'idle' || 'running':
+            if (_phase != AgyPhase.busy) _setPhase(AgyPhase.ready);
+          case 'busy' || 'working':
+            _setPhase(AgyPhase.busy);
+          case 'auth_required':
+            _setPhase(AgyPhase.authRequired);
+          case 'stopped' || 'closed' || 'offline':
+            _setPhase(AgyPhase.stopped);
+          case 'error' || 'failed':
+            _setPhase(AgyPhase.failed);
+        }
+        notifyListeners();
+      case AgyUpdateEvent(:final AgyUpdate update):
+        _applyUpdate(update);
+        notifyListeners();
+      case AgyPermissionExpiredEvent(:final String requestId):
+        if (_permission?.requestId == requestId) {
+          _permission = null;
+          _permissionTimer?.cancel();
+        }
+        notifyListeners();
+      case AgyPermissionEvent permission:
+        _permission = permission;
+        if (permission.toolCallId != null) transcript.markToolAwaiting(permission.toolCallId!);
+        _armExpiry(permission);
+        notifyListeners();
+      case AgyErrorEvent(:final AgyFailure failure):
+        _error = _failureText(failure, AgyText.failedTitle);
+        _hint = failure.hint;
+        if (failure.isAuth) {
+          _setPhase(AgyPhase.authRequired);
+        } else {
+          transcript.addNotice('error', _failureText(failure, AgyText.failedTitle));
+          if (_phase != AgyPhase.busy) _setPhase(AgyPhase.failed);
+        }
+        notifyListeners();
+    }
+  }
+
+  void _applyUpdate(AgyUpdate update) {
+    switch (update) {
+      case AgyTextUpdate(:final String text):
+        transcript.appendText(text);
+      case AgyThinkingUpdate(:final String text):
+        transcript.appendThinking(text);
+      case final AgyToolCallUpdate tool:
+        transcript.upsertTool(
+          callId: tool.toolCallId,
+          name: tool.title,
+          arguments: tool.rawInput,
+          output: tool.rawOutput,
+          status: _toolStatus(tool.status),
+        );
+    }
+  }
+
+  static ToolStatus? _toolStatus(String? raw) => switch (raw) {
+    'pending' || 'in_progress' || 'running' => ToolStatus.running,
+    'completed' || 'success' || 'succeeded' => ToolStatus.succeeded,
+    'failed' || 'error' => ToolStatus.failed,
+    'cancelled' || 'canceled' => ToolStatus.cancelled,
+    _ => null,
+  };
+
+  void _armExpiry(AgyPermissionEvent request) {
+    _permissionTimer?.cancel();
+    final int? deadline = request.expiresAtMs;
+    if (deadline == null) return;
+    final int remaining = deadline - DateTime.now().millisecondsSinceEpoch;
+    if (remaining <= 0) return;
+    _permissionTimer = Timer(Duration(milliseconds: remaining), () {
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  void _onStreamError(Object error) {
+    if (_disposed) return;
+    _applyFailure(AgyFailure(code: 'io', message: '$error'), AgyText.failedBody);
+    notifyListeners();
+  }
+
+  void _setPhase(AgyPhase next) {
+    if (_phase == next) return;
+    _phase = next;
+  }
+
+  void _clearFailure() {
+    _failure = null;
+    _error = null;
+    _hint = null;
+  }
+
+  void _applyFailure(AgyFailure? failure, String fallback) {
+    _failure = failure;
+    _error = _failureText(failure, fallback);
+    _hint = failure?.hint;
+    if (failure?.isAuth == true) {
+      _setPhase(AgyPhase.authRequired);
+    } else if (failure?.code == 'unavailable' ||
+        failure?.code == 'binary_missing' ||
+        failure?.code == 'agy_not_installed' ||
+        failure?.code == 'agy_rootfs_unavailable') {
+      _setPhase(AgyPhase.unavailable);
+    } else {
+      _setPhase(AgyPhase.failed);
+    }
+    notifyListeners();
+  }
+
+  String _failureText(AgyFailure? failure, String fallback) {
+    final String? message = failure?.message?.trim();
+    return message == null || message.isEmpty ? fallback : message;
+  }
+
+  static bool? _bool(AgyJson json, String key) {
+    final Object? value = json[key];
+    return value is bool ? value : null;
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _permissionTimer?.cancel();
+    unawaited(_events?.cancel());
+    unawaited(transport.dispose());
+    super.dispose();
+  }
+}

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agy/agy_text.dart';
 import '../../l10n/l10n.dart';
 import '../../pi_mode/engine_mode.dart';
 import '../../pi_mode/pi_engine.dart';
@@ -12,6 +13,7 @@ import '../../runtime/runtime_state.dart';
 import '../../state/android_features.dart' show operatingSystemProvider;
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
+import '../agy/agy_chat_page.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
@@ -210,6 +212,25 @@ class _HostSheetState extends ConsumerState<HostSheet> {
                           current: active.isLocal && engine.shown == ChatEngine.pi,
                           off: !engine.piOn,
                           onTap: () => unawaited(enterEngine(ChatEngine.pi)),
+                        ),
+                      // agy is not a DSH/Pi engine: it keeps its own ACP session,
+                      // so this row only opens its page. The chat page's engine
+                      // (DSH/Pi) is left exactly as it was.
+                      if (android)
+                        _EngineRow(
+                          icon: AppIcons.bot,
+                          title: '${l10n.commonThisPhone} · ${AgyText.title}',
+                          current: false,
+                          off: false,
+                          onTap: () {
+                            final NavigatorState navigator = Navigator.of(context);
+                            navigator.pop();
+                            unawaited(
+                              navigator.push(
+                                MaterialPageRoute<void>(builder: (_) => const AgyChatPage()),
+                              ),
+                            );
+                          },
                         ),
                       if (_engineError case final String error)
                         Padding(

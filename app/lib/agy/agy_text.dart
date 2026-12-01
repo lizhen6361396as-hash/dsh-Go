@@ -1,0 +1,91 @@
+// Antigravity (agy) — the phone-local CLI's own conversation, in the app's two
+// languages.
+//
+// Kept in Dart rather than lib/l10n/parts/*.arb on purpose: this integration is
+// additive, and adding arb keys would mean regenerating lib/l10n/gen for a
+// dozen strings. Same reason as `pi_mode_strings.dart`.
+library;
+
+import '../l10n/l10n.dart';
+
+abstract final class AgyText {
+  static bool get _en => AppLocale.isEnglish;
+
+  // Entry: an engine row under 本机 in the host sheet, plus 全部功能.
+  static String get title => 'agy';
+  static String get entryTitle => _en ? 'Antigravity' : 'Antigravity';
+  static String get entrySubtitle => _en ? 'Local Antigravity CLI' : '本机 Antigravity CLI';
+  static String get entryNote => _en ? 'ACP session' : 'ACP 会话';
+  static String get featureSummary => _en
+      ? 'Talk to the Antigravity CLI installed on this phone, in its own session.'
+      : '和这台手机上的 Antigravity CLI 对话，使用它自己的会话。';
+  static String get featureBody => _en
+      ? 'A separate ACP session: nothing here becomes a DSH prompt, a provider, or a subagent.'
+      : '独立的 ACP 会话：这里的内容不会变成 DSH 提示、模型渠道或子代理。';
+
+  // Header.
+  static String get subtitle => _en ? 'Local ACP session' : '本机会话';
+  static String get statusConnecting => _en ? 'Starting agy…' : '正在启动 agy…';
+  static String get statusReady => _en ? 'agy ready' : 'agy 就绪';
+  static String get statusBusy => _en ? 'agy working…' : 'agy 生成中';
+  static String get statusStopped => _en ? 'agy offline' : 'agy 未启动';
+  static String get statusUnavailable => _en ? 'agy unavailable' : 'agy 不可用';
+  static String get statusAuth => _en ? 'agy needs a sign-in' : 'agy 需要登录';
+  static String get statusFailed => _en ? 'agy failed' : 'agy 出错';
+
+  // Composer.
+  static String get placeholder => _en ? 'Message agy…' : '给 agy 发消息…';
+  static String get newSession => _en ? 'New session' : '新会话';
+  static String get sessionLabel => _en ? 'Session' : '会话';
+  static String get noSession => _en ? 'No session' : '还没有会话';
+  static String get resumeSession => _en ? 'Resume session' : '恢复会话';
+  static String get resumeUnsupported => _en
+      ? 'This agy does not advertise official session/load, so old sessions cannot be reopened.'
+      : '这个 agy 没有声明官方 session/load，旧会话无法恢复。';
+  static String get sessionCurrent => _en ? 'Current' : '当前';
+
+  // Permission: one-time only, one request at a time.
+  static String get permissionTitle => _en ? 'agy wants to run a tool' : 'agy 想运行一个工具';
+  static String permissionFor(String tool) => _en ? 'Allow $tool once?' : '允许运行 $tool？';
+  static String get permissionAllowOnce => _en ? 'Allow once' : '允许这一次';
+  static String get permissionReject => '拒绝';
+  static String get permissionExpired => _en ? 'This request expired. Ask agy to try again.' : '这条请求已过期，让 agy 重新发起。';
+  static String get permissionNoOption => _en
+      ? 'agy offered no one-time option. Nothing was sent.'
+      : 'agy 没有给一次性选项，这里不会代你授权。';
+  static String get permissionOnceOnly => _en
+      ? 'Only this request. agy has to ask again next time.'
+      : '只对这一次有效；下次 agy 还要再问。';
+
+  // Login guidance. Nothing here reads, shows or forwards a credential.
+  static String get authTitle => _en ? 'agy is not signed in' : 'agy 还没有登录';
+  static String get authBody => _en
+      ? 'Finish the Antigravity sign-in once, then come back and retry. This page never reads or stores your credential.'
+      : '先在 agy 里完成一次登录，再回来重试。这个页面不读取、不保存你的凭据。';
+  static String get authHint => _en
+      ? 'In a terminal: run `agy` and follow its sign-in prompt.'
+      : '在终端里运行 `agy`，按它的提示完成登录。';
+  static String get authRetry => _en ? 'I signed in — retry' : '我已登录，重试';
+
+  // Failure / unavailable.
+  static String get unavailableTitle => _en ? 'agy is not available here' : '这台设备上用不了 agy';
+  static String get unavailableBody => _en
+      ? 'This build needs the Antigravity CLI in the phone\'s local environment. Nothing was sent.'
+      : '这个版本需要手机本机环境里的 Antigravity CLI。这里不会发送任何内容。';
+  static String get retry => _en ? 'Retry' : '重试';
+  static String get failedTitle => _en ? 'agy stopped' : 'agy 没能继续';
+  static String get failedBody => _en
+      ? 'The session ended before answering. Your text stayed in this page.'
+      : '会话在回答前结束了；你输入的文字还留在这个页面里。';
+  static String get sendFailed => _en ? 'agy did not accept that message' : 'agy 没有收到这条消息';
+  static String get notReady => _en ? 'agy is not ready yet.' : 'agy 还没就绪。';
+  static String get emptyTranscript => _en
+      ? 'Say something to start this agy session.'
+      : '说点什么，开始这个 agy 会话。';
+
+  // Turn notices.
+  static String get turnCancelled => _en ? 'Stopped.' : '已停止。';
+  static String get turnMaxTokens => _en ? 'agy hit its output limit.' : 'agy 到了输出上限。';
+  static String get turnRefused => _en ? 'agy declined this turn.' : 'agy 拒绝了这一轮。';
+  static String get turnFailed => _en ? 'This turn failed.' : '这一轮失败了。';
+}
