@@ -9,18 +9,14 @@ import org.junit.Test
 class OverlayPrefsTest {
     @Test fun defaultsKeepTheIslandAsLeftAndFadeTheBallTo70Percent() {
         // 闲置时自动收起 is off unless the person turns it on: the island folds into the ball only by hand.
+        // The two preferences that went with the removed 屏幕四边炫光/系统岛 toggles are gone from
+        // OverlayPrefs too, so this pins what the overlay still stores.
         val p = OverlayPrefs()
         assertEquals(0.7f, p.idleOpacity)
         assertFalse(p.autoFold)
-        assertTrue(p.edgeGlow)
-        assertTrue(p.systemIsland)
-        assertEquals(
-            mapOf("idleOpacity" to 0.7f.toDouble(), "autoCollapse" to false, "edgeGlow" to true, "systemIsland" to true),
-            p.toMap(),
-        )
+        assertEquals(mapOf("idleOpacity" to 0.7f.toDouble(), "autoCollapse" to false), p.toMap())
         assertTrue(p.copy(autoFold = true).toMap()["autoCollapse"] as Boolean)
-        assertFalse(p.copy(edgeGlow = false).toMap()["edgeGlow"] as Boolean)
-        assertFalse(p.copy(systemIsland = false).toMap()["systemIsland"] as Boolean)
+        assertEquals(1f, p.copy(idleOpacity = 1f).toMap()["idleOpacity"] as Double)
     }
 
     @Test fun opacityStaysWithin30And100Percent() {
