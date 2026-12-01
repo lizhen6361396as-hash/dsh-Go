@@ -89,11 +89,12 @@ class AgyController extends ChangeNotifier {
       if (state == 'running') {
         // A page that opens starts its own session: history is only shown by
         // an explicit `loadSession`, never adopted from whatever the host
-        // still holds.
-        await newSession();
-        return;
-      }
-      if (state == 'starting' || state == 'stopping') {
+        // still holds. A host that still holds one (a page that closed before
+        // its stop landed) is stopped first, so this page starts its own —
+        // otherwise the host refuses the new session with `agy_state` and the
+        // page dead-ends on "agy 没能继续".
+        await transport.call('stop');
+      } else if (state == 'starting' || state == 'stopping') {
         _setPhase(AgyPhase.connecting);
         notifyListeners();
         return;

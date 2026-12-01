@@ -42,6 +42,23 @@ object AgyAcpPolicy {
     /** The variable names the child is started with; the values are in [GUEST_COMMAND]. */
     val ENV_NAMES: List<String> = listOf("HOME", "PATH", "TMPDIR", "TERM", "LANG")
 
+    /**
+     * The PRoot variables the runtime's own launch declares, taken from its manifest.
+     *
+     * The prefix handed to PRoot is the runtime's own argv, and PRoot refuses to exec a guest
+     * without them: `PROOT_LOADER` is the loader it opens to run the guest's ELF,
+     * `PROOT_L2S_DIR` is its link2symlink directory, `LD_LIBRARY_PATH` is where those two
+     * libraries are found, and `PROOT_TMP_DIR` is its own scratch space. A child spawned without
+     * them dies before the first ACP message, which reads on the page as "agy 未启动".
+     */
+    val PROOT_ENV_NAMES: List<String> = listOf(
+        "PROOT_LOADER",
+        "PROOT_LOADER_32",
+        "PROOT_TMP_DIR",
+        "PROOT_L2S_DIR",
+        "LD_LIBRARY_PATH",
+    )
+
     /** How long a permission prompt may stay unanswered before the client cancels it. */
     const val PERMISSION_DEADLINE_MS = 300_000L
 

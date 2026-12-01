@@ -53,6 +53,15 @@ internal class AgyAcpProcess(
         env["ANDROID_ROOT"] = System.getenv("ANDROID_ROOT") ?: "/system"
         env["ANDROID_DATA"] = System.getenv("ANDROID_DATA") ?: "/data"
         env["PROOT_TMP_DIR"] = tmp.absolutePath
+        // The prefix above is the runtime's own `libproot.so` argv, and PRoot cannot exec its guest
+        // without the variables that argv expects: the loader it hands to the kernel
+        // (`PROOT_LOADER`), the link2symlink directory (`PROOT_L2S_DIR`) and the directory those
+        // libraries live in (`LD_LIBRARY_PATH`). The runtime declares all of them in its manifest,
+        // so exactly those names are copied here and nothing else — the allowlist stays closed.
+        for (name in AgyAcpPolicy.PROOT_ENV_NAMES) {
+            val value = manifest.launchEnv[name] ?: continue
+            env[name] = io.github.ccch1mneyyy.dsh_app.pi.GuestLaunch.expand(appContext, rootfs, tmp, value)
+        }
         val started = builder.start()
         // `Process.pid()` is a Java 9 addition the Android SDK does not carry (the same reason
         // PiProcess and DshAcpChild resolve it from /proc), so the identity of the child just
