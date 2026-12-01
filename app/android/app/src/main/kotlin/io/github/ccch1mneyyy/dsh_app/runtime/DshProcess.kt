@@ -191,7 +191,9 @@ class DshProcess(
         }
         // tawcroot's stored hard links are only readable under tawcroot: make them files first.
         if (!tawc && TawcrootLinks.pending(rootfs)) {
-            check(cleanup.complete) { "runtime cleanup incomplete; stop the engine and retry" }
+            // Only a captured identity we could not reap makes the rewrite unsafe; an
+            // incomplete /proc observation carries no such proof of ownership.
+            check(!cleanup.ownedRemaining) { "runtime cleanup incomplete; stop the engine and retry" }
             untangleTawcroot()
         }
         if (direct) {
@@ -455,7 +457,10 @@ class DshProcess(
     }
 
     /** Reap a captured process tree before releasing #17 ownership to another launch. */
-    @Synchronized fun killStrays(): Boolean = reapStrays().complete
+    /** An incomplete /proc observation is not evidence of a survivor: on devices where
+     * some /proc entries cannot be inspected at all, requiring a perfect sweep made
+     * every guarded write (start, recovery, upgrade) fail forever. */
+    @Synchronized fun killStrays(): Boolean = !reapStrays().ownedRemaining
 
     internal data class CleanupResult(val complete: Boolean, val ownedRemaining: Boolean, val canPruneTemp: Boolean = false)
 
@@ -476,6 +481,12 @@ class DshProcess(
             // Only captured identities supplement the current /proc enumeration.
             val snapshot = processSnapshot(cleanupKnown.keys)
             remember(snapshot)
+            // A captured identity the scan could not even resolve (absent, retired or our
+            // own PID) is gone for good: keeping it would make ownedRemaining true while
+            // there is nothing left to reap, and every later start would be refused.
+            val resolvable = snapshot.records.mapTo(mutableSetOf()) { it.pid }
+            resolvable += snapshot.uncertain
+            cleanupKnown.keys.retainAll(resolvable)
             val owned = RuntimeProcessOwnership.owned(snapshot.records, roots, myPid, cleanupKnown)
             owned.forEach { cleanupKnown[it.pid] = it.started }
             val ownedRemaining = owned.isNotEmpty() || cleanupKnown.isNotEmpty()
@@ -489,9 +500,13 @@ class DshProcess(
             owned.filterNot { it.proot }.forEach { signalOwned(it, OsConstants.SIGKILL) }
             first = false
             if ((!ownedRemaining && allowObservationGap) || System.nanoTime() >= deadline) {
-                listener.onLog("[dsh-app] cleanup incomplete: ${owned.size} owned process(es) remain; " +
-                    "${snapshot.uncertain.size} process observation(s) unavailable" +
-                    if (snapshot.enumerationFailed) "; /proc enumeration unavailable" else "", "system")
+                val detail = buildString {
+                    append("[dsh-app] cleanup incomplete: ${owned.size} owned process(es) remain; ")
+                    append("${snapshot.uncertain.size} process observation(s) unavailable")
+                    if (snapshot.enumerationFailed) append("; /proc enumeration unavailable")
+                    if (cleanupKnown.isNotEmpty()) append("; captured identities: ${cleanupKnown.keys.sorted().joinToString(",")}")
+                }
+                listener.onLog(detail, "system")
                 return CleanupResult(false, ownedRemaining)
             }
             Thread.sleep(25)
