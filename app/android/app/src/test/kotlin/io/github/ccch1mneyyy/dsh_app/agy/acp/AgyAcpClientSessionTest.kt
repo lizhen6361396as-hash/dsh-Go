@@ -518,4 +518,163 @@ class AgyAcpClientSessionTest {
         )
         assertEquals(AgyAcpClient.Phase.READY, harness.client.phase)
     }
+
+    // ---- session/load replay: buffered against the load, never a live turn ----------
+
+    @Test
+    fun theReplayArrivesWithTheLoadAnswerInOrderAndIsNotDeliveredAsLive() {
+        harness.startAgent(loadSession = true)
+        val call = harness.async { harness.client.resumeSession("s2") }
+        val rpcId = harness.expectCall(AcpMessages.METHOD_LOAD_SESSION)
+
+        // ACP replays the conversation before it answers `session/load`.
+        harness.process.agentSends(Agent.updateRecord("s2", Agent.userChunk("那我们先看 ACP")))
+        harness.process.agentSends(Agent.updateRecord("s2", Agent.agentChunk("好的，")))
+        harness.process.agentSends(Agent.updateRecord("s2", Agent.agentChunk("我来解释。")))
+        harness.process.agentSends(Agent.updateRecord("s2", Agent.toolCall("call-1", "read", "read", "completed")))
+        harness.process.agentSends(Agent.resultRecord(rpcId, Agent.sessionNew("s2")))
+
+        val reply = call.get(3, TimeUnit.SECONDS)
+        assertTrue("the load succeeded: $reply", reply is AgyCall.Ok<*>)
+        val loaded = (reply as AgyCall.Ok<AgyLoadedSession>).value
+        assertEquals("s2", loaded.sessionId)
+        val replay = loaded.replay
+        assertEquals("every replayed step is kept", 4, replay.received)
+        assertEquals(0, replay.dropped)
+        assertTrue("nothing was dropped, so the buffered part is complete", replay.complete)
+        assertEquals(
+            listOf("USER:那我们先看 ACP", "AGENT:好的，", "AGENT:我来解释。", "tool:call-1:completed"),
+            replay.updates.map { describe(it) },
+        )
+        assertTrue("a replay is not delivered as live updates", harness.listener.updates.isEmpty())
+        assertEquals("s2", harness.client.sessionId)
+        assertEquals(AgyAcpClient.Phase.READY, harness.client.phase)
+    }
+
+    @Test
+    fun aLiveUpdateAfterTheLoadAnswerIsDeliveredLiveNotBuffered() {
+        harness.startAgent(loadSession = true)
+        openWithCatalog("s1")
+
+        val call = harness.async { harness.client.resumeSession("s2") }
+        val rpcId = harness.expectCall(AcpMessages.METHOD_LOAD_SESSION)
+        harness.process.agentSends(Agent.updateRecord("s2", Agent.agentChunk("history")))
+        harness.process.agentSends(Agent.resultRecord(rpcId, Agent.sessionNew("s2")))
+        val loaded = (call.get(3, TimeUnit.SECONDS) as AgyCall.Ok<AgyLoadedSession>).value
+        assertEquals(1, loaded.replay.received)
+
+        // The answer is in: the session is adopted, so the next update is a live one.
+        harness.process.agentSends(Agent.updateRecord("s2", Agent.agentChunk("live")))
+        assertTrue(harness.waitUntil { harness.listener.updates.contains("AGENT:live") })
+        assertEquals("the replayed chunk was never delivered as live", 1, harness.listener.updates.size)
+    }
+
+    @Test
+    fun theReplayIsBoundedAndSaysHowMuchItDropped() {
+        harness.startAgent(loadSession = true)
+        val call = harness.async { harness.client.resumeSession("s2") }
+        val rpcId = harness.expectCall(AcpMessages.METHOD_LOAD_SESSION)
+
+        // Three chunks of 30k characters against a 64 KiB budget: the third cannot fit.
+        val big = "x".repeat(30_000)
+        repeat(3) { index -> harness.process.agentSends(Agent.updateRecord("s2", Agent.agentChunk("$index:" + big))) }
+        harness.process.agentSends(Agent.resultRecord(rpcId, Agent.sessionNew("s2")))
+
+        val replay = (call.get(3, TimeUnit.SECONDS) as AgyCall.Ok<AgyLoadedSession>).value.replay
+        assertEquals(3, replay.received)
+        assertEquals(1, replay.dropped)
+        assertFalse("a truncated replay never calls itself complete", replay.complete)
+        assertEquals("only the part that fit is kept", 2, replay.updates.size)
+        assertTrue("the kept part is charged to the budget", replay.updates.all { it is AgyUpdate.Text })
+    }
+
+    @Test
+    fun aPermissionRequestDuringLoadIsCancelledAndNeverReachesThePerson() {
+        harness.startAgent(loadSession = true)
+        val call = harness.async { harness.client.resumeSession("s2") }
+        val rpcId = harness.expectCall(AcpMessages.METHOD_LOAD_SESSION)
+
+        val permissionId = 900L
+        val options = listOf(Agent.option("allow-once", "Allow once", "allow_once"))
+        harness.process.agentSends(Agent.permissionRecord(permissionId, "s2", options))
+        val answer = JSONObject(harness.process.awaitClientRecord()!!)
+        assertEquals("the agent is answered, not ignored", permissionId, answer.getLong("id"))
+        assertEquals(
+            "cancelled",
+            answer.getJSONObject("result").getJSONObject("outcome").optString("outcome"),
+        )
+
+        harness.process.agentSends(Agent.resultRecord(rpcId, Agent.sessionNew("s2")))
+        val replay = (call.get(3, TimeUnit.SECONDS) as AgyCall.Ok<AgyLoadedSession>).value.replay
+        assertEquals("the refusal is counted", 1, replay.permissionsCancelled)
+        assertTrue("no sheet was raised over a rebuilding conversation", harness.listener.permissions.isEmpty())
+    }
+
+    @Test
+    fun aFailedLoadKeepsThePreviousSessionAndDropsTheReplay() {
+        harness.startAgent(loadSession = true)
+        openWithCatalog("s1")
+
+        val call = harness.async { harness.client.resumeSession("s2") }
+        val rpcId = harness.expectCall(AcpMessages.METHOD_LOAD_SESSION)
+        harness.process.agentSends(Agent.updateRecord("s2", Agent.agentChunk("half a history")))
+        harness.process.agentSends(Agent.errorRecord(rpcId, -32000, "session not found"))
+
+        val reply = call.get(3, TimeUnit.SECONDS)
+        assertTrue("a refused load is an error: $reply", reply is AgyCall.Err)
+        assertEquals("s1", harness.client.sessionId)
+        assertEquals(AgyAcpClient.Phase.READY, harness.client.phase)
+        assertTrue("the half-replayed history is not shown", harness.listener.updates.isEmpty())
+        assertEquals("gemini-4-neon", harness.client.configOptions().first { it.id == "model" }.currentValue)
+        assertTrue("the captured history went nowhere", harness.process.drainClientRecords().isEmpty())
+    }
+
+    @Test
+    fun aTimedOutLoadAdoptsNothing() {
+        harness = AgyHarness(AgyAcpClient.Config(sessionTimeoutMs = 150))
+        harness.startAgent(loadSession = true)
+        val call = harness.async { harness.client.resumeSession("s2") }
+        harness.expectCall(AcpMessages.METHOD_LOAD_SESSION)
+        // No answer at all.
+        val reply = call.get(3, TimeUnit.SECONDS)
+        assertTrue("a load nobody answered times out: $reply", reply is AgyCall.Err)
+        assertTrue((reply as AgyCall.Err).failure === AgyFailure.Timeout)
+        assertNull(harness.client.sessionId)
+        assertEquals(AgyAcpClient.Phase.INITIALIZED, harness.client.phase)
+    }
+
+    @Test
+    fun aLoadAnsweredAfterAnotherSessionWasOpenedIsDropped() {
+        harness.startAgent(loadSession = true)
+
+        val load = harness.async { harness.client.resumeSession("s2") }
+        val loadId = harness.expectCall(AcpMessages.METHOD_LOAD_SESSION)
+        harness.process.agentSends(Agent.updateRecord("s2", Agent.agentChunk("old history")))
+
+        // A session is opened while the load is still in flight.
+        val fresh = harness.async { harness.client.newSession("/tmp/repo") }
+        val newId = harness.expectCall(AcpMessages.METHOD_NEW_SESSION)
+        harness.process.agentSends(Agent.resultRecord(newId, Agent.sessionNewWithOptions("s3", modelOption("gemini-4-carbon"))))
+        assertTrue(fresh.get(3, TimeUnit.SECONDS) is AgyCall.Ok<*>)
+
+        harness.process.agentSends(Agent.resultRecord(loadId, Agent.sessionNew("s2")))
+        val reply = load.get(3, TimeUnit.SECONDS)
+        assertTrue("the stale load is refused: $reply", reply is AgyCall.Err)
+        assertEquals("s3", harness.client.sessionId)
+        assertEquals(
+            "the new session keeps its own model",
+            "gemini-4-carbon",
+            harness.client.configOptions().first { it.id == "model" }.currentValue,
+        )
+        assertTrue("the old history is not delivered", harness.listener.updates.isEmpty())
+    }
+
+
+    private fun describe(update: AgyUpdate): String = when (update) {
+        is AgyUpdate.Text -> "${update.from}:${update.text}"
+        is AgyUpdate.ToolCall -> "tool:${update.toolCallId}:${update.status ?: "-"}"
+        is AgyUpdate.Plan -> "plan:${update.entries.joinToString("|")}"
+        is AgyUpdate.ConfigOptions -> "config:" + update.options.joinToString("|") { it.id }
+        is AgyUpdate.Other -> "other:${update.kind}"
+    }
 }

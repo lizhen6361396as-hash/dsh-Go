@@ -128,6 +128,7 @@ class AgyAcpPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, EventChanne
                         app,
                         call.argument<String>("sessionId"),
                         call.argument<String>("text"),
+                        call.argument<List<Map<String, Any?>>>("images") ?: emptyList(),
                     )
                 }
             }
