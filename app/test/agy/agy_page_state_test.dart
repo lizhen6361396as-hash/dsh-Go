@@ -90,7 +90,9 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(AgyEngineCard), findsOneWidget);
     expect(find.text(AgyText.statusConnecting), findsWidgets, reason: 'header and body both name the wait');
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    // Two: the body's own wait spinner and the composer's, which is locked while
+    // the host has not answered. Both are the page being honest, so count neither.
+    expect(find.byType(CircularProgressIndicator), findsNWidgets(2));
     expect(find.byType(Composer), findsOneWidget);
 
     // Attaching reads the host; it never starts it. A page entry that started the

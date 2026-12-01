@@ -184,7 +184,7 @@ void main() {
           body: Column(
             children: [
               const Expanded(child: ChatScreen()),
-              IdentityBar(onHost: () {}, onFeatures: () {}, onSettings: () {}),
+              IdentityBar(onHost: () {}, onFreeze: () {}, onFeatures: () {}, onSettings: () {}),
             ],
           ),
         ),
