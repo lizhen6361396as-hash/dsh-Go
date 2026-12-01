@@ -64,8 +64,31 @@ class AgyAcpClient(
         /** Nobody answered in time; the client has already told the agent "cancelled". */
         fun onPermissionExpired(requestId: String)
 
-        /** The agent asked for a method this client does not serve (for example `fs/…`). */
+        /**
+         * The agent asked for a method this client does not serve (for example `fs/…`).
+         */
         fun onUnsupportedRequest(method: String)
+
+        /**
+         * A turn just began, with the id a later [onTurnSettled] will carry.
+         *
+         * The answer to `session/prompt` only arrives when the turn is over, so this is the only
+         * moment a page can be told which turn it is waiting on — and therefore the only way it can
+         * tell its own turn's settle from a stale one.
+         */
+        fun onTurnStarted(turnId: Long)
+
+        /**
+         * The one turn is over, and [stopReason] is the agent's own (or null when the answer was a
+         * late one this side had already given up on). Called exactly once per turn.
+         */
+        fun onTurnSettled(turnId: Long, stopReason: String?)
+
+        /**
+         * A `session/cancel` went unanswered past the acknowledgement window: the agent kept
+         * working. Nothing has been killed — this is the signal that a person may now stop agy.
+         */
+        fun onTurnStuck(turnId: Long)
 
         /** Terminal: the client is dead and will not speak again. Reported once. */
         fun onFault(fault: AgyFault)
@@ -80,6 +103,11 @@ class AgyAcpClient(
         val startTimeoutMs: Long = AgyAcpPolicy.START_TIMEOUT_MS,
         val sessionTimeoutMs: Long = AgyAcpPolicy.NEW_SESSION_TIMEOUT_MS,
         val turnTimeoutMs: Long = AgyAcpPolicy.PROMPT_TIMEOUT_MS,
+        /**
+         * How long a `session/cancel` may go unanswered before the agent is reported as not
+         * stopping. Nothing is killed when it expires: the page offers the person a process stop.
+         */
+        val cancelAckTimeoutMs: Long = AgyAcpPolicy.CANCEL_ACK_TIMEOUT_MS,
         /** How long a permission sheet may sit unanswered before the agent is told "cancelled". */
         val permissionTimeoutMs: Long = AgyAcpPolicy.PERMISSION_DEADLINE_MS,
     )
@@ -147,6 +175,28 @@ class AgyAcpClient(
 
     /** The current session's catalog; empty when the agent advertised none or none is open. */
     fun configOptions(): List<AgyConfigOption> = configOptions
+
+    /** What the one turn is doing right now, as `status` and a `cancel` answer report it. */
+    fun turnPhase(): AgyTurnMachine.Phase = turn.phase
+
+    /** The turn's own id: a page matches a settle against the turn it is looking at with it. */
+    fun turnId(): Long = turn.turnId
+
+    /**
+     * Advances the turn's clock and reports an ignored stop once.
+     *
+     * A read of `status` is enough to learn that the agent never acknowledged the `session/cancel`:
+     * the watchdog below is a convenience, this poll is the source of truth. Nothing is written and
+     * nothing is killed here.
+     */
+    fun pollTurn(): AgyTurnMachine.Phase {
+        if (turn.phase == AgyTurnMachine.Phase.CANCELLING && turn.escalate(System.currentTimeMillis())) {
+            val id = turn.turnId
+            report { listener.onTurnStuck(id) }
+        }
+        return turn.phase
+    }
+
 
     /**
      * The `session/load` in flight, if any: the conversation it is replaying is buffered here
@@ -241,6 +291,16 @@ class AgyAcpClient(
     private val pending = ConcurrentHashMap<Long, CompletableFuture<AcpRecord.Response>>()
     private val pendingPermissions = ConcurrentHashMap<String, PendingPermission>()
     private val events = LinkedBlockingQueue<Event>(config.maxQueuedEvents)
+
+    /**
+     * The one turn: whether it is running, being stopped, or stuck.
+     *
+     * [Phase.PROMPTING] (the client's own phase) says a request is outstanding; this machine says
+     * what the **turn** is doing once that request stops being awaited honestly — a timed-out turn
+     * is still running, and a cancelled one is only over when the agent says so.
+     */
+    private val turn = AgyTurnMachine()
+
 
     // ---- the public seam ------------------------------------------------------
 
@@ -349,7 +409,8 @@ class AgyAcpClient(
      *
      * [text] is what the person typed and sent in the foreground; this method has no other source
      * of text and never calls itself. Blocks until the agent answers with a `stopReason`, so call
-     * it from a worker thread. Nothing is retried: a failure is returned and the turn is over.
+     * it from a worker thread. Nothing is retried: a failure is returned and the turn is over —
+     * except a **timeout**, which closes the wait, not the turn: see [turn].
      */
     fun sendPrompt(text: String, images: List<JSONObject> = emptyList()): AgyCall<AgyTurn> {
         val content = ArrayList<JSONObject>()
@@ -365,26 +426,92 @@ class AgyAcpClient(
             return AgyCall.Err(AgyFailure.State("no session is ready for a turn (phase $phase)"))
         }
         phase = Phase.PROMPTING
-        val reply = request({ id -> AcpMessages.prompt(id, open, content) }, config.turnTimeoutMs)
+        val startedTurn = turn.begin()
+        report { listener.onTurnStarted(startedTurn) }
+        val reply = request({ id -> AcpMessages.prompt(id, open, content) }, config.turnTimeoutMs, turnRequest = true)
         val failure = reply.failure
         if (failure != null) {
-            // A rejected or transport-failed prompt is over; a timed-out one is still running, so
-            // the phase stays PROMPTING and the person can cancel it explicitly.
-            if (phase != Phase.DEAD && failure != AgyFailure.Timeout) phase = Phase.READY
+            if (failure == AgyFailure.Timeout) {
+                // The window closed, not the turn: the agent may still be generating, and a second
+                // prompt now would be two turns on one session. Ask for the stop once, on the
+                // protocol, and keep the turn open until its answer (or the acknowledgement
+                // window) settles it. Nothing is killed and nothing is re-sent.
+                cancelTurn()
+                return AgyCall.Err(failure)
+            }
+            // A rejected or transport-failed prompt is over: nothing is running any more.
+            settleTurn(null)
             return AgyCall.Err(failure)
         }
-        val result = reply.result ?: return protocolFailure("session/prompt returned no result object")
+        val result = reply.result
+        if (result == null) {
+            val broken = protocolFailure("session/prompt returned no result object")
+            settleTurn(null)
+            return broken
+        }
         val stopReason = result.optString("stopReason", "").takeIf { it.isNotEmpty() }
-            ?: return protocolFailure("session/prompt returned no stopReason")
-        if (phase == Phase.PROMPTING) phase = Phase.READY
+        if (stopReason == null) {
+            val broken = protocolFailure("session/prompt returned no stopReason")
+            settleTurn(null)
+            return broken
+        }
+        settleTurn(stopReason)
         return AgyCall.Ok(AgyTurn(stopReason))
     }
 
-    /** Stops the running turn with `session/cancel`; false when no turn is running. */
+    /**
+     * Stops the running turn with `session/cancel`.
+     *
+     * True when a turn is (or already is being) stopped. One turn gets **one** cancel on the wire:
+     * the person's stop and the client's own timeout-stop cannot both write one. False means there
+     * is no running turn — nothing is left to stop, and nothing is written.
+     */
     fun cancelTurn(): Boolean {
-        if (phase != Phase.PROMPTING) return false
         val open = sessionId ?: return false
+        if (phase == Phase.DEAD) return false
+        when (turn.phase) {
+            // Already on the wire (or the agent is ignoring it): the same instruction is not sent
+            // twice, and the caller still hears that a stop is in effect.
+            AgyTurnMachine.Phase.CANCELLING, AgyTurnMachine.Phase.STUCK -> return true
+            AgyTurnMachine.Phase.IDLE -> return false
+            AgyTurnMachine.Phase.PROMPTING -> Unit
+        }
+        // Claim the stop before writing it: whoever wins this call is the one that writes.
+        if (!turn.cancelSent(System.currentTimeMillis(), config.cancelAckTimeoutMs)) return true
+        armCancelAck(turn.turnId)
         return send(AcpMessages.cancel(open))
+    }
+
+    /**
+     * Ends the one turn on this side, once.
+     *
+     * Called from four places that all mean the same thing — the prompt answered, the prompt was
+     * refused, a late answer finally arrived, the child died — so no caller has to know which one
+     * it is. Settling delivers nothing: the turn's content went out as updates, and a late answer
+     * has no content anybody is watching.
+     */
+    private fun settleTurn(stopReason: String?) {
+        val id = turn.settle() ?: return
+        if (phase == Phase.PROMPTING) phase = Phase.READY
+        report { listener.onTurnSettled(id, stopReason) }
+    }
+
+    /**
+     * Watches the acknowledgement window of one cancel. Fires at most once per turn, and does
+     * nothing when the turn settled first — the timer is not cancelled, it is simply stale.
+     */
+    private fun armCancelAck(id: Long) {
+        runCatching {
+            schedulerOrCreate().schedule(
+                {
+                    if (turn.turnId == id && turn.escalate(System.currentTimeMillis())) {
+                        report { listener.onTurnStuck(id) }
+                    }
+                },
+                config.cancelAckTimeoutMs,
+                TimeUnit.MILLISECONDS,
+            )
+        }
     }
 
     /**
@@ -551,7 +678,7 @@ class AgyAcpClient(
 
     // ---- requests -------------------------------------------------------------
 
-    private fun request(build: (Long) -> String, timeoutMs: Long): Reply {
+    private fun request(build: (Long) -> String, timeoutMs: Long, turnRequest: Boolean = false): Reply {
         val id = nextId.incrementAndGet()
         val future = CompletableFuture<AcpRecord.Response>()
         pending[id] = future
@@ -563,6 +690,10 @@ class AgyAcpClient(
             future.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
             pending.remove(id)
+            // A turn's request is still owed one answer: the agent may answer it later, and that
+            // answer is what ends the turn. It is never delivered as a result — the caller was
+            // told "timeout" and does not retry.
+            if (turnRequest) turn.noteTimeout(id)
             return Reply.err(AgyFailure.Timeout)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -711,6 +842,14 @@ class AgyAcpClient(
         when (val record = AcpCodec.parse(line)) {
             is AcpRecord.Response -> {
                 val key = (record.id as? AcpId.Num)?.value ?: return
+                // The turn's own answer arriving after this side stopped waiting for it: it proves
+                // the agent finished, so it settles that turn. It is content for nobody — the turn
+                // it belonged to is over as far as any page is concerned — and nothing re-sends it.
+                if (turn.claimOutstanding(key)) {
+                    val stopReason = record.result?.optString("stopReason", "")?.takeIf { it.isNotEmpty() }
+                    settleTurn(stopReason)
+                    return
+                }
                 // A response to something already timed out or cancelled is dropped: nothing retries.
                 pending.remove(key)?.complete(record)
             }

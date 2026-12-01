@@ -72,8 +72,10 @@ class AgyController extends ChangeNotifier {
   /// a newer act is **dropped**, so a slow read can never overwrite what a start or a stop just did.
   int _op = 0;
 
-  /// True from the moment a prompt is accepted until its call returns. A view switch or a status
-  /// read must never take the page out of `busy` while this is set: the turn owns the page.
+  /// True from the moment a prompt is accepted until its **call** returns.
+  ///
+  /// A view switch or a status read must never take the page out of `busy` while the page owns a
+  /// turn: the turn owns the page.
   bool _turnInFlight = false;
 
   /// What the turn in flight was given, taken on the synchronous path that accepted it.
@@ -91,6 +93,40 @@ class AgyController extends ChangeNotifier {
   /// The failed turns this page may still offer back, one per failure row. Memory only, bounded,
   /// and scoped to its own session — see `agy_turn_draft.dart`.
   final AgyTurnDrafts _failedTurns = AgyTurnDrafts();
+  /// The page's own turn token: bumped by every accepted prompt.
+  ///
+  /// A settle, a stop answer or a host event is applied only to the turn it belongs to, so a late
+  /// answer to an old turn can never end the one on screen.
+  int _turnToken = 0;
+
+  /// A turn owns the page from the moment a prompt is accepted until it has **settled**.
+  ///
+  /// Not the same thing as [_turnInFlight]: a prompt that ran past the host's turn window is
+  /// still the agent's turn — it may be generating right now — so the page stays `busy` with a stop
+  /// key instead of claiming 「就绪」 and letting a second prompt overlap the first. A turn is also
+  /// adopted from `status.turn` when this page attaches to a host that is already mid-turn.
+  bool _turnOpen = false;
+
+  /// The person asked to stop (or the host's window expired and the page asked for it) and the
+  /// agent has not settled yet.
+  ///
+  /// Set immediately, before the `cancel` call: the key must answer the finger, not the wire. It is
+  /// cleared only by a settle — a `cancel` answer is not the end of a turn.
+  bool _stopping = false;
+
+  /// The bounded wait is over and the turn is still not settled: the agent ignored the stop, and
+  /// the page stops pretending it can wait it out. Nothing has been killed — this only offers the
+  /// person the explicit 「停止 agy」.
+  bool _stopEscalated = false;
+
+  /// The one stop this turn gets. A turn never puts two `session/cancel` on the wire.
+  bool _cancelSent = false;
+
+  /// The host's id for the turn this page is watching, as `turn` events and `status.turnId` gave
+  /// it. A settle that names another id is a stale one and is dropped.
+  int? _hostTurnId;
+
+  Timer? _stopTimer;
   bool _opened = false;
   bool _closing = false;
   bool _disposed = false;
@@ -218,6 +254,24 @@ class AgyController extends ChangeNotifier {
 
   bool get streaming => _phase == AgyPhase.busy;
 
+  /// A turn owns the page right now — including one whose prompt call already returned because the
+  /// host's turn window closed. See [stopEscalated] for the escape hatch.
+  bool get turnOpen => _turnOpen;
+
+  /// The stop was asked for and the agent has not settled yet: the stop key spins, the composer
+  /// stays shut, and the page keeps its `busy` face.
+  bool get stopping => _stopping;
+
+  /// The agent ignored the stop past the bounded wait. Nothing is killed automatically: the only
+  /// thing left is the person's own process stop.
+  bool get stopEscalated => _stopEscalated;
+
+  /// How long a requested stop may go unanswered before the page offers the process stop.
+  ///
+  /// Longer than the host's own acknowledgement window (`CANCEL_ACK_TIMEOUT_MS`), so the host's
+  /// `stuck` event normally arrives first and this timer is only the fallback for a lost event.
+  static const Duration stopGrace = Duration(seconds: 25);
+
   /// The agent advertised official `session/load` (host `caps.loadSession`).
   bool get canLoadSession => _loadSessionAvailable;
 
@@ -303,7 +357,8 @@ class AgyController extends ChangeNotifier {
   ///
   /// [newSession] and [loadSession] both consult it, so any entry point — the page, the session
   /// sheet, a drawer — gets the same refusal instead of a cleared transcript mid-answer.
-  bool get canSwitchSession => !_disposed && !_closing && !_turnInFlight && _phase != AgyPhase.busy;
+  bool get canSwitchSession =>
+      !_disposed && !_closing && !_turnOpen && !_turnInFlight && _phase != AgyPhase.busy;
 
   /// The selection the person can make right now.
   bool get canSelectModel =>
@@ -392,6 +447,9 @@ class AgyController extends ChangeNotifier {
     }
     _adoptAgentCapabilities(status);
     _adoptRuntimeDetail(status);
+    // The source of truth on attach: a page that opens onto a host mid-turn learns it from the
+    // host, not from a guess. `turn` is the same value a later `turn` event carries.
+    _adoptHostTurn(stringOf(status['turn']), intOf(status['turnId']));
     final String state = stringOf(status['state']) ?? '';
     _adoptProcessState(state);
     if (_busyTurn && state != 'failed' && state != 'stopped') {
@@ -935,7 +993,11 @@ class AgyController extends ChangeNotifier {
     final String trimmed = text.trim();
     final String? session = _sessionId;
     // An image with no words is still a prompt; nothing at all is not.
-    if (trimmed.isEmpty && images.isEmpty || session == null || _phase == AgyPhase.busy) return null;
+    if (trimmed.isEmpty && images.isEmpty || session == null) return null;
+    // One turn at a time. A turn that has not settled still owns the session even when the host
+    // already stopped answering its prompt (a timeout), and a stop in progress is not an
+    // invitation to send: a second `session/prompt` now would overlap the first one.
+    if (_turnOpen || _stopping || _phase == AgyPhase.busy) return null;
     if (_phase != AgyPhase.ready) {
       transcript.addNotice('error', AgyText.notReady);
       notifyListeners();
@@ -949,7 +1011,15 @@ class AgyController extends ChangeNotifier {
     _turnText = trimmed;
     _turnPictures = List<DraftAttachment>.unmodifiable(pictures);
     _turnToolRows = _toolRows();
+    _turnToken += 1;
+    _turnOpen = true;
     _turnInFlight = true;
+    _stopping = false;
+    _stopEscalated = false;
+    _cancelSent = false;
+    _hostTurnId = null;
+    _stopTimer?.cancel();
+    _stopTimer = null;
     _setPhase(AgyPhase.busy);
     _error = null;
     _hint = null;
@@ -963,8 +1033,10 @@ class AgyController extends ChangeNotifier {
     String text, [
     List<Map<String, Object?>> images = const <Map<String, Object?>>[],
   ]) async {
+    final int token = _turnToken;
     String? stopReason;
     bool accepted = true;
+    bool timedOut = false;
     try {
       final AgyCallResult result = AgyCallResult.from(
         await transport.call('prompt', <String, Object?>{
@@ -973,43 +1045,60 @@ class AgyController extends ChangeNotifier {
           if (images.isNotEmpty) 'images': images,
         }),
       );
+      // The page moved on (a stop, a new turn, a closed page) while this call was out: its answer
+      // belongs to a turn nobody is looking at any more.
+      if (token != _turnToken) return false;
       if (!result.ok) {
         accepted = false;
-        // The row that says it failed is also the row that offers the words back, so its own seq
-        // is what the copy is keyed by.
-        final int notice = transcript.addNotice('error', _failureText(result.error, AgyText.sendFailed)).seq;
-        _keepFailedTurn(
-          noticeSeq: notice,
-          delivery: agyDeliveryOf(ok: false, code: result.error?.code),
-          code: result.error?.code,
-        );
-        _error = _failureText(result.error, AgyText.sendFailed);
-        _hint = result.error?.hint;
-        if (result.error?.isAuth == true) {
-          _setPhase(AgyPhase.authRequired);
-          return false;
+        // `agy_timeout` is the one failure that does **not** mean the turn is over: the host's
+        // window closed while the agent may still be generating. It is answered with a stop, never
+        // with 「就绪」 and never with a retry.
+        if (result.error?.code == 'agy_timeout') {
+          timedOut = true;
+          transcript.addNotice('aborted', AgyText.turnTimeoutStopping);
+        } else {
+          final int notice = transcript
+              .addNotice('error', _failureText(result.error, AgyText.sendFailed))
+              .seq;
+          _keepFailedTurn(
+            noticeSeq: notice,
+            delivery: agyDeliveryOf(ok: false, code: result.error?.code),
+            code: result.error?.code,
+          );
+          _error = _failureText(result.error, AgyText.sendFailed);
+          _hint = result.error?.hint;
+          if (result.error?.isAuth == true) {
+            _settleTurn();
+            _setPhase(AgyPhase.authRequired);
+            notifyListeners();
+            return false;
+          }
         }
       } else {
         stopReason = result.stopReason;
       }
     } on PlatformException catch (exception) {
       accepted = false;
-      final int notice = transcript
-          .addNotice(
-            'error',
-            _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.sendFailed),
-          )
-          .seq;
-      // A channel error carries a code from the host's own vocabulary; one it does not name is
-      // "unknown", which is what the copy says rather than "agy never saw it".
-      _keepFailedTurn(
-        noticeSeq: notice,
-        delivery: agyDeliveryOf(ok: false, code: exception.code),
-        code: exception.code,
-      );
-      _error = _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.sendFailed);
+      if (token != _turnToken) return false;
+      if (exception.code == 'agy_timeout') {
+        timedOut = true;
+        transcript.addNotice('aborted', AgyText.turnTimeoutStopping);
+      } else {
+        final AgyFailure failure = AgyFailure(code: exception.code, message: exception.message);
+        final int notice = transcript.addNotice('error', _failureText(failure, AgyText.sendFailed)).seq;
+        // A channel error carries a code from the host's own vocabulary; one it does not
+        // name is "unknown", which is what the copy says rather than "agy never saw it".
+        _keepFailedTurn(
+          noticeSeq: notice,
+          delivery: agyDeliveryOf(ok: false, code: exception.code),
+          code: exception.code,
+        );
+        _error = _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.sendFailed);
+      }
       if (exception.code == 'agy_auth' || exception.code == 'auth_required') {
+        _settleTurn();
         _setPhase(AgyPhase.authRequired);
+        notifyListeners();
         return false;
       }
     } catch (exception) {
@@ -1022,17 +1111,23 @@ class AgyController extends ChangeNotifier {
       _error = AgyText.sendFailed;
     } finally {
       _turnInFlight = false;
-      transcript.finish(stopReason: stopReason);
-      // agy declining the turn is a failed turn with a row of its own: `finish` has just written it,
-      // and that row is where the copy is offered. The prompt did reach agy, so it is `accepted`.
-      if (stopReason == 'refusal') {
-        _keepFailedTurn(noticeSeq: _lastNoticeSeq, delivery: AgyTurnDelivery.accepted);
+      if (token == _turnToken) {
+        if (timedOut) {
+          // The turn is the agent's until it settles. Ask for the stop once and keep the busy face:
+          // the composer stays shut and the stop key keeps answering, so no second turn can start.
+          unawaited(_requestStop());
+        } else {
+          _settleTurn(stopReason: stopReason);
+          // agy declining the turn is a failed turn with a row of its own: `finish`
+          // has just written it, and that row is where the copy is offered. The prompt
+          // did reach agy, so it is `accepted`.
+          if (stopReason == 'refusal') {
+            _keepFailedTurn(noticeSeq: _lastNoticeSeq, delivery: AgyTurnDelivery.accepted);
+          }
+        }
+        _turnText = '';
+        _turnPictures = const <DraftAttachment>[];
       }
-      // A turn that ended any other way keeps nothing: either it answered (the words are in the
-      // transcript) or its copy is already in the store above.
-      _turnPictures = const <DraftAttachment>[];
-      _turnText = '';
-      if (_phase == AgyPhase.busy) _setPhase(AgyPhase.ready);
       notifyListeners();
     }
     return accepted;
@@ -1086,7 +1181,13 @@ class AgyController extends ChangeNotifier {
     // First: take the page over. Whatever start or status read is in flight is now stale, so no
     // answer of theirs can land on top of this stop.
     _beginOp();
+    // A process stop ends the turn too: nothing is left to wait for, so the row is closed here
+    // rather than left streaming forever. It is closed **quietly** — this path also runs when the
+    // page is simply closing (`close`), and a "已停止。" row must not be written into the saved
+    // conversation for someone who only navigated away. The session goes with the process.
     _turnInFlight = false;
+    if (_turnOpen) _settleTurn();
+    _permissionTimer?.cancel();
     _sessionFailed = false;
     // The stop is owner-gated on the host: claim the subscription before asking, so a stop pressed
     // from the engine row (before any chat page was opened) is the person's stop, not a refusal.
@@ -1191,38 +1292,84 @@ class AgyController extends ChangeNotifier {
   }
 
   /// Stops the turn that is running. The prompt call comes back by itself.
+  Future<void> cancel() => stopTurn();
+
+  /// The stop key: ends the **turn**, never the process.
   ///
-  /// The order here **is** the contract, and it is deliberately not "clear, then ask":
+  /// The page answers the finger first — [stopping] flips and the listener is told before anything
+  /// is awaited — and only then is one `session/cancel` sent. The process and the session are left
+  /// exactly as they were, so the next message goes to the same conversation; the turn is not over
+  /// until the agent says so, which is why the page stays `busy` (and the composer shut) until a
+  /// settle arrives.
   ///
-  ///  * the stop goes out first, and nothing on this page claims 「本轮已停止」 until the host
-  ///    answered it. A refused stop (`agy_busy`, `agy_not_owner`, a dead channel) leaves every
-  ///    approval exactly where it was — the turn is still running, so those prompts are still the
-  ///    person's to answer, and hiding them would be the same bug as losing the card;
-  ///  * after the stop is acknowledged, each pending approval is cancelled **on the wire**, and its
-  ///    card leaves the surface only when that cancellation is acknowledged too (an `ok`, or a
-  ///    terminal refusal that proves the agent already let it go). A refusal this page could still
-  ///    act on puts the card back at its own place.
-  Future<void> cancel() async {
+  /// A second press does nothing: one turn gets one stop instruction.
+  Future<void> stopTurn() async {
+    if (_disposed || _closing) return;
+    if (!_turnOpen) {
+      // A page that only knows 「生成中」 (a host that reports the phase without a turn, an older
+      // build) still gets a key that does something: the turn is adopted rather than the press
+      // being answered with nothing.
+      if (_phase != AgyPhase.busy || _sessionId == null) return;
+      _turnOpen = true;
+    }
+    if (_stopping) return;
+    await _requestStop();
+  }
+
+  /// Sends the one stop this turn gets and starts the bounded wait.
+  ///
+  /// Called by the person ([stopTurn]) and by the turn itself when the host's window closed before
+  /// the agent answered. Both mean the same thing on the wire, and [cancelSent] makes sure only one
+  /// of them writes.
+  Future<void> _requestStop() async {
+    if (_cancelSent || !_turnOpen || _disposed) return;
+    _cancelSent = true;
+    _stopping = true;
+    _armStopDeadline();
+    notifyListeners();
     final String? session = _sessionId;
     if (session == null) return;
-    final AgyCallResult result;
     try {
-      result = AgyCallResult.from(await transport.call('cancel', <String, Object?>{'sessionId': session}));
+      final AgyCallResult result = AgyCallResult.from(
+        await transport.call('cancel', <String, Object?>{'sessionId': session}),
+      );
+      if (!_turnOpen || _disposed) return;
+      if (!result.ok) {
+        // A refused stop (another entry owns the session, or the child is already gone) is not
+        // retried here: the bounded wait keeps running, so the person still gets the one control
+        // that can end it instead of a page that silently believes it stopped. The approvals stay
+        // exactly where they were -- the turn is still running, so those prompts are still the
+        // person's to answer, and hiding them would be the bug this path exists to avoid.
+        notifyListeners();
+        return;
+      }
+      // Only now, with the stop **accepted**, are the approvals cancelled: one by one on the wire,
+      // and each card leaves only as its own cancellation is acknowledged. A prompt admitted in the
+      // meantime is untouched -- the queue snapshots before it answers anything.
+      final int stamp = _generation;
+      final int stampTurn = _turnToken;
+      await clearPendingPermissions(AgyText.permissionCancelledNotice, tellAgent: true);
+      // An await later: an answer meant for the next turn must never remove its approvals, and a
+      // stop accepted for the previous turn must never settle the one now on screen.
+      if (_generation != stamp || _turnToken != stampTurn) return;
+      // The host's own word about the turn *after* the instruction. `idle` means there was nothing
+      // left to stop and no answer is coming: the turn is over, nobody has to wait for an event.
+      final String? turn = result.turn;
+      if (turn == 'idle' && !_turnInFlight) {
+        _settleTurn(stopReason: 'cancelled');
+      } else if (turn == 'stuck') {
+        _escalateStop();
+      }
+      notifyListeners();
     } on PlatformException catch (exception) {
       // Not acknowledged as stopped: the approvals are untouched, and the failure says why.
+      if (!_turnOpen) return;
       transcript.addNotice(
         'error',
         _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.failedTitle),
       );
       notifyListeners();
-      return;
     }
-    if (!result.ok) {
-      transcript.addNotice('error', _failureText(result.error, AgyText.failedTitle));
-      notifyListeners();
-      return;
-    }
-    await clearPendingPermissions(AgyText.permissionCancelledNotice, tellAgent: true);
   }
 
   /// The acked spelling, for a caller that names the act rather than the outcome.
@@ -1252,6 +1399,46 @@ class AgyController extends ChangeNotifier {
     }
   }
 
+  /// The bounded wait: past it, the page stops waiting for the agent to acknowledge.
+  void _armStopDeadline() {
+    _stopTimer?.cancel();
+    _stopTimer = Timer(stopGrace, () {
+      if (!_disposed) _escalateStop();
+    });
+  }
+
+  /// Offers the explicit process stop. It never presses it: no automatic kill, ever.
+  void _escalateStop() {
+    if (!_turnOpen || _stopEscalated) return;
+    _stopEscalated = true;
+    notifyListeners();
+  }
+
+  /// Ends the turn on this page, once.
+  ///
+  /// [stopReason] is the agent's own (`cancelled`, `end_turn`, …), so the row says how it ended and
+  /// the "已停止。" notice is added by the transcript itself, exactly once. A settle that names a
+  /// different turn ([token], or a host `turnId` that is not the one this page is watching) is a
+  /// stale one and changes nothing.
+  void _settleTurn({String? stopReason, int? token}) {
+    if (token != null && token != _turnToken) return;
+    if (!_turnOpen) return;
+    _turnOpen = false;
+    _turnInFlight = false;
+    _stopping = false;
+    _stopEscalated = false;
+    _cancelSent = false;
+    _hostTurnId = null;
+    _stopTimer?.cancel();
+    _stopTimer = null;
+    transcript.finish(stopReason: stopReason);
+    if (_phase == AgyPhase.busy) _setPhase(AgyPhase.ready);
+    notifyListeners();
+  }
+
+  /// Answers exactly one request with exactly one option id. `allow_always`
+  /// never reaches this page: only [AgyPermissionEvent.allowOnce] and
+  /// [AgyPermissionEvent.rejectOnce] are offered.
   /// Answers exactly one request — the one the person clicked — with exactly one
   /// option id.
   ///
@@ -1347,9 +1534,13 @@ class AgyController extends ChangeNotifier {
           case 'auth_required':
             _setPhase(AgyPhase.authRequired);
           case 'stopped' || 'closed' || 'offline':
+            // No child, no turn: nothing will ever settle it, so the page closes it here (quietly —
+            // the engine row's own words say why) instead of staying busy for ever.
+            if (_turnOpen) _settleTurn();
             _setPhase(AgyPhase.stopped);
           case 'error' || 'failed':
             // The child is gone: say so, and read the one quiet status that names its exit code.
+            if (_turnOpen) _settleTurn();
             _adoptStatus('failed');
             unawaited(_adoptFailureDetail());
         }
@@ -1377,6 +1568,8 @@ class AgyController extends ChangeNotifier {
         if (permission.toolCallId != null) transcript.markToolAwaiting(permission.toolCallId!);
         _rearmPermissionTimer();
         notifyListeners();
+      case AgyTurnEvent(:final String state, :final int? turnId, :final String? stopReason):
+        _applyTurnState(state, turnId: turnId, stopReason: stopReason);
       case AgyErrorEvent(:final AgyFailure failure):
         _error = _failureText(failure, AgyText.failedTitle);
         _hint = failure.hint;
@@ -1388,6 +1581,69 @@ class AgyController extends ChangeNotifier {
         }
         notifyListeners();
     }
+  }
+
+  /// Adopts the host's `turn` from a status answer.
+  ///
+  /// Three cases, and they are not the same:
+  ///
+  ///  - this page already owns a turn: the host's value belongs to the turn it started, and only a
+  ///    `turn` event may settle it — a status read never ends a turn;
+  ///  - nobody owns a turn and the host says `idle`: nothing happened;
+  ///  - nobody owns a turn and the host names a live one (a page attached to a host that is already
+  ///    generating, or stopping): the turn is **adopted**, so the page shows the busy face and the
+  ///    stop key instead of claiming 「就绪」 for a session it cannot send to.
+  void _adoptHostTurn(String? turn, int? turnId) {
+    if (turn == null || turn == 'idle') return;
+    if (_turnOpen) {
+      // Our own turn: the id is how a later settle is matched to it.
+      if (turnId != null && _hostTurnId == null) _hostTurnId = turnId;
+      return;
+    }
+    _turnOpen = true;
+    _turnInFlight = false;
+    _hostTurnId = turnId;
+    _stopping = turn == 'cancelling' || turn == 'stuck';
+    _stopEscalated = turn == 'stuck';
+    _cancelSent = _stopping;
+    if (_stopping) _armStopDeadline();
+    _setPhase(AgyPhase.busy);
+  }
+
+  /// The host's own view of the one turn, as it changes.
+  ///
+  /// [AgyTurnEvent.state] never rewrites the transcript: the rows are the agent's updates, and the
+  /// turn is a fact about whether the page may send. `idle` is the only terminal one, and it is
+  /// applied only to the turn this page is watching ([turnId]): a settle for an older turn is
+  /// stale, and a settle while our own prompt call is still out is left to that call's return —
+  /// both paths end in the same [settle turn](_settleTurn) and it happens once.
+  void _applyTurnState(String state, {int? turnId, String? stopReason}) {
+    switch (state) {
+      case 'prompting' || 'cancelling' || 'stuck':
+        if (!_turnOpen) {
+          // A turn on a host this page only just attached to: adopt it like `status.turn`.
+          _adoptHostTurn(state, turnId);
+        } else {
+          if (turnId != null) _hostTurnId ??= turnId;
+          if (state == 'cancelling' && !_stopping) {
+            // A stop is already on the wire (from this page or the host's own window): the page
+            // must not look ready for another turn meanwhile.
+            _stopping = true;
+            _cancelSent = true;
+            _armStopDeadline();
+          }
+          if (state == 'stuck') _escalateStop();
+        }
+      case 'idle':
+        // A prompt call still out settles the turn itself, with the agent's own stopReason.
+        if (_turnInFlight) return;
+        if (_hostTurnId != null && turnId != null && turnId != _hostTurnId) return;
+        _settleTurn(stopReason: stopReason ?? 'cancelled');
+        return;
+      default:
+        return;
+    }
+    notifyListeners();
   }
 
   void _applyUpdate(AgyUpdate update) {
@@ -1572,7 +1828,7 @@ class AgyController extends ChangeNotifier {
 
   /// A turn is streaming right now: a read must leave the phase `busy` — that is where the stop key
   /// lives — and only a death may end it from outside.
-  bool get _busyTurn => _phase == AgyPhase.busy && _turnInFlight;
+  bool get _busyTurn => _phase == AgyPhase.busy && _turnOpen;
 
   void _clearFailure() {
     _failure = null;
@@ -1652,6 +1908,7 @@ class AgyController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _permissionTimer?.cancel();
+    _stopTimer?.cancel();
     unawaited(_events?.cancel());
     unawaited(transport.dispose());
     super.dispose();

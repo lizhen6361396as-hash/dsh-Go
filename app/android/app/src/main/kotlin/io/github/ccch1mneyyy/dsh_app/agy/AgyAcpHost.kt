@@ -21,6 +21,7 @@ import java.io.File
 import org.json.JSONObject
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONObject
 
 /**
  * The one `agy acp` session this app runs: a **process owner** and a channel adapter, nothing more.
@@ -206,6 +207,14 @@ object AgyAcpHost {
             "pid" to session?.spawned?.identity?.pid,
             "sinceMs" to session?.startedAtMs,
             "sessionId" to session?.client?.sessionId,
+            // What the one turn is doing, from the client that owns it: `idle` (nothing running),
+            // `prompting`, `cancelling` (a stop is on the wire, the agent has not answered yet) or
+            // `stuck` (it ignored the stop past the acknowledgement window). A page that attaches
+            // mid-turn reads this instead of guessing from the phase, and `turnId` is what it
+            // matches a later `turn` event against.
+            "turn" to (session?.client?.pollTurn()?.wire ?: AgyAcpState.TURN_IDLE),
+            "turnId" to (session?.client?.turnId() ?: 0L),
+
             "exitCode" to lastExit,
             "diedAtMs" to diedAtMs,
             "stopReason" to stopReason,
@@ -654,8 +663,18 @@ object AgyAcpHost {
         if (!access.canAct(token)) return notOwner()
         val session = live ?: return notRunning()
         val cancelled = runCatching { session.client.cancelTurn() }.getOrDefault(false)
-        return linkedMapOf("ok" to true, "cancelled" to cancelled, "error" to null)
+        return linkedMapOf(
+            "ok" to true,
+            "cancelled" to cancelled,
+            // Where the turn stands **after** the instruction: `cancelling` means the agent still
+            // owes an answer (the page keeps its busy face), `idle` that there was nothing left to
+            // stop, `stuck` that it already ignored one stop. Nothing is killed either way.
+            "turn" to session.client.pollTurn().wire,
+            "turnId" to session.client.turnId(),
+            "error" to null,
+        )
     }
+
 
     /**
      * Changes one session selector — the model picker is `configId == "model"` — through ACP's
@@ -868,6 +887,58 @@ object AgyAcpHost {
                         "type" to "unsupported_request",
                         "generation" to sessionGeneration,
                         "method" to method,
+                    ),
+                )
+            }
+
+            override fun onTurnStarted(turnId: Long) {
+                val session = live ?: return
+                publish(
+                    linkedMapOf(
+                        "type" to "turn",
+                        "generation" to session.generation,
+                        "clientGeneration" to sessionGeneration,
+                        "sessionId" to session.client.sessionId,
+                        "seq" to ++seq,
+                        "state" to AgyAcpState.TURN_PROMPTING,
+                        "turnId" to turnId,
+                        "stopReason" to null,
+                    ),
+                )
+            }
+
+            override fun onTurnSettled(turnId: Long, stopReason: String?) {
+                // The session may already be gone (a stop retires it before the answer lands); the
+                // page that pressed 停止 does not need an event about a turn it just ended.
+                val session = live ?: return
+                publish(
+                    linkedMapOf(
+                        "type" to "turn",
+                        "generation" to session.generation,
+                        "clientGeneration" to sessionGeneration,
+                        "sessionId" to session.client.sessionId,
+                        "seq" to ++seq,
+                        "state" to AgyAcpState.TURN_IDLE,
+                        "turnId" to turnId,
+                        // The agent's own word for how it ended (`end_turn`, `cancelled`, …), or null
+                        // for a late answer this side had already given up waiting for.
+                        "stopReason" to stopReason,
+                    ),
+                )
+            }
+
+            override fun onTurnStuck(turnId: Long) {
+                val session = live ?: return
+                publish(
+                    linkedMapOf(
+                        "type" to "turn",
+                        "generation" to session.generation,
+                        "clientGeneration" to sessionGeneration,
+                        "sessionId" to session.client.sessionId,
+                        "seq" to ++seq,
+                        "state" to AgyAcpState.TURN_STUCK,
+                        "turnId" to turnId,
+                        "stopReason" to null,
                     ),
                 )
             }

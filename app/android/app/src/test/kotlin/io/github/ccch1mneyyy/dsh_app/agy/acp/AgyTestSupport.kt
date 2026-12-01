@@ -21,6 +21,8 @@ class AgyHarness(
         startTimeoutMs = 2_000,
         sessionTimeoutMs = 2_000,
         turnTimeoutMs = 2_000,
+        // Short on purpose: the stuck-turn test waits for the real acknowledgement window.
+        cancelAckTimeoutMs = 150,
         permissionTimeoutMs = 5_000,
     ),
 ) {
@@ -96,6 +98,9 @@ class RecordingListener : AgyAcpClient.Listener {
     val unsupported = CopyOnWriteArrayList<String>()
     val faults = CopyOnWriteArrayList<AgyFault>()
 
+    /** Every turn boundary the client reported, in order: `start:<id>`, `settle:<id>:<why>`, `stuck:<id>`. */
+    val turns = CopyOnWriteArrayList<String>()
+
     /** Lets the backlog test hold the consumer while the reader keeps filling the queue. */
     @Volatile
     var updateDelayMs: Long = 0
@@ -115,6 +120,18 @@ class RecordingListener : AgyAcpClient.Listener {
 
     override fun onUnsupportedRequest(method: String) {
         unsupported.add(method)
+    }
+
+    override fun onTurnStarted(turnId: Long) {
+        turns.add("start:$turnId")
+    }
+
+    override fun onTurnSettled(turnId: Long, stopReason: String?) {
+        turns.add("settle:$turnId:${stopReason ?: "-"}")
+    }
+
+    override fun onTurnStuck(turnId: Long) {
+        turns.add("stuck:$turnId")
     }
 
     override fun onFault(fault: AgyFault) {

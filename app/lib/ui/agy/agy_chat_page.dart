@@ -446,7 +446,9 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
   _AgyStatus get _status => switch (_agy.phase) {
     AgyPhase.connecting => _AgyStatus(StatusTone.busy, AgyText.statusConnecting),
     AgyPhase.ready => _AgyStatus(StatusTone.ok, AgyText.statusReady),
-    AgyPhase.busy => _AgyStatus(StatusTone.busy, AgyText.statusBusy),
+    // A stop in progress is not the same claim as 「生成中」: the person pressed the key and the
+    // header says so immediately, while the page stays busy until the agent actually settles.
+    AgyPhase.busy => _AgyStatus(StatusTone.busy, _agy.stopping ? AgyText.stopping : AgyText.statusBusy),
     AgyPhase.authRequired => _AgyStatus(StatusTone.warn, AgyText.statusAuth),
     AgyPhase.unavailable => _AgyStatus(StatusTone.error, AgyText.statusUnavailable),
     AgyPhase.failed => _AgyStatus(StatusTone.error, AgyText.statusFailed),
@@ -499,6 +501,27 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 AgyEngineBar(controller: _agy, sparse: _agy.transcript.items.isEmpty),
+                // The bounded escalation: the agent ignored the stop, so the only thing left is
+                // the person's own process stop. It is offered, never pressed automatically.
+                if (_agy.stopEscalated && _agy.turnOpen)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            AgyText.stopEscalatedHint,
+                            style: theme.textTheme.bodySmall?.copyWith(color: colors.warning),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        TextButton(
+                          onPressed: () => unawaited(_agy.shutdown()),
+                          child: Text(AgyText.stopAgy),
+                        ),
+                      ],
+                    ),
+                  ),
                 // 待处理的授权:composer 正上方的一条固定提示,不在滚动区里 —— 键盘弹起、
                 // 正在看旧消息都不会把它顶出屏幕。它只读 controller,从不自己批准。
                 AgyPermissionNotice(controller: _agy),
@@ -508,6 +531,9 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
                   // refused; the composer keeps its normal look and only locks.
                   connected: true,
                   running: _agy.streaming,
+                  // The stop key already turned busy; the composer keeps it disabled until the turn
+                  // really settles, so a second press cannot look like a second stop.
+                  stopping: _agy.stopping,
                   busy: _agy.phase != AgyPhase.ready && _agy.phase != AgyPhase.busy,
                   sessionReady: true,
                   placeholder: AgyText.placeholder,
@@ -520,7 +546,7 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
                   tray: pictures.isEmpty ? null : const AgyAttachmentStrip(),
                   hasAttachments: pictures.isNotEmpty,
                   onSend: _send,
-                  onStop: () => unawaited(_agy.cancel()),
+                  onStop: () => unawaited(_agy.stopTurn()),
                 ),
               ],
             ),

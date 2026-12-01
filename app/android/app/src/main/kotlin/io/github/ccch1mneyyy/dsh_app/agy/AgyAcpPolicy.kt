@@ -62,6 +62,17 @@ object AgyAcpPolicy {
     /** How long a permission prompt may stay unanswered before the client cancels it. */
     const val PERMISSION_DEADLINE_MS = 300_000L
 
+    /**
+     * How long a `session/cancel` may go unanswered before the turn is reported as **stuck**.
+     *
+     * Long enough for an agent that honours the stop inside its current tool call (a build, a
+     * format), short enough that a person is not left watching 「正在停止」 on a hung agent. It is a
+     * *report*, not an action: nothing is killed when it expires, the page offers 「停止 agy」 and
+     * the decision stays with the person.
+     */
+    const val CANCEL_ACK_TIMEOUT_MS = 15_000L
+
+
     /** The environment the child is started with; the allowlist *is* [GUEST_COMMAND]'s list. */
     fun env(): Map<String, String> = linkedMapOf(
         "HOME" to GUEST_HOME,
