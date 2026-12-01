@@ -88,7 +88,9 @@ class AgyAcpClientFaultTest {
                 startTimeoutMs = 2_000,
                 sessionTimeoutMs = 2_000,
                 turnTimeoutMs = 5_000,
-                maxRecordChars = 64,
+                // Above the initialize result the harness must read before the turn (143 chars),
+                // well below the oversized record this test sends next.
+                maxRecordChars = 200,
                 permissionTimeoutMs = 5_000,
             ),
         )
@@ -96,7 +98,7 @@ class AgyAcpClientFaultTest {
         val turn = harness.promptAsync("pwd")
         val prompt = JSONObject(harness.process.awaitClientRecord()!!)
 
-        harness.process.agentSends("SECRET-MARKER " + "x".repeat(200))
+        harness.process.agentSends("SECRET-MARKER " + "x".repeat(300))
 
         assertTrue(harness.waitUntil { harness.listener.faults.isNotEmpty() })
         val fault = harness.listener.faults[0]

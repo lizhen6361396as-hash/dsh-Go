@@ -74,6 +74,7 @@ class AgyController extends ChangeNotifier {
         _applyFailure(statusResult.error, AgyText.failedBody);
         return;
       }
+      _adoptAgentCapabilities(status);
       final String state = stringOf(status['state']) ?? '';
       if (state == 'auth_required' || status['authRequired'] == true) {
         _setPhase(AgyPhase.authRequired);
@@ -101,6 +102,7 @@ class AgyController extends ChangeNotifier {
         final String? code = started.error?.code;
         if (code == 'agy_busy' || code == 'agy_starting') {
           final AgyJson again = await transport.call('status');
+          _adoptAgentCapabilities(again);
           final String againState = stringOf(again['state']) ?? '';
           _adoptStatus(againState);
           if (againState == 'running') await newSession();
@@ -115,6 +117,7 @@ class AgyController extends ChangeNotifier {
         _applyFailure(afterResult.error, AgyText.failedBody);
         return;
       }
+      _adoptAgentCapabilities(after);
       final String afterState = stringOf(after['state']) ?? '';
       _adoptStatus(afterState);
       await newSession();
@@ -126,6 +129,15 @@ class AgyController extends ChangeNotifier {
     } catch (exception) {
       _applyFailure(AgyFailure(code: 'io', message: '$exception'), AgyText.failedBody);
     }
+  }
+
+  /// `status.agent` is the truth once a session has started: `caps` can only
+  /// report what the host knew before one did, and a cold process knows no agent
+  /// yet — so the capability is read here instead of needing a second open.
+  void _adoptAgentCapabilities(AgyJson status) {
+    if (_loadSessionAvailable) return;
+    final AgyJson agent = asJsonOrEmpty(status['agent']);
+    if (agent['loadSession'] == true) _loadSessionAvailable = true;
   }
 
   void _adoptStatus(String state) {

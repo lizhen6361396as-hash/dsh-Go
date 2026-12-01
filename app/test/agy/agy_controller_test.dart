@@ -15,6 +15,10 @@ class _FakeTransport implements AgyTransport {
   Completer<AgyJson>? prompt;
   int statusCalls = 0;
 
+  /// What the host reports in `status.agent` once a session started. A cold
+  /// host has nothing to report, which is the case the caps lookup must survive.
+  AgyJson? agent;
+
   @override
   Future<AgyJson> call(String method, [AgyJson arguments = const <String, Object?>{}]) async {
     calls.add((method: method, args: arguments));
@@ -25,7 +29,11 @@ class _FakeTransport implements AgyTransport {
       // (newSession creates it).
       return statusCalls == 1
           ? <String, Object?>{'ok': true, 'state': 'stopped'}
-          : <String, Object?>{'ok': true, 'state': 'running'};
+          : <String, Object?>{
+              'ok': true,
+              'state': 'running',
+              if (agent != null) 'agent': agent!,
+            };
     }
     return replies[method] ?? <String, Object?>{'ok': true};
   }
@@ -68,6 +76,23 @@ void main() {
       'status',
       'newSession',
     ]);
+  });
+
+  test('a cold host learns session/load from status, without a second open', () async {
+    // The first `caps` of a cold process is honest about knowing no agent yet;
+    // the capability arrives with the status of the session that just started.
+    final _FakeTransport transport = _FakeTransport();
+    transport.agent = <String, Object?>{'loadSession': true};
+    transport.replies.addAll(<String, AgyJson>{
+      'caps': <String, Object?>{'protocol': 1, 'loadSession': false},
+      'newSession': <String, Object?>{'ok': true, 'sessionId': 's1'},
+    });
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    expect(controller.phase, AgyPhase.ready);
+    expect(controller.canLoadSession, isTrue);
+    expect(transport.calls.where((c) => c.method == 'caps').length, 1);
   });
 
   test('loadSession is official session/load, explicit, and never a prompt', () async {

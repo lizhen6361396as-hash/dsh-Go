@@ -31,7 +31,7 @@ import org.json.JSONObject
  * What this client is allowed to do, and what it therefore never does:
  *
  *  - **No capability for the agent to use this app.** `initialize` advertises `fs` and `terminal`
- *    as false; a request for `fs/*` or `terminal/*` is answered with `-32601` and only reported.
+ *    as false; a request for `fs/…` or `terminal/…` is answered with `-32601` and only reported.
  *  - **No automatic answer.** A `session/request_permission` is surfaced to [Listener] and left
  *    unanswered until a person calls [answerPermission]. Nothing answers it on its own: not a
  *    timer, not a "default allow", not a retry.
@@ -64,7 +64,7 @@ class AgyAcpClient(
         /** Nobody answered in time; the client has already told the agent "cancelled". */
         fun onPermissionExpired(requestId: String)
 
-        /** The agent asked for a method this client does not serve (for example `fs/*`). */
+        /** The agent asked for a method this client does not serve (for example `fs/…`). */
         fun onUnsupportedRequest(method: String)
 
         /** Terminal: the client is dead and will not speak again. Reported once. */
