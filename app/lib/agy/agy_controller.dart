@@ -431,9 +431,12 @@ class AgyController extends ChangeNotifier {
       case AgyUpdateEvent(:final AgyUpdate update):
         _applyUpdate(update);
         notifyListeners();
-      case AgyPermissionExpiredEvent():
-        // One request at a time: the host's expiry names that request, and a
-        // card must never outlive it (its button would be dead).
+      case AgyPermissionExpiredEvent expired:
+        // The host repeats the id the card was created with, so this notice is
+        // about the card that is on screen or about one that is already gone: a
+        // notice for any other request must not clear the card a person is
+        // looking at, and its own timer stays armed.
+        if (_permission?.requestId != expired.requestId) return;
         _terminatePermission(notice: AgyText.permissionExpiredNotice);
         notifyListeners();
       case AgyPermissionEvent permission:

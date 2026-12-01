@@ -277,6 +277,44 @@ void main() {
     expect(controller.permission, isNull, reason: 'a deadline already past leaves no clickable card');
   });
 
+  test('an expiry clears only the card it names', () async {
+    final _FakeTransport transport = ready();
+    final AgyController controller = AgyController(transport: transport);
+    await controller.open();
+
+    transport.emit(<String, Object?>{
+      'type': 'permission',
+      'generation': 1,
+      'sessionId': 's1',
+      'requestId': 'host:1:r1',
+      'options': <Object?>[
+        <String, Object?>{'optionId': 'a', 'kind': 'allow_once'},
+      ],
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.permission?.requestId, 'host:1:r1');
+
+    // A notice about another request is not about the card on screen.
+    transport.emit(<String, Object?>{
+      'type': 'permission_expired',
+      'generation': 1,
+      'sessionId': 's1',
+      'requestId': 'host:1:r0',
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.permission?.requestId, 'host:1:r1');
+
+    // The host repeats the id the card was created with, so this one does clear it.
+    transport.emit(<String, Object?>{
+      'type': 'permission_expired',
+      'generation': 1,
+      'sessionId': 's1',
+      'requestId': 'host:1:r1',
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.permission, isNull, reason: 'the card it names must not outlive its request');
+  });
+
   test('a stale answer clears the card instead of re-showing a dead button', () async {
     final _FakeTransport transport = ready();
     transport.replies['answer'] = <String, Object?>{
