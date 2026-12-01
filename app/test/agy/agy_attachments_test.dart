@@ -48,9 +48,7 @@ void main() {
 
     test('the capability is asked of the host, and a missing host is unknown', () async {
       final ProviderContainer container = ProviderContainer(
-        overrides: <Override>[
-          agyCapsReaderProvider.overrideWithValue(() async => throw StateError('no host')),
-        ],
+        overrides: <Override>[agyCapsReaderProvider.overrideWithValue(() async => throw StateError('no host'))],
       );
       addTearDown(container.dispose);
       expect(await container.read(agyImageCapabilityProvider.future), AgyImageCapability.unknown);
@@ -73,11 +71,7 @@ void main() {
     });
 
     test('a file that is not a picture is refused with its own name', () {
-      final DraftAttachment pdf = DraftAttachment(
-        name: '报告.pdf',
-        bytes: Uint8List(16),
-        mediaType: null,
-      );
+      final DraftAttachment pdf = DraftAttachment(name: '报告.pdf', bytes: Uint8List(16), mediaType: null);
       expect(agyImageProblem(pdf), AgyAttachmentText.notAnImage('报告.pdf'));
     });
 
@@ -90,10 +84,7 @@ void main() {
     });
 
     test('a full tray refuses one more picture', () {
-      expect(
-        agyImageProblem(image('a.png', 1024), heldBytes: agyMaxPromptBytes),
-        AgyAttachmentText.totalTooLarge(),
-      );
+      expect(agyImageProblem(image('a.png', 1024), heldBytes: agyMaxPromptBytes), AgyAttachmentText.totalTooLarge());
     });
 
     test('the budget is a sentence a person can act on', () {
@@ -136,9 +127,10 @@ void main() {
     });
 
     test('a selection is checked as a whole: the batch that fits is kept, the rest is explained', () {
-      final String? problem = draft().addAll(
-        <DraftAttachment>[image('ok.png', 1024), image('huge.png', agyMaxImageBytes + 1)],
-      );
+      final String? problem = draft().addAll(<DraftAttachment>[
+        image('ok.png', 1024),
+        image('huge.png', agyMaxImageBytes + 1),
+      ]);
       expect(problem, AgyAttachmentText.tooLarge('huge.png'));
       expect(items().map((DraftAttachment a) => a.name), <String>['ok.png']);
     });

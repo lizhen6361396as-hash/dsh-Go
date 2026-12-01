@@ -165,9 +165,11 @@ Future<void> _pickFromGallery(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// The send key is always on screen; what changes is whether a tap posts anything.
+/// The send key is always on screen; what changes is whether a tap posts anything. A disabled key
+/// is a real target that simply does nothing, so the tap is sent and the send list is what is
+/// asserted — never the absence of the key.
 Future<void> _tapSend(WidgetTester tester) async {
-  await tester.tap(find.bySemanticsLabel('发送'));
+  await tester.tap(find.bySemanticsLabel('发送'), warnIfMissed: false);
   await tester.pumpAndSettle();
 }
 
@@ -227,11 +229,7 @@ void main() {
 
   testWidgets('an agent that did not advertise image prompts explains instead of picking', (WidgetTester tester) async {
     final _FakePicker picker = _FakePicker(<DraftAttachment>[picture('a.png')]);
-    final SemanticsHandle semantics = await _pump(
-      tester,
-      capability: AgyImageCapability.unsupported,
-      picker: picker,
-    );
+    final SemanticsHandle semantics = await _pump(tester, capability: AgyImageCapability.unsupported, picker: picker);
     addTearDown(semantics.dispose);
 
     await _tapAdd(tester);
@@ -267,11 +265,7 @@ void main() {
 
   testWidgets('the ＋ panel offers photos only, and the camera tile takes a photo', (WidgetTester tester) async {
     final _FakePicker picker = _FakePicker(<DraftAttachment>[picture('shot.png')]);
-    final SemanticsHandle semantics = await _pump(
-      tester,
-      capability: AgyImageCapability.supported,
-      picker: picker,
-    );
+    final SemanticsHandle semantics = await _pump(tester, capability: AgyImageCapability.supported, picker: picker);
     addTearDown(semantics.dispose);
 
     await _tapAdd(tester);
@@ -283,9 +277,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(picker.photoCalls, 1);
     expect(find.byType(ComposerTray), findsOneWidget);
-    expect(
-      find.descendant(of: find.byType(ComposerTray), matching: find.byIcon(AppIcons.close)),
-      findsOneWidget,
-    );
+    expect(find.descendant(of: find.byType(ComposerTray), matching: find.byIcon(AppIcons.close)), findsOneWidget);
   });
 }
