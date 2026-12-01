@@ -313,18 +313,22 @@ class AgyAcpClient(
         // One atomic step: stop capturing and adopt the session. Deliveries that arrive after this
         // are for the session the client now owns, so they are delivered as live updates instead of
         // being lost in the gap between the answer and the adoption.
+        var changed = false
         val buffered = synchronized(loadLock) {
             if (loadInFlight === replay) loadInFlight = null
-            val captured = replay.toReplay()
-            if (generation == stamp) {
+            // Another session was adopted while this answer was in flight: the replay describes a
+            // conversation nobody is looking at any more, so it is dropped rather than applied.
+            if (generation != stamp) {
+                changed = true
+            } else {
                 openSession(sessionId)
                 // The answer to `session/load` carries the resumed session's own current values, so
                 // a reattach shows that session's model rather than whatever the page had before.
                 configOptions = AcpMessages.readConfigOptions(reply.result) ?: emptyList()
             }
-            captured
+            replay.toReplay()
         }
-        if (generation != stamp) {
+        if (changed) {
             return AgyCall.Err(AgyFailure.State("the session changed while it was being loaded"))
         }
         return AgyCall.Ok(AgyLoadedSession(sessionId, buffered))
