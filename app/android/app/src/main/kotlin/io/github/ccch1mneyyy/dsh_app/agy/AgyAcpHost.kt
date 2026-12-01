@@ -18,6 +18,7 @@ import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyTurn
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyUpdate
 import io.github.ccch1mneyyy.dsh_app.runtime.RuntimeManifest
 import java.io.File
+import org.json.JSONObject
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
 
@@ -779,6 +780,7 @@ object AgyAcpHost {
                         "title" to update.title,
                         "kind" to update.kind,
                         "status" to update.status,
+                        "content" to toolContentJson(update.content),
                     )
                     is AgyUpdate.Plan -> linkedMapOf(
                         "sessionUpdate" to "plan",
@@ -922,6 +924,7 @@ object AgyAcpHost {
             "title" to update.title,
             "kind" to update.kind,
             "status" to update.status,
+            "content" to toolContentJson(update.content),
         )
         is AgyUpdate.Plan -> linkedMapOf(
             "sessionUpdate" to "plan",
@@ -933,6 +936,30 @@ object AgyAcpHost {
         is AgyUpdate.ConfigOptions -> linkedMapOf("sessionUpdate" to "config_option_update")
         is AgyUpdate.Other -> linkedMapOf("sessionUpdate" to "other", "kind" to update.kind)
     }
+
+    /**
+     * A tool call's bounded content, as the channel carries it: `text` and `diff` only.
+     *
+     * `truncated` is per piece, so the page can say "已截断" without guessing from lengths. Nothing
+     * here re-reads the wire: the client already dropped what it does not understand.
+     */
+    private fun toolContentJson(content: List<AgyUpdate.AgyToolContent>): List<Map<String, Any?>> =
+        content.map { piece ->
+            when (piece) {
+                is AgyUpdate.AgyToolContent.Text -> linkedMapOf(
+                    "kind" to "text",
+                    "text" to piece.text,
+                    "truncated" to piece.truncated,
+                )
+                is AgyUpdate.AgyToolContent.Diff -> linkedMapOf(
+                    "kind" to "diff",
+                    "path" to piece.path,
+                    "oldText" to piece.oldText,
+                    "newText" to piece.newText,
+                    "truncated" to piece.truncated,
+                )
+            }
+        }
 
     /**
      * The channel shape of a session's selectors: only what the agent sent, nothing derived.

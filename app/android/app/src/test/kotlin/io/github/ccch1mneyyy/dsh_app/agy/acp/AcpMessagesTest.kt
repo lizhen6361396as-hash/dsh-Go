@@ -250,6 +250,104 @@ class AcpMessagesTest {
         assertEquals("image", blocks.getJSONObject(0).optString("type"))
     }
 
+    // ---- tool output: bounded text and diffs, nothing invented ----------------
+
+    private fun toolUpdateWith(vararg blocks: JSONObject): AgyUpdate.ToolCall? {
+        val content = JSONArray()
+        blocks.forEach { content.put(it) }
+        val params = JSONObject()
+            .put("sessionId", "s1")
+            .put(
+                "update",
+                JSONObject()
+                    .put("sessionUpdate", "tool_call")
+                    .put("toolCallId", "call-1")
+                    .put("title", "Update file")
+                    .put("kind", "edit")
+                    .put("status", "completed")
+                    .put("content", content),
+            )
+        return AcpMessages.parseUpdate(params) as? AgyUpdate.ToolCall
+    }
+
+    @Test
+    fun aToolCallsTextAndDiffAreReadAsContent() {
+        val update = toolUpdateWith(
+            JSONObject().put("type", "content").put("content", JSONObject().put("type", "text").put("text", "wrote 3 lines")),
+            JSONObject()
+                .put("type", "diff")
+                .put("path", "/tmp/repo/a.txt")
+                .put("oldText", "one")
+                .put("newText", "one" + "\n" + "two"),
+        )!!
+        assertEquals("edit", update.kind)
+        assertEquals(2, update.content.size)
+        val text = update.content[0] as AgyUpdate.AgyToolContent.Text
+        assertEquals("wrote 3 lines", text.text)
+        assertFalse(text.truncated)
+        val diff = update.content[1] as AgyUpdate.AgyToolContent.Diff
+        assertEquals("/tmp/repo/a.txt", diff.path)
+        assertEquals("one", diff.oldText)
+        assertEquals("one" + "\n" + "two", diff.newText)
+        assertFalse(diff.truncated)
+    }
+
+    @Test
+    fun contentTypesThisBuildDoesNotUnderstandAreDroppedNotGuessed() {
+        val update = toolUpdateWith(
+            JSONObject().put("type", "image").put("data", "AAAA"),
+            JSONObject().put("type", "terminal").put("terminalId", "t1"),
+            JSONObject().put("type", "content").put("content", JSONObject().put("type", "resource_link").put("uri", "file:///etc/passwd")),
+            JSONObject().put("type", "content").put("content", JSONObject().put("type", "text").put("text", "kept")),
+        )!!
+        assertEquals("only the text block survives", 1, update.content.size)
+        assertEquals("kept", (update.content.single() as AgyUpdate.AgyToolContent.Text).text)
+        assertEquals("the rest of the call is untouched", "edit", update.kind)
+        assertEquals("completed", update.status)
+    }
+
+    @Test
+    fun toolOutputIsBoundedAndSaysWhenItWasCut() {
+        val big = "x".repeat(AgyUpdate.AgyToolContent.MAX_TEXT_CHARS + 500)
+        val update = toolUpdateWith(
+            JSONObject().put("type", "content").put("content", JSONObject().put("type", "text").put("text", big)),
+            JSONObject().put("type", "content").put("content", JSONObject().put("type", "text").put("text", "after the budget")),
+        )!!
+        val first = update.content.first() as AgyUpdate.AgyToolContent.Text
+        assertTrue("a shortened piece says so", first.truncated)
+        assertTrue("and carries the mark", first.text.endsWith(AgyUpdate.AgyToolContent.TRUNCATED_MARK))
+        assertTrue(first.text.length <= AgyUpdate.AgyToolContent.MAX_TEXT_CHARS + AgyUpdate.AgyToolContent.TRUNCATED_MARK.length)
+        val second = update.content.last() as AgyUpdate.AgyToolContent.Text
+        assertTrue("nothing fits after the budget, so only the mark is kept", second.truncated)
+    }
+
+    @Test
+    fun onlySixteenContentBlocksAreKept() {
+        val blocks = (0 until AgyUpdate.AgyToolContent.MAX_BLOCKS + 4).map { index ->
+            JSONObject().put("type", "content").put("content", JSONObject().put("type", "text").put("text", "line $index"))
+        }
+        val update = toolUpdateWith(*blocks.toTypedArray())!!
+        assertEquals(AgyUpdate.AgyToolContent.MAX_BLOCKS, update.content.size)
+        assertEquals("line 0", (update.content.first() as AgyUpdate.AgyToolContent.Text).text)
+    }
+
+    @Test
+    fun aDiffSideIsBoundedAndAPathIsClipped() {
+        val longPath = "/tmp/" + "d".repeat(600)
+        val update = toolUpdateWith(
+            JSONObject()
+                .put("type", "diff")
+                .put("path", longPath)
+                .put("oldText", "a".repeat(AgyUpdate.AgyToolContent.MAX_DIFF_CHARS + 10))
+                .put("newText", "b".repeat(AgyUpdate.AgyToolContent.MAX_DIFF_CHARS + 10)),
+        )!!
+        val diff = update.content.single() as AgyUpdate.AgyToolContent.Diff
+        assertTrue(diff.truncated)
+        assertEquals(AgyUpdate.AgyToolContent.MAX_PATH_CHARS, diff.path.length)
+        assertEquals(AgyUpdate.AgyToolContent.MAX_DIFF_CHARS, diff.newText.length)
+        assertEquals(AgyUpdate.AgyToolContent.MAX_DIFF_CHARS, diff.oldText?.length)
+    }
+
     // ---- session selectors: the model picker's wire -------------------------
 
     @Test

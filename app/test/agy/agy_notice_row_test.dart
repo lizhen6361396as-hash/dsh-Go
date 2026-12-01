@@ -18,7 +18,7 @@ import 'dart:async';
 import 'package:dsh_app/agy/agy_controller.dart';
 import 'package:dsh_app/agy/agy_text.dart';
 import 'package:dsh_app/agy/agy_wire.dart';
-import 'package:dsh_app/l10n/l10n.dart';
+import 'package:dsh_app/ui/chat/widgets/turn_failure_text.dart' show turnFailureText;
 import 'package:dsh_app/ui/agy/agy_chat_page.dart';
 import 'package:dsh_app/ui/agy/agy_notice_row.dart';
 import 'package:flutter/material.dart';
@@ -95,7 +95,7 @@ void main() {
       reason: 'the sentence the controller produced is drawn on the notice itself',
     );
     expect(
-      find.text(appL10n.chatTurnFailed),
+      find.text(turnFailureText(null)),
       findsNothing,
       reason: 'the shared row\'s generic 「本轮出错了」 is exactly what this replaces',
     );

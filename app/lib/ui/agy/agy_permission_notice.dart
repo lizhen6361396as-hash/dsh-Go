@@ -1,0 +1,407 @@
+// The pending-approval notice above agy's composer.
+//
+// Two failures this widget exists to prevent, and both looked like "agy is stuck":
+//
+//  * the card used to live inside the message list, so reading older rows — or opening
+//    the keyboard on a short thread — could scroll it out of sight while the agent kept
+//    waiting for an answer nobody could see any more;
+//  * the page kept one pending request, so a second prompt replaced the first on screen
+//    and the first stayed pending inside the agent until its own deadline cancelled it.
+//
+// So this is one compact line, pinned to the composer block (never inside the ListView),
+// carrying the count, the oldest request's own words, and its live deadline. Opening it
+// lists every pending request and answers **exactly** the row that was tapped: this
+// widget never grants anything by itself, never auto-approves, and only offers the
+// agent's own one-time options (`allow_once` / `reject_once`).
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../agy/agy_controller.dart';
+import '../../agy/agy_permission_queue.dart';
+import '../../agy/agy_text.dart';
+import '../../agy/agy_wire.dart';
+import '../theme/app_icons.dart';
+import '../theme/shapes.dart';
+import '../theme/theme.dart';
+
+/// The pinned line: count + action + deadline, and the way into the full list.
+///
+/// Draws nothing at all while no request is pending, so a healthy page keeps the exact
+/// geometry it had before this widget existed.
+class AgyPermissionNotice extends StatefulWidget {
+  const AgyPermissionNotice({super.key, required this.controller, this.clock});
+
+  final AgyController controller;
+
+  /// Test seam: the deadline is the host's epoch milliseconds, so a widget test can move
+  /// "now" without waiting five real minutes.
+  final DateTime Function()? clock;
+
+  @override
+  State<AgyPermissionNotice> createState() => _AgyPermissionNoticeState();
+}
+
+class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
+  Timer? _tick;
+
+  DateTime _now() => (widget.clock ?? DateTime.now)();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_changed);
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(AgyPermissionNotice old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller.removeListener(_changed);
+      widget.controller.addListener(_changed);
+    }
+    _syncTicker();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_changed);
+    _tick?.cancel();
+    _tick = null;
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    setState(() {});
+    _syncTicker();
+  }
+
+  /// One ticker for the line, only while something is pending: the number behind it is a
+  /// deadline, so it has to move without the page rebuilding the whole transcript.
+  void _syncTicker() {
+    final bool wanted = widget.controller.pendingPermissionCount > 0;
+    if (!wanted) {
+      _tick?.cancel();
+      _tick = null;
+      return;
+    }
+    _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {});
+    });
+  }
+
+  Future<void> _open() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (BuildContext sheet) => _PermissionSheet(controller: widget.controller, clock: widget.clock),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<AgyPermissionEvent> pending = widget.controller.pendingPermissions;
+    if (pending.isEmpty) return const SizedBox.shrink();
+    final ThemeData theme = Theme.of(context);
+    final DshColors dsh = DshColors.of(context);
+    final DateTime now = _now();
+    final AgyPermissionEvent first = pending.first;
+    final String action = agyPermissionAction(first);
+    final String label = pending.length == 1
+        ? AgyText.permissionWaitingOne(action)
+        : AgyText.permissionWaitingMany(pending.length, action);
+    final String? target = agyPermissionTarget(first);
+    final String? clock = _clockLabel(_remainingMs(first, now));
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: Padding(
+        // Space above the composer, like the engine line beside it: this strip belongs to
+        // that block, not to the transcript.
+        padding: const EdgeInsets.only(bottom: 6),
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: Color.alphaBlend(dsh.warningContainer.withValues(alpha: 0.55), theme.colorScheme.surface),
+            shape: Squircle.border(
+              AppShape.md,
+              side: BorderSide(color: dsh.warning.withValues(alpha: 0.35), width: 0.5),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+            child: Row(
+              children: <Widget>[
+                Icon(AppIcons.approval, size: 18, color: dsh.warning),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: dsh.onWarningContainer),
+                      ),
+                      if (target != null)
+                        Text(
+                          target,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary),
+                        ),
+                    ],
+                  ),
+                ),
+                if (clock != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(
+                      clock,
+                      maxLines: 1,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: _overdue(_remainingMs(first, now)) ? dsh.danger : dsh.textTertiary,
+                      ),
+                    ),
+                  ),
+                TextButton(
+                  onPressed: () => unawaited(_open()),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    visualDensity: VisualDensity.compact,
+                    shape: const StadiumBorder(),
+                    textStyle: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  child: Text(AgyText.permissionReview, maxLines: 1),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Every pending request, oldest first, each with its own deadline and its own keys.
+///
+/// The list and the pinned line read the same queue, so a row can never outlive the
+/// request it answers: answering one row removes exactly that row (the controller is the
+/// one that decides), and an expiry takes the row it names.
+class _PermissionSheet extends StatefulWidget {
+  const _PermissionSheet({required this.controller, this.clock});
+
+  final AgyController controller;
+  final DateTime Function()? clock;
+
+  @override
+  State<_PermissionSheet> createState() => _PermissionSheetState();
+}
+
+class _PermissionSheetState extends State<_PermissionSheet> {
+  Timer? _tick;
+
+  DateTime _now() => (widget.clock ?? DateTime.now)();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_changed);
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_changed);
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  void _answer(String requestId, String optionId) {
+    unawaited(widget.controller.answerRequest(requestId, optionId));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final DshColors dsh = DshColors.of(context);
+    final List<AgyPermissionEvent> pending = widget.controller.pendingPermissions;
+    final DateTime now = _now();
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.72),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+              child: Text(AgyText.permissionSheetTitle, style: theme.textTheme.titleMedium),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, AppSpace.xs, 20, 0),
+              child: Text(
+                AgyText.permissionSheetHint,
+                style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
+              ),
+            ),
+            const SizedBox(height: AppSpace.md),
+            if (pending.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                child: Text(
+                  AgyText.permissionNoPending,
+                  style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
+                ),
+              )
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                  itemCount: pending.length,
+                  itemBuilder: (BuildContext context, int index) {
+                    final AgyPermissionEvent request = pending[index];
+                    return _RequestRow(
+                      key: ValueKey<String>('agy-permission-${request.requestId}'),
+                      request: request,
+                      now: now,
+                      onAnswer: _answer,
+                    );
+                  },
+                ),
+              ),
+            if (pending.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                child: Text(
+                  AgyText.permissionOnceOnly,
+                  style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RequestRow extends StatelessWidget {
+  const _RequestRow({super.key, required this.request, required this.now, required this.onAnswer});
+
+  final AgyPermissionEvent request;
+  final DateTime now;
+  final void Function(String requestId, String optionId) onAnswer;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final DshColors dsh = DshColors.of(context);
+    final bool expired = request.expiredAt(now);
+    final AgyPermissionOption? allow = request.allowOnce;
+    final AgyPermissionOption? reject = request.rejectOnce;
+    final bool enabled = !expired && request.hasOneTimeChoice;
+    final String? target = agyPermissionTarget(request);
+    final String? clock = _clockLabel(_remainingMs(request, now));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  agyPermissionAction(request),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (clock != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: AppSpace.sm),
+                  child: Text(
+                    clock,
+                    maxLines: 1,
+                    style: theme.textTheme.labelSmall?.copyWith(color: expired ? dsh.danger : dsh.textTertiary),
+                  ),
+                ),
+            ],
+          ),
+          if (target != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                target,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary, height: 1.4),
+              ),
+            ),
+          const SizedBox(height: AppSpace.sm),
+          if (expired)
+            Text(AgyText.permissionExpired, style: theme.textTheme.bodySmall?.copyWith(color: dsh.warning))
+          else if (!request.hasOneTimeChoice)
+            Text(AgyText.permissionNoOption, style: theme.textTheme.bodySmall?.copyWith(color: dsh.warning))
+          else
+            Row(
+              children: <Widget>[
+                if (reject case final AgyPermissionOption option)
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: enabled ? () => onAnswer(request.requestId, option.optionId) : null,
+                      child: Text(option.label ?? AgyText.permissionReject),
+                    ),
+                  ),
+                if (reject != null && allow != null) const SizedBox(width: AppSpace.sm),
+                if (allow case final AgyPermissionOption option)
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: enabled ? () => onAnswer(request.requestId, option.optionId) : null,
+                      child: Text(option.label ?? AgyText.permissionAllowOnce),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Milliseconds left for one request; null when the host published no deadline.
+int? _remainingMs(AgyPermissionEvent request, DateTime now) {
+  final int? deadline = request.expiresAtMs;
+  return deadline == null ? null : deadline - now.millisecondsSinceEpoch;
+}
+
+bool _overdue(int? remainingMs) => remainingMs != null && remainingMs <= 0;
+
+/// 「剩 m:ss」 — the number that makes an expiry visible instead of a surprise.
+///
+/// Rounded up, so the last second reads 「剩 0:01」 and never 「剩 0:00」 while the request
+/// is still answerable.
+String? _clockLabel(int? remainingMs) {
+  if (remainingMs == null) return null;
+  if (remainingMs <= 0) return AgyText.permissionOverdue;
+  final int seconds = (remainingMs / 1000).ceil();
+  final String tail = (seconds % 60).toString().padLeft(2, '0');
+  return AgyText.permissionLeft('${seconds ~/ 60}:$tail');
+}

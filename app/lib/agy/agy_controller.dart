@@ -1,5 +1,7 @@
 // Antigravity (agy) session state: one local ACP session, the rows it produced,
-// and exactly one pending permission answer.
+// and every permission request the agent is still waiting on — kept by its own ACP
+// request id, in arrival order (`AgyPermissionQueue`), because ACP never promised one
+// prompt at a time.
 //
 // This controller owns no DSH session and no provider. It speaks only the typed
 // methods in `agy_wire.dart`; the Kotlin host owns ACP.
@@ -7,12 +9,15 @@ library;
 
 import 'dart:async';
 
-import 'package:dsh_client/dsh_client.dart' show ToolStatus;
+import 'package:dsh_client/dsh_client.dart' show ChatItem, NoticeChatItem, ToolChatItem, ToolStatus;
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/services.dart';
 
+import '../state/attachments.dart' show DraftAttachment;
+import 'agy_permission_queue.dart';
 import 'agy_text.dart';
 import 'agy_transcript.dart';
+import 'agy_turn_draft.dart';
 import 'agy_wire.dart';
 
 enum AgyPhase { connecting, ready, busy, authRequired, unavailable, failed, stopped }
@@ -47,7 +52,17 @@ class AgyController extends ChangeNotifier {
   String? _error;
   String? _hint;
   AgyFailure? _failure;
-  AgyPermissionEvent? _permission;
+
+  /// Every request the agent is still waiting on, by its own ACP request id.
+  ///
+  /// ACP never promised one prompt at a time and the host does not assume it either
+  /// (`AgyAcpClient` keeps a map with one scheduled expiry per request id). This used
+  /// to be a single field, which could only ever show the newest request; the rest
+  /// stayed pending in the agent, invisible, until their own deadline cancelled them.
+  final AgyPermissionQueue _permissions = AgyPermissionQueue();
+
+  /// One timer for the queue: it sleeps until the **earliest** deadline, prunes what
+  /// is due, and re-arms. Never a timer per request, and never an answer by itself.
   Timer? _permissionTimer;
   StreamSubscription<AgyJson>? _events;
   int _generation = 0;
@@ -60,6 +75,22 @@ class AgyController extends ChangeNotifier {
   /// True from the moment a prompt is accepted until its call returns. A view switch or a status
   /// read must never take the page out of `busy` while this is set: the turn owns the page.
   bool _turnInFlight = false;
+
+  /// What the turn in flight was given, taken on the synchronous path that accepted it.
+  ///
+  /// A failure answers long after the composer was cleared, so the only moment these words and
+  /// pictures can be kept is here: a copy lives exactly as long as the turn, and a turn that ends
+  /// cleanly lets it go (the text is in the transcript, the pictures in `AgySentImages`).
+  String _turnText = '';
+  List<DraftAttachment> _turnPictures = const <DraftAttachment>[];
+
+  /// Tool rows the transcript already had when this turn was accepted: the baseline a failure is
+  /// measured against, so the page can warn about side effects a resend would repeat.
+  int _turnToolRows = 0;
+
+  /// The failed turns this page may still offer back, one per failure row. Memory only, bounded,
+  /// and scoped to its own session — see `agy_turn_draft.dart`.
+  final AgyTurnDrafts _failedTurns = AgyTurnDrafts();
   bool _opened = false;
   bool _closing = false;
   bool _disposed = false;
@@ -169,7 +200,22 @@ class AgyController extends ChangeNotifier {
   String? get error => _error;
   String? get hint => _hint;
   AgyFailure? get failure => _failure;
-  AgyPermissionEvent? get permission => _permission;
+
+  /// The request that has been waiting longest; null when nothing is pending.
+  ///
+  /// Kept for callers that only ever had one card to draw. The page reads
+  /// [pendingPermissions] and answers by id, because a click on one row must never be
+  /// able to answer another request.
+  AgyPermissionEvent? get permission => _permissions.oldest;
+
+  /// Every pending request, oldest first. The queue is the truth: the notice above the
+  /// composer shows [pendingPermissionCount], and opening it lists exactly this.
+  List<AgyPermissionEvent> get pendingPermissions => _permissions.pending;
+
+  int get pendingPermissionCount => _permissions.length;
+
+  bool get hasPendingPermission => _permissions.isNotEmpty;
+
   bool get streaming => _phase == AgyPhase.busy;
 
   /// The agent advertised official `session/load` (host `caps.loadSession`).
@@ -226,9 +272,7 @@ class AgyController extends ChangeNotifier {
 
   /// The one state the picker renders. See [AgyModelPhase].
   AgyModelPhase get modelPhase {
-    if (_modelSwitching) return _modelPhaseBase == AgyModelPhase.failed
-        ? AgyModelPhase.failed
-        : AgyModelPhase.loading;
+    if (_modelSwitching) return _modelPhaseBase == AgyModelPhase.failed ? AgyModelPhase.failed : AgyModelPhase.loading;
     return _modelPhaseBase;
   }
 
@@ -259,8 +303,7 @@ class AgyController extends ChangeNotifier {
   ///
   /// [newSession] and [loadSession] both consult it, so any entry point — the page, the session
   /// sheet, a drawer — gets the same refusal instead of a cleared transcript mid-answer.
-  bool get canSwitchSession =>
-      !_disposed && !_closing && !_turnInFlight && _phase != AgyPhase.busy;
+  bool get canSwitchSession => !_disposed && !_closing && !_turnInFlight && _phase != AgyPhase.busy;
 
   /// The selection the person can make right now.
   bool get canSelectModel =>
@@ -707,8 +750,6 @@ class AgyController extends ChangeNotifier {
     // Not a new act of its own: it runs inside the op that asked for it (a start, or the person's
     // press), and it must give up if a stop happened while the host was answering.
     final int op = _op;
-    _permission = null;
-    _permissionTimer?.cancel();
     transcript.clear();
     _seenSeq = -1;
     // The old session's selectors die with it: a new session's catalog is its own answer.
@@ -733,6 +774,11 @@ class AgyController extends ChangeNotifier {
       _error = null;
       _hint = null;
       _failure = null;
+      // The host answered: the switch happened, and it cancels its own permission table on
+      // `newSession` (AgyAcpClient.cancelAllPermissions), so the old session's cards are already
+      // unanswerable — nothing to acknowledge, nothing hidden on a guess. On a **refused** switch
+      // the old session is still current, so its cards stay.
+      clearPendingPermissions(AgyText.permissionSessionChangedNotice);
       _adoptConfigOptions(result.configOptions);
       _setPhase(AgyPhase.ready);
       notifyListeners();
@@ -756,8 +802,6 @@ class AgyController extends ChangeNotifier {
     // effect of loading: the answer is "no", the state is untouched, nothing is spawned.
     if (!_processUp) return false;
     final int op = _op;
-    _permission = null;
-    _permissionTimer?.cancel();
     transcript.clear();
     _seenSeq = -1;
     _configOptions = const <AgyConfigOption>[];
@@ -781,6 +825,10 @@ class AgyController extends ChangeNotifier {
       _error = null;
       _hint = null;
       _failure = null;
+      // Same rule as `newSession`: `session/load` cancels the prompts it meets on the host side
+      // (AgyAcpClient counts them), so the old cards are unanswerable the moment the load is
+      // answered — and only then. A refused load leaves them where they were.
+      clearPendingPermissions(AgyText.permissionSessionChangedNotice);
       // A reattach shows the **resumed session's** model: the agent's `session/load` answer carries
       // that session's own current values, so nothing the page believed before is reused.
       _adoptConfigOptions(result.configOptions);
@@ -810,6 +858,36 @@ class AgyController extends ChangeNotifier {
     }
   }
 
+  // ── a failed turn, back in the composer ─────────────────────────────────────
+  //
+  // The person's own act, and never a resend: the page fills the composer from the copy, and this
+  // class still owns the only `prompt` call in the app. A copy is offered only while its own
+  // session is the one on screen and no turn is running — a turn that has not finished has not
+  // failed yet, and its own row does not exist.
+
+  /// The failed turn behind one notice row, when this page may still put it back.
+  AgyTurnDraft? draftForNotice(int noticeSeq) {
+    if (_disposed || _closing || _turnInFlight || _phase == AgyPhase.busy) return null;
+    final AgyTurnDraft? draft = _failedTurns.of(noticeSeq);
+    if (draft == null || draft.sessionId != _sessionId) return null;
+    return draft;
+  }
+
+  /// Uses one copy up, once it is in the composer.
+  ///
+  /// Taking it (rather than reading it twice) is what keeps one failure to one restore: the row
+  /// loses its key, and a second tap cannot put the same turn in the composer again.
+  AgyTurnDraft? takeDraftForNotice(int noticeSeq) {
+    final AgyTurnDraft? draft = draftForNotice(noticeSeq);
+    if (draft == null) return null;
+    _failedTurns.take(noticeSeq);
+    notifyListeners();
+    return draft;
+  }
+
+  /// How many failed turns are still offerable: the store's bound, for tests and diagnostics.
+  int get failedTurnCount => _failedTurns.length;
+
   /// Sends what the person typed straight to this session. No queue, no slash
   /// commands, no DSH prompt.
   ///
@@ -817,20 +895,32 @@ class AgyController extends ChangeNotifier {
   /// was accepted, so the composer only clears a draft that really went out.
   /// [send] keeps the same acceptance rule and returns the turn's outcome for
   /// tests and other callers.
-  bool beginSend(String text, {List<Map<String, Object?>> images = const <Map<String, Object?>>[]}) {
-    final String? session = _acceptSend(text, images);
+  bool beginSend(
+    String text, {
+    List<Map<String, Object?>> images = const <Map<String, Object?>>[],
+    List<DraftAttachment> pictures = const <DraftAttachment>[],
+  }) {
+    final String? session = _acceptSend(text, images, pictures);
     if (session == null) return false;
     unawaited(_runPrompt(session, text.trim(), images));
     return true;
   }
 
-  Future<bool> send(String text, {List<Map<String, Object?>> images = const <Map<String, Object?>>[]}) {
-    final String? session = _acceptSend(text, images);
+  Future<bool> send(
+    String text, {
+    List<Map<String, Object?>> images = const <Map<String, Object?>>[],
+    List<DraftAttachment> pictures = const <DraftAttachment>[],
+  }) {
+    final String? session = _acceptSend(text, images, pictures);
     if (session == null) return Future<bool>.value(false);
     return _runPrompt(session, text.trim(), images);
   }
 
-  String? _acceptSend(String text, [List<Map<String, Object?>> images = const <Map<String, Object?>>[]]) {
+  String? _acceptSend(
+    String text, [
+    List<Map<String, Object?>> images = const <Map<String, Object?>>[],
+    List<DraftAttachment> pictures = const <DraftAttachment>[],
+  ]) {
     if (_disposed || _closing) return null;
     final String trimmed = text.trim();
     final String? session = _sessionId;
@@ -844,6 +934,11 @@ class AgyController extends ChangeNotifier {
     // An image with no words is still something this person said: the row exists so the sent
     // pictures have a line to hang on (the bubble draws only the attachments for an empty text).
     if (trimmed.isNotEmpty || images.isNotEmpty) transcript.addUser(trimmed);
+    // The turn's own copy, kept before anything can fail: this is the synchronous half of the
+    // send, and the composer is cleared right after it, so a later failure has nothing else.
+    _turnText = trimmed;
+    _turnPictures = List<DraftAttachment>.unmodifiable(pictures);
+    _turnToolRows = _toolRows();
     _turnInFlight = true;
     _setPhase(AgyPhase.busy);
     _error = null;
@@ -870,7 +965,14 @@ class AgyController extends ChangeNotifier {
       );
       if (!result.ok) {
         accepted = false;
-        transcript.addNotice('error', _failureText(result.error, AgyText.sendFailed));
+        // The row that says it failed is also the row that offers the words back, so its own seq
+        // is what the copy is keyed by.
+        final int notice = transcript.addNotice('error', _failureText(result.error, AgyText.sendFailed)).seq;
+        _keepFailedTurn(
+          noticeSeq: notice,
+          delivery: agyDeliveryOf(ok: false, code: result.error?.code),
+          code: result.error?.code,
+        );
         _error = _failureText(result.error, AgyText.sendFailed);
         _hint = result.error?.hint;
         if (result.error?.isAuth == true) {
@@ -882,19 +984,85 @@ class AgyController extends ChangeNotifier {
       }
     } on PlatformException catch (exception) {
       accepted = false;
-      transcript.addNotice('error', _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.sendFailed));
+      final int notice = transcript
+          .addNotice(
+            'error',
+            _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.sendFailed),
+          )
+          .seq;
+      // A channel error carries a code from the host's own vocabulary; one it does not name is
+      // "unknown", which is what the copy says rather than "agy never saw it".
+      _keepFailedTurn(
+        noticeSeq: notice,
+        delivery: agyDeliveryOf(ok: false, code: exception.code),
+        code: exception.code,
+      );
       _error = _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.sendFailed);
       if (exception.code == 'agy_auth' || exception.code == 'auth_required') {
         _setPhase(AgyPhase.authRequired);
         return false;
       }
+    } catch (exception) {
+      // Anything the channel throws that is not a `PlatformException` (a decoder, a disposed
+      // engine) still ends the turn as a failure: the copy has to be kept either way, and the
+      // page must not be left on `busy` with the words gone.
+      accepted = false;
+      final int notice = transcript.addNotice('error', AgyText.sendFailed).seq;
+      _keepFailedTurn(noticeSeq: notice, delivery: AgyTurnDelivery.unknown);
+      _error = AgyText.sendFailed;
     } finally {
       _turnInFlight = false;
       transcript.finish(stopReason: stopReason);
+      // agy declining the turn is a failed turn with a row of its own: `finish` has just written it,
+      // and that row is where the copy is offered. The prompt did reach agy, so it is `accepted`.
+      if (stopReason == 'refusal') {
+        _keepFailedTurn(noticeSeq: _lastNoticeSeq, delivery: AgyTurnDelivery.accepted);
+      }
+      // A turn that ended any other way keeps nothing: either it answered (the words are in the
+      // transcript) or its copy is already in the store above.
+      _turnPictures = const <DraftAttachment>[];
+      _turnText = '';
       if (_phase == AgyPhase.busy) _setPhase(AgyPhase.ready);
       notifyListeners();
     }
     return accepted;
+  }
+
+  /// Tool rows in the transcript: a failed turn is measured against the count it started with.
+  int _toolRows() => transcript.items.where((ChatItem item) => item is ToolChatItem).length;
+
+  /// The seq of the newest row, when it is a notice: `finish` writes the turn's own last word.
+  int get _lastNoticeSeq {
+    final List<ChatItem> items = transcript.items;
+    if (items.isEmpty) return 0;
+    final ChatItem last = items.last;
+    return last is NoticeChatItem ? last.seq : 0;
+  }
+
+  /// Remembers one failed turn so its row can offer 「恢复到输入框」.
+  ///
+  /// It never sends anything and never retries: it keeps the copy, and the person decides what to
+  /// do with it. The copy is bounded and memory-only (`AgyTurnDrafts`), and it is dropped with the
+  /// session it belongs to — the page checks the session before offering it.
+  void _keepFailedTurn({required int noticeSeq, required AgyTurnDelivery delivery, String? code}) {
+    // A timeout is not a settled turn: the turn stays open (lifecycle: `turnOpen`) until it is
+    // stopped or its answer lands, so there is no row that may offer a copy and the composer
+    // would refuse a send anyway. Nothing is kept, and nothing is promised.
+    if (code == 'agy_timeout') return;
+    final String session = _sessionId ?? '';
+    if (session.isEmpty || noticeSeq <= 0) return;
+    final int tools = _toolRows() - _turnToolRows;
+    final AgyTurnDraft draft = AgyTurnDraft(
+      sessionId: session,
+      noticeSeq: noticeSeq,
+      text: _turnText,
+      images: _turnPictures,
+      delivery: delivery,
+      toolCalls: tools < 0 ? 0 : tools,
+      code: code,
+    );
+    if (draft.isEmpty) return;
+    _failedTurns.keep(draft);
   }
 
   /// Stops the host process, then lets go of the event stream. The order is
@@ -909,8 +1077,6 @@ class AgyController extends ChangeNotifier {
     // answer of theirs can land on top of this stop.
     _beginOp();
     _turnInFlight = false;
-    _permission = null;
-    _permissionTimer?.cancel();
     _sessionFailed = false;
     // The stop is owner-gated on the host: claim the subscription before asking, so a stop pressed
     // from the engine row (before any chat page was opened) is the person's stop, not a refusal.
@@ -924,6 +1090,10 @@ class AgyController extends ChangeNotifier {
     } catch (_) {
       // Already stopped or the channel is gone: the state below is still the truth.
     }
+    // Only an acknowledged stop takes the approvals with it: `stop` reaps the child, and its
+    // permission table dies with the process, so no wire cancellation is owed. A refused stop
+    // leaves them alone — the child is still up, and those prompts are still answerable.
+    if (refused == null) clearPendingPermissions(AgyText.permissionCancelledNotice);
     _error = null;
     notifyListeners();
     try {
@@ -1011,32 +1181,89 @@ class AgyController extends ChangeNotifier {
   }
 
   /// Stops the turn that is running. The prompt call comes back by itself.
+  ///
+  /// The order here **is** the contract, and it is deliberately not "clear, then ask":
+  ///
+  ///  * the stop goes out first, and nothing on this page claims 「本轮已停止」 until the host
+  ///    answered it. A refused stop (`agy_busy`, `agy_not_owner`, a dead channel) leaves every
+  ///    approval exactly where it was — the turn is still running, so those prompts are still the
+  ///    person's to answer, and hiding them would be the same bug as losing the card;
+  ///  * after the stop is acknowledged, each pending approval is cancelled **on the wire**, and its
+  ///    card leaves the surface only when that cancellation is acknowledged too (an `ok`, or a
+  ///    terminal refusal that proves the agent already let it go). A refusal this page could still
+  ///    act on puts the card back at its own place.
   Future<void> cancel() async {
     final String? session = _sessionId;
     if (session == null) return;
+    final AgyCallResult result;
     try {
-      await transport.call('cancel', <String, Object?>{'sessionId': session});
+      result = AgyCallResult.from(await transport.call('cancel', <String, Object?>{'sessionId': session}));
     } on PlatformException catch (exception) {
-      transcript.addNotice('error', _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.failedTitle));
+      // Not acknowledged as stopped: the approvals are untouched, and the failure says why.
+      transcript.addNotice(
+        'error',
+        _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.failedTitle),
+      );
       notifyListeners();
+      return;
+    }
+    if (!result.ok) {
+      transcript.addNotice('error', _failureText(result.error, AgyText.failedTitle));
+      notifyListeners();
+      return;
+    }
+    await clearPendingPermissions(AgyText.permissionCancelledNotice, tellAgent: true);
+  }
+
+  /// The acked spelling, for a caller that names the act rather than the outcome.
+  Future<List<AgyPermissionEvent>> cancelPendingPermissions(String notice) =>
+      clearPendingPermissions(notice, tellAgent: true);
+
+  /// True when this request is gone: cancelled with an acknowledgment, or already let go by the
+  /// agent. False means the card stays — the person may still answer it.
+  Future<bool> _cancelOne(AgyPermissionEvent request) async {
+    try {
+      final AgyCallResult result = AgyCallResult.from(
+        await transport.call('answer', <String, Object?>{
+          'requestId': request.requestId,
+          'optionId': null,
+          'generation': request.generation ?? _generation,
+        }),
+      );
+      if (result.ok || _permissionTerminal(result.error?.code ?? '')) {
+        _permissions.remove(request.requestId);
+        _rearmPermissionTimer();
+        return true;
+      }
+      return false;
+    } on PlatformException {
+      // The channel is gone or refused: nothing was cancelled, so nothing is hidden.
+      return false;
     }
   }
 
-  /// Answers exactly one request with exactly one option id. `allow_always`
-  /// never reaches this page: only [AgyPermissionEvent.allowOnce] and
-  /// [AgyPermissionEvent.rejectOnce] are offered.
-  Future<void> answer(String optionId) async {
-    final AgyPermissionEvent? request = _permission;
-    if (request == null || optionId.isEmpty) return;
+  /// Answers exactly one request — the one the person clicked — with exactly one
+  /// option id.
+  ///
+  /// `allow_always` / `reject_always` never reach this page: only
+  /// [AgyPermissionEvent.allowOnce] and [AgyPermissionEvent.rejectOnce] are relayed,
+  /// and the host repeats that check. A request the queue no longer holds is left
+  /// alone, so a late tap can never answer a newer prompt, and confirming one request
+  /// never touches another.
+  Future<bool> answerRequest(String requestId, String optionId) async {
+    final AgyPendingPermission? entry = _permissions.entry(requestId);
+    if (entry == null || optionId.isEmpty) return false;
+    final AgyPermissionEvent request = entry.request;
     final bool oneTime = request.options.any(
       (AgyPermissionOption option) =>
           option.optionId == optionId &&
           (option.kind == AgyPermissionKind.allowOnce || option.kind == AgyPermissionKind.rejectOnce),
     );
     // Never relay an "always" option, even if a caller handed us its id.
-    if (!oneTime) return;
-    _permission = null;
-    _permissionTimer?.cancel();
+    if (!oneTime) return false;
+    // Exactly the clicked request leaves the queue, and only as it goes out.
+    _permissions.remove(requestId);
+    _rearmPermissionTimer();
     if (request.toolCallId != null) transcript.markToolRunning(request.toolCallId!);
     notifyListeners();
     try {
@@ -1048,32 +1275,38 @@ class AgyController extends ChangeNotifier {
         }),
       );
       if (!result.ok) {
-        // Not foreground / no longer the owner: the request is still the
-        // person's to answer when the page is usable again.
-        final String code = result.error?.code ?? '';
-        // These are terminal for this request: the agent or the app already
-        // dropped it, so re-showing the card would only invite a click that
-        // can never succeed.
-        if (_permissionTerminal(code)) {
-          _permission = null;
-          _permissionTimer?.cancel();
-          transcript.addNotice('error', AgyText.permissionExpiredNotice);
-        } else {
-          _permission = request;
-        }
-        transcript.addNotice('error', _failureText(result.error, AgyText.failedTitle));
-        notifyListeners();
+        _settleFailedAnswer(entry, result.error);
+        return false;
       }
+      return true;
     } on PlatformException catch (exception) {
-      if (_permissionTerminal(exception.code)) {
-        _permission = null;
-        transcript.addNotice('error', AgyText.permissionExpiredNotice);
-      } else {
-        _permission = request;
-      }
-      transcript.addNotice('error', _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.failedTitle));
-      notifyListeners();
+      _settleFailedAnswer(entry, AgyFailure(code: exception.code, message: exception.message));
+      return false;
     }
+  }
+
+  /// The oldest pending request, answered with [optionId].
+  ///
+  /// Kept for a single-card caller. The page uses [answerRequest], so the request a
+  /// click came from is the one that gets answered.
+  Future<void> answer(String optionId) async {
+    final AgyPermissionEvent? oldest = _permissions.oldest;
+    if (oldest == null) return;
+    await answerRequest(oldest.requestId, optionId);
+  }
+
+  /// A refused answer: a terminal code drops that request for good (the agent or the
+  /// app already let it go, so a key could only ever fail), anything else puts it back
+  /// where it was — not at the end — because the person still owns that prompt.
+  void _settleFailedAnswer(AgyPendingPermission entry, AgyFailure? failure) {
+    if (_permissionTerminal(failure?.code ?? '')) {
+      transcript.addNotice('error', AgyText.permissionExpiredNotice);
+    } else {
+      _permissions.restore(entry);
+      _rearmPermissionTimer();
+    }
+    transcript.addNotice('error', _failureText(failure, AgyText.failedTitle));
+    notifyListeners();
   }
 
   void _onEvent(AgyJson json) {
@@ -1115,17 +1348,24 @@ class AgyController extends ChangeNotifier {
         _applyUpdate(update);
         notifyListeners();
       case AgyPermissionExpiredEvent expired:
-        // The host repeats the id the card was created with, so this notice is
-        // about the card that is on screen or about one that is already gone: a
-        // notice for any other request must not clear the card a person is
-        // looking at, and its own timer stays armed.
-        if (_permission?.requestId != expired.requestId) return;
-        _terminatePermission(notice: AgyText.permissionExpiredNotice);
+        // The host repeats the id the request was published with, so this is about
+        // exactly one entry. A notice for an id this page never held is about a card
+        // that is already gone; it must not clear the ones still pending.
+        if (_permissions.remove(expired.requestId) == null) return;
+        _rearmPermissionTimer();
+        transcript.addNotice('error', AgyText.permissionExpiredNotice);
         notifyListeners();
       case AgyPermissionEvent permission:
-        _permission = permission;
+        // ACP never promised one prompt at a time: each request keeps its own id, its
+        // own deadline and its own answer, and every one of them is kept here.
+        if (_permissions.add(permission) == null) {
+          // An id-less request could never be answered (the host checks the id it
+          // minted), and one already past its deadline must not become a clickable
+          // key. Neither is shown, and neither is answered on its own.
+          return;
+        }
         if (permission.toolCallId != null) transcript.markToolAwaiting(permission.toolCallId!);
-        _armExpiry(permission);
+        _rearmPermissionTimer();
         notifyListeners();
       case AgyErrorEvent(:final AgyFailure failure):
         _error = _failureText(failure, AgyText.failedTitle);
@@ -1151,12 +1391,31 @@ class AgyController extends ChangeNotifier {
       case AgyThinkingUpdate(:final String text):
         transcript.appendThinking(text);
       case final AgyToolCallUpdate tool:
+        // The bounded content the agent attached: text becomes the row's output, a diff becomes the
+        // row's `diffs` metadata (the shared ToolView already draws `{oldText, newText}`). Only what
+        // the host forwarded exists here; nothing is re-read from the wire.
+        final String text = tool.content.whereType<AgyToolText>().map((AgyToolText piece) => piece.text).join('\n');
+        final List<Map<String, Object?>> diffs = tool.content
+            .whereType<AgyToolDiff>()
+            .map(
+              (AgyToolDiff diff) => <String, Object?>{
+                if (diff.path.isNotEmpty) 'path': diff.path,
+                'oldText': diff.oldText,
+                'newText': diff.newText,
+                if (diff.truncated) 'truncated': true,
+              },
+            )
+            .toList(growable: false);
         transcript.upsertTool(
           callId: tool.toolCallId,
           name: tool.title,
           arguments: tool.rawInput,
-          output: tool.rawOutput,
+          output: text.isNotEmpty ? text : tool.rawOutput,
           status: _toolStatus(tool.status),
+          // ACP's own `kind`: the same fold serves live turns and history replay, so a reopened
+          // conversation gets the same labels as the one that produced it.
+          kind: tool.toolKind,
+          diffs: diffs,
         );
       // The agent changed a selector itself. This is the same truth as an answer to a set, so the
       // picker follows it — and it touches nothing else: no phase, no transcript row, no turn.
@@ -1174,50 +1433,104 @@ class AgyController extends ChangeNotifier {
     _ => null,
   };
 
-  void _armExpiry(AgyPermissionEvent request) {
+  /// Arms one timer for the earliest deadline in the queue.
+  ///
+  /// The queue is the truth and its earliest deadline is the minimum, so one timer is
+  /// enough: when it fires, [_expireOverdue] drops whatever is due and re-arms for the
+  /// next one. A request with no published deadline is never expired by this app — the
+  /// host still cancels it on its own schedule and says so with its event.
+  void _rearmPermissionTimer() {
     _permissionTimer?.cancel();
-    final int? deadline = request.expiresAtMs;
+    _permissionTimer = null;
+    if (_disposed) return;
+    final int? deadline = _permissions.nextDeadlineMs;
     if (deadline == null) return;
     final int remaining = deadline - DateTime.now().millisecondsSinceEpoch;
     if (remaining <= 0) {
-      _terminatePermission(notice: AgyText.permissionExpiredNotice);
+      // Already due: drop it now instead of arming a zero-length timer.
+      _expireOverdue();
       return;
     }
-    _permissionTimer = Timer(Duration(milliseconds: remaining), () {
-      if (!_disposed) _terminatePermission(notice: AgyText.permissionExpiredNotice);
-    });
+    _permissionTimer = Timer(Duration(milliseconds: remaining), _expireOverdue);
   }
 
-  /// Removes the one pending card. The answer never gets retried by itself.
-  void _terminatePermission({String? notice}) {
-    if (_permission == null) return;
-    _permission = null;
-    _permissionTimer?.cancel();
-    if (notice != null) transcript.addNotice('error', notice);
+  /// Drops every request whose own deadline has passed, says how many went, and arms
+  /// the timer for the next deadline.
+  ///
+  /// A deadline can land between the two reads above, so "nothing was due" is a real
+  /// case: it looks again shortly instead of spinning on a zero-length timer.
+  void _expireOverdue() {
+    _permissionTimer = null;
+    if (_disposed) return;
+    final List<AgyPendingPermission> gone = _permissions.pruneExpired();
+    if (gone.isEmpty) {
+      _permissionTimer = Timer(const Duration(milliseconds: 500), _expireOverdue);
+      return;
+    }
+    transcript.addNotice(
+      'error',
+      gone.length == 1 ? AgyText.permissionExpiredNotice : AgyText.permissionManyExpiredNotice,
+    );
+    _rearmPermissionTimer();
     notifyListeners();
   }
 
-  /// Lifecycle: a card nobody can see must not survive into the background.
-  void dropPendingPermission() => _terminatePermission(notice: AgyText.permissionDropped);
-
-  /// Withdraws the card **and tells the agent**, for a surface that is going away.
+  /// Empties the pending approvals, with [tellAgent] choosing between the two honest modes.
   ///
-  /// The answer carries a null option id, which the host maps to its local cancel: the request is
-  /// cancelled on the wire and nobody has approved anything. Dropping the card here alone would
-  /// leave the agent waiting on a prompt that is no longer on any screen.
+  /// `tellAgent: false` — local only, and only for a moment in which those requests are **already**
+  /// unanswerable: the acknowledged stop tore the child down, the host cancelled its own table on
+  /// the switch (`newSession` / `session/load` → `cancelAllPermissions`), or the foreground gate
+  /// already made every answer refuse-able. Nothing is claimed on a guess, and no cancellation is
+  /// owed, because the host is the one that ended them.
+  ///
+  /// `tellAgent: true` — the acked path, and the only one a *request* to cancel may use: each
+  /// request is cancelled on the wire with a null option id (never an allow), and its card leaves
+  /// only when the host answered for that id — `ok`, or a terminal refusal that proves the agent
+  /// already let it go. A refusal this page could still act on keeps the card, at its own place.
+  /// [notice] is added only when every card in the snapshot really left, so the page never says
+  /// 「已取消」 about a request that is still waiting.
+  ///
+  /// The snapshot is taken once, so a request that arrives during the loop is never touched: a
+  /// fresh prompt cannot be killed by a cancellation that started before it existed.
+  Future<List<AgyPermissionEvent>> clearPendingPermissions(String notice, {bool tellAgent = false}) async {
+    if (!tellAgent) {
+      final List<AgyPendingPermission> gone = _permissions.clear();
+      _rearmPermissionTimer();
+      if (gone.isEmpty) return const <AgyPermissionEvent>[];
+      if (notice.isNotEmpty) transcript.addNotice('error', notice);
+      notifyListeners();
+      return gone.map((AgyPendingPermission entry) => entry.request).toList(growable: false);
+    }
+    final List<AgyPermissionEvent> snapshot = _permissions.pending;
+    if (snapshot.isEmpty) return const <AgyPermissionEvent>[];
+    final List<AgyPermissionEvent> gone = <AgyPermissionEvent>[];
+    for (final AgyPermissionEvent request in snapshot) {
+      if (await _cancelOne(request)) gone.add(request);
+    }
+    if (gone.length == snapshot.length && notice.isNotEmpty) {
+      transcript.addNotice('error', notice);
+    }
+    notifyListeners();
+    return gone;
+  }
+
+  /// Lifecycle: the app left the foreground.
+  ///
+  /// No wire call and no acknowledgment is needed: the host's own foreground gate clears its
+  /// `optionKinds` the moment the app leaves (`AgyAcpHost.setForeground(false)`), so every one of
+  /// these answers would come back `agy_permission_unknown_option` — terminal. The card is already
+  /// dead on the host; dropping it here is the truth, not a guess.
+  void dropPendingPermission() {
+    unawaited(clearPendingPermissions(AgyText.permissionDropped));
+  }
+
+  /// The page is going away: cancel every card **on the wire**, and let each one leave as it is
+  /// acknowledged (the page cannot wait, so the acknowledgment is handled when it arrives).
+  ///
+  /// Nothing is approved on this path, and a cancellation that is refused leaves the card in the
+  /// queue — there is no surface left to draw it on, and the host's own deadline is the backstop.
   void cancelPendingPermission() {
-    final AgyPermissionEvent? request = _permission;
-    _terminatePermission(notice: AgyText.permissionDropped);
-    if (request == null) return;
-    unawaited(
-      transport
-          .call('answer', <String, Object?>{
-            'requestId': request.requestId,
-            'optionId': null,
-            'generation': request.generation ?? _generation,
-          })
-          .catchError((Object _) => <String, Object?>{}),
-    );
+    unawaited(clearPendingPermissions(AgyText.permissionDropped, tellAgent: true));
   }
 
   static bool _permissionTerminal(String code) =>
@@ -1309,11 +1622,7 @@ class AgyController extends ChangeNotifier {
       return;
     }
     _sessionFailed = true;
-    _error = AgyText.sessionFailedStage(
-      code: failure?.code ?? 'unknown',
-      childUp: _processUp,
-      resume: resume,
-    );
+    _error = AgyText.sessionFailedStage(code: failure?.code ?? 'unknown', childUp: _processUp, resume: resume);
     _setPhase(AgyPhase.failed);
     notifyListeners();
   }

@@ -568,6 +568,7 @@ sealed class AgyUpdate {
           status: stringOf(json['status']),
           rawInput: jsonOf(json['rawInput']),
           rawOutput: jsonOf(json['rawOutput']),
+          content: AgyToolContent.listFrom(json['content']),
         );
       // The agent changed a selector itself. A list that cannot be read is not applied: the
       // selection the page shows stays the last one an answer actually confirmed.
@@ -602,6 +603,60 @@ class AgyConfigOptionsUpdate extends AgyUpdate {
   final List<AgyConfigOption> options;
 }
 
+/// One bounded piece of a tool call's own output: a text block or a diff.
+///
+/// Only what ACP standardises reaches this type; the host drops anything else, so a renderer never
+/// has to guess what an unknown block meant.
+sealed class AgyToolContent {
+  const AgyToolContent();
+
+  static List<AgyToolContent> listFrom(Object? raw) {
+    if (raw is! List) return const <AgyToolContent>[];
+    final List<AgyToolContent> out = <AgyToolContent>[];
+    for (final Object? entry in raw) {
+      if (entry is! Map) continue;
+      final String kind = stringOf(entry['kind']) ?? '';
+      final bool truncated = entry['truncated'] == true;
+      if (kind == 'text') {
+        final String? text = stringOf(entry['text']);
+        if (text == null || text.isEmpty) continue;
+        out.add(AgyToolText(text: text, truncated: truncated));
+      } else if (kind == 'diff') {
+        final String? newText = stringOf(entry['newText']);
+        if (newText == null || newText.isEmpty) continue;
+        out.add(
+          AgyToolDiff(
+            path: stringOf(entry['path']) ?? '',
+            oldText: stringOf(entry['oldText']),
+            newText: newText,
+            truncated: truncated,
+          ),
+        );
+      }
+    }
+    return List<AgyToolContent>.unmodifiable(out);
+  }
+}
+
+class AgyToolText extends AgyToolContent {
+  const AgyToolText({required this.text, this.truncated = false});
+  final String text;
+  final bool truncated;
+}
+
+class AgyToolDiff extends AgyToolContent {
+  const AgyToolDiff({
+    required this.path,
+    required this.newText,
+    this.oldText,
+    this.truncated = false,
+  });
+  final String path;
+  final String? oldText;
+  final String newText;
+  final bool truncated;
+}
+
 class AgyToolCallUpdate extends AgyUpdate {
   const AgyToolCallUpdate({
     required this.toolCallId,
@@ -610,6 +665,7 @@ class AgyToolCallUpdate extends AgyUpdate {
     this.status,
     this.rawInput,
     this.rawOutput,
+    this.content = const <AgyToolContent>[],
   });
 
   final String toolCallId;
@@ -618,6 +674,9 @@ class AgyToolCallUpdate extends AgyUpdate {
   final String? status;
   final String? rawInput;
   final String? rawOutput;
+
+  /// The bounded output the agent attached, text and diffs only.
+  final List<AgyToolContent> content;
 }
 
 // ── small converters ─────────────────────────────────────────────────────────

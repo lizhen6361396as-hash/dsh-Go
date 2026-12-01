@@ -1,7 +1,7 @@
 // Antigravity (agy): its own conversation, drawn with the chat's own rows.
 //
 // The rows are the app's real ones — [UserBubble], [AssistantMessage] (markdown,
-// thinking, streaming), [ToolRow] and [NoticeRow] — and the input is the real
+// thinking, streaming), [AgyToolRow] and [NoticeRow] — and the input is the real
 // [Composer]. Only the list around them belongs to agy, because the DSH list is
 // built on `chatProvider`; agy has its own ACP session and never joins a DSH
 // conversation.
@@ -14,6 +14,7 @@ library;
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,11 +23,14 @@ import '../../agy/agy_attachments.dart';
 import '../../agy/agy_controller.dart';
 import '../../agy/agy_conversations.dart';
 import '../../agy/agy_history.dart';
+import '../../agy/agy_turn_draft.dart';
 import '../../l10n/l10n.dart';
 import '../../state/attachments.dart' show DraftAttachment;
 import 'agy_attachment_strip.dart';
 import 'agy_engine_strip.dart';
 import 'agy_notice_row.dart';
+import 'agy_permission_notice.dart';
+import 'agy_tool_row.dart';
 import '../../agy/agy_text.dart';
 import '../../agy/agy_wire.dart';
 import '../shell/drawer/agy_conversation_list.dart' show openAgyConversation;
@@ -34,7 +38,6 @@ import '../chat/composer.dart';
 import '../chat/widgets/assistant_message.dart';
 import '../chat/widgets/chat_card.dart';
 import '../chat/widgets/notice_row.dart';
-import '../chat/widgets/tool_row.dart';
 import '../chat/widgets/user_bubble.dart';
 import '../common/status_dot.dart';
 import '../theme/app_icons.dart';
@@ -210,7 +213,10 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
   void _changed() {
     if (!mounted) return;
     _scheduleSave();
-    final int next = _agy.transcript.items.length + (_agy.permission == null ? 0 : 1);
+    // The pending approval is no longer a row in this list: it is pinned above the
+    // composer (AgyPermissionNotice), so a new request never moves the transcript and
+    // reading older rows can never scroll it away. Only rows count here.
+    final int next = _agy.transcript.items.length;
     final bool follow = next != _count && _atBottom;
     _count = next;
     setState(() {});
@@ -273,7 +279,11 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     // Clear only after the controller accepted the turn into this session; a
     // refused send keeps the words and every picture exactly where the person
     // left them (the draft is read, never taken, before that answer).
-    if (!_agy.beginSend(text, images: agyPromptImages(pictures))) return;
+    //
+    // `pictures` rides along with the wire blocks because the controller is what
+    // keeps the failed turn's copy: the answer comes back long after this method
+    // returns, and the same bytes are what 「恢复到输入框」 puts back.
+    if (!_agy.beginSend(text, images: agyPromptImages(pictures), pictures: pictures)) return;
     final ChatItem? sent = _agy.transcript.items.isEmpty ? null : _agy.transcript.items.last;
     _input.clear();
     if (pictures.isNotEmpty) {
@@ -489,6 +499,9 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 AgyEngineBar(controller: _agy, sparse: _agy.transcript.items.isEmpty),
+                // 待处理的授权:composer 正上方的一条固定提示,不在滚动区里 —— 键盘弹起、
+                // 正在看旧消息都不会把它顶出屏幕。它只读 controller,从不自己批准。
+                AgyPermissionNotice(controller: _agy),
                 Composer(
                   controller: _input,
                   // The page's own state line and cards say why a send is
@@ -531,19 +544,17 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     // Read here — during this page's build — so a row can be told whether it has pictures to draw:
     // a `ref.watch` inside an item builder would run outside the build of this element.
     final Map<int, List<DraftAttachment>> sentPictures = ref.watch(agySentImagesProvider);
-    final AgyPermissionEvent? permission = _agy.permission;
     final bool showAuth = _agy.phase == AgyPhase.authRequired;
     final bool showUnavailable = _agy.phase == AgyPhase.unavailable && items.isEmpty;
     final bool showFailed = _agy.phase == AgyPhase.failed && items.isEmpty;
 
-    if (items.isEmpty && permission == null && !showAuth && !showUnavailable && !showFailed) {
+    if (items.isEmpty && !showAuth && !showUnavailable && !showFailed) {
       // The host has not answered yet, or agy is not running: both are states, and
       // the body says which one instead of being empty.
       return _Empty(phase: _agy.phase, onStart: () => unawaited(_agy.refresh()));
     }
     final int lastAssistant = items.lastIndexWhere((ChatItem item) => item is AssistantChatItem);
-    final int extra =
-        (permission == null ? 0 : 1) + (showAuth ? 1 : 0) + (showUnavailable ? 1 : 0) + (showFailed ? 1 : 0);
+    final int extra = (showAuth ? 1 : 0) + (showUnavailable ? 1 : 0) + (showFailed ? 1 : 0);
     return ListView.builder(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -588,9 +599,6 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
             );
           }
         }
-        if (permission != null && slot == 0) {
-          return _PermissionCard(request: permission, onAnswer: (String optionId) => unawaited(_agy.answer(optionId)));
-        }
         return const SizedBox.shrink();
       },
     );
@@ -611,13 +619,22 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
         attachments: sentPictures[item.seq] == null ? null : AgySentPictures(seq: item.seq),
       ),
       AssistantChatItem() => AssistantMessage(item: item, showActions: showActions && !item.streaming),
-      ToolChatItem() => ToolRow(item: item, onRespond: _noApproval),
+      // agy 的工具行是 ACP 的一次调用：动词来自 `kind`，详情来自 agent 自己的标题；
+      // 没有真实输出的调用只留一行，不画空的结果块（见 AgyToolRow）。
+      ToolChatItem() => AgyToolRow(item: item, onRespond: _noApproval),
       // An agy failure is a sentence the controller already made safe, with no
       // DSH `failure` object behind it — the shared row would drop it and print
       // 「本轮出错了」 instead. Everything else stays the chat's own row.
       NoticeChatItem() =>
         item.kind == 'error' && item.failure == null
-            ? AgyErrorNotice(text: item.text.trim().isEmpty ? AgyText.turnFailed : item.text, controller: _agy)
+            ? AgyErrorNotice(
+                text: item.text.trim().isEmpty ? AgyText.turnFailed : item.text,
+                controller: _agy,
+                // Only the row that owns a copy offers it: the controller keys the
+                // copy by this row's seq and this session, and a turn that is not
+                // over has not failed yet.
+                onRestore: _agy.draftForNotice(item.seq) == null ? null : () => unawaited(_restoreFailedTurn(item.seq)),
+              )
             : NoticeRow(item: item),
       _ => const SizedBox.shrink(),
     };
@@ -628,6 +645,105 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: AppSpace.readingWidth),
           child: SizedBox(width: double.infinity, child: child),
+        ),
+      ),
+    );
+  }
+
+  /// 「恢复到输入框」: the failed turn's exact words and the pictures this page sent with
+  /// them, put back where the person can read them.
+  ///
+  /// Three rules, and they are the whole feature: it **never sends** (the person presses
+  /// send), it **never overwrites** what is being typed (a composer that already holds
+  /// something asks first, and 取消 leaves both sides untouched), and the copy is used
+  /// **once** — taking it is what keeps one failure from becoming two prompts.
+  Future<void> _restoreFailedTurn(int noticeSeq) async {
+    final AgyTurnDraft? draft = _agy.draftForNotice(noticeSeq);
+    if (draft == null) return;
+    final List<DraftAttachment> pictures = ref.read(agyDraftImagesProvider);
+    final bool occupied = _input.text.trim().isNotEmpty || pictures.isNotEmpty;
+    AgyRestoreMode mode = AgyRestoreMode.append;
+    if (occupied) {
+      final AgyRestoreMode? chosen = await _askRestoreMode(draft);
+      if (!mounted || chosen == null) return;
+      mode = chosen;
+    }
+    // Re-read: the sheet may have been open long enough for the composer or the
+    // copy to change under it, and the merge must be planned on what is there now.
+    final AgyTurnDraft? current = _agy.draftForNotice(noticeSeq);
+    if (current == null) return;
+    final AgyRestorePlan plan = planAgyRestore(
+      draft: current,
+      keptText: _input.text,
+      keptImages: ref.read(agyDraftImagesProvider),
+      mode: mode,
+    );
+    _input.value = TextEditingValue(
+      text: plan.text,
+      selection: TextSelection.collapsed(offset: plan.text.length),
+    );
+    final AgyDraftImages tray = ref.read(agyDraftImagesProvider.notifier);
+    tray
+      ..clear()
+      ..addAll(plan.images);
+    _agy.takeDraftForNotice(noticeSeq);
+    // What landed, and how far agy got with it: whether a send would repeat the turn is
+    // the one fact the person needs before pressing send, so it is never left implicit.
+    final String head = plan.lostPictures ? AgyText.restorePicturesLost(plan.dropped) : AgyText.restoredToComposer;
+    _toast('$head ${AgyText.restoreDelivery(delivery: current.delivery, tools: current.toolCalls)}');
+  }
+
+  /// A composer that already holds something is never overwritten silently: the person
+  /// picks, or cancels, and the copy waits on its row either way.
+  Future<AgyRestoreMode?> _askRestoreMode(AgyTurnDraft draft) {
+    final ThemeData theme = Theme.of(context);
+    final DshColors colors = DshColors.of(context);
+    return showModalBottomSheet<AgyRestoreMode>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext sheet) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(AgyText.restoreConflictTitle, style: theme.textTheme.titleMedium),
+              const SizedBox(height: AppSpace.sm),
+              Text(
+                AgyText.restoreConflictBody,
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary, height: 1.5),
+              ),
+              const SizedBox(height: AppSpace.md),
+              Text(
+                '${AgyText.restoreContents(hasText: draft.hasText, pictures: draft.images.length)} '
+                '${AgyText.restoreDelivery(delivery: draft.delivery, tools: draft.toolCalls)}',
+                style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
+              ),
+              const SizedBox(height: AppSpace.md),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FilledButton.tonal(
+                  onPressed: () => Navigator.of(sheet).pop(AgyRestoreMode.append),
+                  child: Text(AgyText.restoreAppend),
+                ),
+              ),
+              const SizedBox(height: AppSpace.sm),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(sheet).pop(AgyRestoreMode.replace),
+                  child: Text(AgyText.restoreReplace),
+                ),
+              ),
+              const SizedBox(height: AppSpace.sm),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(onPressed: () => Navigator.of(sheet).pop(), child: Text(AgyText.restoreCancel)),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -942,78 +1058,6 @@ class _StateCard extends StatelessWidget {
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: FilledButton.tonal(onPressed: onAction, child: Text(action)),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PermissionCard extends StatelessWidget {
-  const _PermissionCard({required this.request, required this.onAnswer});
-
-  final AgyPermissionEvent request;
-  final ValueChanged<String> onAnswer;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final DshColors colors = DshColors.of(context);
-    final bool expired = request.expiredAt(DateTime.now());
-    final AgyPermissionOption? allow = request.allowOnce;
-    final AgyPermissionOption? reject = request.rejectOnce;
-    final bool enabled = !expired && request.hasOneTimeChoice;
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpace.md),
-      child: ChatCard(
-        icon: AppIcons.approval,
-        title: AgyText.permissionTitle,
-        tone: ChatCardTone.attention,
-        titleMaxLines: 2,
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(ChatCard.inset, 0, ChatCard.inset, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  request.detail?.trim().isNotEmpty == true
-                      ? request.detail!.trim()
-                      : AgyText.permissionFor(request.toolName),
-                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
-                ),
-                const SizedBox(height: AppSpace.md),
-                if (expired)
-                  Text(AgyText.permissionExpired, style: theme.textTheme.bodySmall?.copyWith(color: colors.warning))
-                else if (!request.hasOneTimeChoice)
-                  Text(AgyText.permissionNoOption, style: theme.textTheme.bodySmall?.copyWith(color: colors.warning))
-                else
-                  Row(
-                    children: <Widget>[
-                      if (reject case final AgyPermissionOption option)
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: enabled ? () => onAnswer(option.optionId) : null,
-                            child: Text(option.label ?? AgyText.permissionReject),
-                          ),
-                        ),
-                      if (reject != null && allow != null) const SizedBox(width: AppSpace.sm),
-                      if (allow case final AgyPermissionOption option)
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: enabled ? () => onAnswer(option.optionId) : null,
-                            child: Text(option.label ?? AgyText.permissionAllowOnce),
-                          ),
-                        ),
-                    ],
-                  ),
-                const SizedBox(height: AppSpace.sm),
-                Text(
-                  AgyText.permissionOnceOnly,
-                  style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
                 ),
               ],
             ),

@@ -23,8 +23,9 @@ import '../../agy/agy_controller.dart';
 import '../../agy/agy_mode.dart';
 import '../../agy/agy_text.dart';
 import '../../agy/agy_wire.dart';
-import '../theme/glass.dart';
-import '../theme/theme_style.dart';
+// The theme barrel, not `glass.dart` alone: `GlassSurface` and `GlassTier` (which lives in
+// `surfaces.dart`, a sibling that `glass.dart` only imports) both have to be in scope here.
+import '../theme/theme.dart';
 
 /// The model selector for the agy chat page.
 ///

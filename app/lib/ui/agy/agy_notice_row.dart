@@ -30,7 +30,13 @@ import '../theme/theme.dart';
 
 /// One agy error notice: the sentence, and the fixed-code details behind it.
 class AgyErrorNotice extends StatelessWidget {
-  const AgyErrorNotice({super.key, required this.text, required this.controller, this.onRetry});
+  const AgyErrorNotice({
+    super.key,
+    required this.text,
+    required this.controller,
+    this.onRestore,
+    this.onRetry,
+  });
 
   /// The controller's own safe sentence (`AgyText.turnRefused`,
   /// `AgyText.notReady`, `AgyText.permissionExpiredNotice`, …).
@@ -41,6 +47,11 @@ class AgyErrorNotice extends StatelessWidget {
 
   /// Optional: the key that tries the same turn again, when the page has one.
   final VoidCallback? onRetry;
+
+  /// Optional: 「恢复到输入框」 — the failed turn's own words and pictures, back in the
+  /// composer. Offered only while the page still holds a copy (`AgyTurnDraft`): the row
+  /// never invents one, and the key sends nothing.
+  final VoidCallback? onRestore;
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +82,8 @@ class AgyErrorNotice extends StatelessWidget {
                 ),
               ),
             ),
+            if (onRestore case final VoidCallback restore)
+              _NoticeKey(label: AgyText.restoreToComposer, onPressed: restore, color: dsh.danger),
             if (onRetry case final VoidCallback retry)
               _NoticeKey(label: AgyText.retry, onPressed: retry, color: dsh.danger),
             _NoticeKey(
