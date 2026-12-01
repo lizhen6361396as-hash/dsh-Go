@@ -67,6 +67,18 @@ class AgyController extends ChangeNotifier {
   int? _diedAtMs;
   String? _stopReason;
 
+  /// The host's **child**, as the stop key sees it.
+  ///
+  /// Deliberately not the page's [AgyPhase]: a session that fails to open leaves the child up, and a
+  /// page that says `failed` must still be able to stop the process it started. Only the host knows
+  /// whether a child exists, so every `status` answer updates this and nothing else does.
+  bool _processUp = false;
+
+  /// The child is up but this page's session did not open. While set, the page must not claim
+  /// 「就绪」: there is no session to send to, and a retry has to open one instead of starting a
+  /// second child the host would refuse.
+  bool _sessionFailed = false;
+
   int get stderrLines => _stderrLines;
   Map<String, int> get stderrKinds => _stderrKinds;
   String? get lastStderrKind => _lastStderrKind;
@@ -76,7 +88,18 @@ class AgyController extends ChangeNotifier {
   String? get stopReason => _stopReason;
 
   /// The child is up: the control for it is 「停止」, never 「启动」.
-  bool get running => _phase == AgyPhase.ready || _phase == AgyPhase.busy;
+  ///
+  /// The truth here is the host's process, not the page's phase: a `failed` session (the child
+  /// answered nothing, refused, or timed out) still leaves a process to end, and a stop key that
+  /// disappears exactly then is the bug this getter exists to prevent.
+  bool get running => _processUp;
+
+  /// The child is up, but the session did not open. The row says so, keeps 停止 reachable, and
+  /// offers a retry that opens a session instead of starting a second child.
+  bool get sessionFailed => _sessionFailed;
+
+  /// What the host last said about the child (as opposed to what the page believes).
+  bool get processUp => _processUp;
 
   /// A status read or a start is in flight: neither 「启动」 nor 「停止」 is offered yet.
   bool get starting => _phase == AgyPhase.connecting;
@@ -119,9 +142,20 @@ class AgyController extends ChangeNotifier {
   Future<void> open() async {
     if (_opened) return;
     _opened = true;
-    _events = transport.events.listen(_onEvent, onError: _onStreamError);
+    _ensureSubscribed();
     _opening = syncStatus();
     await _opening;
+  }
+
+  /// Claims the host's event stream, which is also this entry's **ownership** of the session.
+  ///
+  /// The host only lets the owner start, stop or open a session (`agy_not_owner` otherwise), so an
+  /// act that comes before any page was opened — the engine row's 启动 / 停止 — must claim the
+  /// subscription first. Without this, that stop is refused and the button looks like it did
+  /// nothing: the child keeps running while the row says otherwise.
+  void _ensureSubscribed() {
+    if (_disposed) return;
+    _events ??= transport.events.listen(_onEvent, onError: _onStreamError);
   }
 
   /// Reads caps and status, and adopts them. No start, no stop, no session, no prompt.
@@ -130,12 +164,19 @@ class AgyController extends ChangeNotifier {
   /// the host is doing without changing it.
   Future<void> syncStatus() async {
     if (_disposed || _closing) return;
-    final int op = _beginOp();
+    // A **read takes the token it finds**; it never mints one. Minting here used to let a passing
+    // status read cancel a start that was still inside a PRoot spawn or handshake — the child came
+    // up, the continuation was dropped as stale, and `newSession` was never sent: exactly the
+    // "running, no session, no stderr" state. A newer act still wins: the token stops matching.
+    final int op = _op;
     // A read is not an act: while a turn streams the page keeps its `busy` face (and its stop key)
     // instead of being turned into 「正在启动」 by a passing status check.
     if (!_busyTurn) {
       _setPhase(AgyPhase.connecting);
-      _clearFailure();
+      // A session-stage failure is this page's own state, not a passing read's to erase: the host
+      // will still answer `running`, and dropping it here would let the next status read claim
+      // 「就绪」 for a page that has no session.
+      if (!_sessionFailed) _clearFailure();
       notifyListeners();
     }
     try {
@@ -170,6 +211,7 @@ class AgyController extends ChangeNotifier {
     _adoptAgentCapabilities(status);
     _adoptRuntimeDetail(status);
     final String state = stringOf(status['state']) ?? '';
+    _adoptProcessState(state);
     if (_busyTurn && state != 'failed' && state != 'stopped') {
       // The turn owns the page: adopt what the host holds (a session that appears, a failure that
       // clears) and leave the phase `busy`, whose stop key ends the turn.
@@ -188,7 +230,17 @@ class AgyController extends ChangeNotifier {
       // Attached, not started: the host keeps its session and this page continues it. A running
       // child is never stopped here just because the page that comes back knows another session.
       final String? hostSession = stringOf(status['sessionId']);
-      if (hostSession != null && hostSession.isNotEmpty) _sessionId = hostSession;
+      if (hostSession != null && hostSession.isNotEmpty) {
+        _sessionId = hostSession;
+        _sessionFailed = false;
+      } else if (_sessionFailed) {
+        // The child is up, but this page still has no session: 「就绪」 would be a claim it cannot
+        // honour (nothing to send to). Keep the failure — and its native code — on screen, with
+        // 停止 and 重试 both reachable.
+        _setPhase(AgyPhase.failed);
+        notifyListeners();
+        return;
+      }
       _error = null;
       _hint = null;
       _failure = null;
@@ -197,6 +249,17 @@ class AgyController extends ChangeNotifier {
       return;
     }
     _adoptStatus(state);
+  }
+
+  /// The host is the only source for "is there a process". A phase is this page's opinion about
+  /// what it can do, so a failed session must never be able to make a live child look stopped.
+  void _adoptProcessState(String state) {
+    switch (state) {
+      case 'running' || 'stopping':
+        _processUp = true;
+      case 'stopped' || 'starting' || 'failed':
+        _processUp = false;
+    }
   }
 
   /// Starts agy — the person's explicit action, never something a page does on its own.
@@ -209,23 +272,36 @@ class AgyController extends ChangeNotifier {
     final int op = _beginOp();
     _setPhase(AgyPhase.connecting);
     _clearFailure();
+    _sessionFailed = false;
     _exitCode = null;
     _diedAtMs = null;
     _stopReason = null;
     notifyListeners();
     try {
+      // Acting needs ownership: the host only lets its event owner start, stop or open a session.
+      _ensureSubscribed();
+      if (_staleOp(op)) return;
+      if (_processUp) {
+        // The child is already up. A second `start` would only be refused as "already there" and
+        // would prove nothing; retry the half that failed — the session — on the host's own state.
+        final AgyJson status = await transport.call('status');
+        if (_staleOp(op)) return;
+        await _sessionStage(op, status);
+        return;
+      }
       final AgyCallResult started = AgyCallResult.from(await transport.call('start'));
       // A stop (or a newer start) took the page over while this one was in flight: its answer is
       // about a child the person already ended, and it must not be resurrected here.
       if (_staleOp(op)) return;
       if (!started.ok) {
-        // A race with another attachment: the refusal means "already there", so read the status it
-        // returned instead of failing the page.
+        // A race with another attachment: the refusal means "already there", so adopt the status it
+        // returned instead of failing the page — and finish the half a refusal cannot express: a
+        // child that is up with no session still needs one (`agy_busy` must not be a dead end).
         final String? code = started.error?.code;
         if (code == 'agy_busy' || code == 'agy_starting') {
           final AgyJson again = await transport.call('status');
           if (_staleOp(op)) return;
-          _adoptStatusJson(again);
+          await _sessionStage(op, again);
           return;
         }
         _applyFailure(started.error, AgyText.failedBody);
@@ -233,34 +309,7 @@ class AgyController extends ChangeNotifier {
       }
       final AgyJson after = await transport.call('status');
       if (_staleOp(op)) return;
-      final AgyCallResult afterResult = AgyCallResult.from(after);
-      if (!afterResult.ok) {
-        _applyFailure(afterResult.error, AgyText.failedBody);
-        return;
-      }
-      _adoptRuntimeDetail(after);
-      _adoptAgentCapabilities(after);
-      if ((stringOf(after['state']) ?? '') != 'running') {
-        _adoptStatus(stringOf(after['state']) ?? '');
-        return;
-      }
-      // A session that already exists belongs to whoever opened it: attaching is the only correct
-      // answer. Creating a second one here would silently replace another surface's conversation.
-      final String? liveSession = stringOf(after['sessionId']);
-      if (liveSession != null && liveSession.isNotEmpty) {
-        _sessionId = liveSession;
-        _setPhase(AgyPhase.ready);
-        notifyListeners();
-        return;
-      }
-      _setPhase(AgyPhase.ready);
-      notifyListeners();
-      final String? preferred = _preferredSessionId;
-      if (preferred != null && _loadSessionAvailable) {
-        if (await loadSession(preferred)) return;
-        if (_staleOp(op)) return;
-      }
-      await newSession();
+      await _sessionStage(op, after);
     } on MissingPluginException {
       // No agy channel on this platform/build: say "unavailable", not "failed".
       if (_staleOp(op)) return;
@@ -277,7 +326,50 @@ class AgyController extends ChangeNotifier {
     }
   }
 
-  /// The explicit retry a card or a page offers: the very same act as [start].
+  /// The half of a start that is not the child: adopt the status, attach to a session another
+  /// surface opened, resume this page's preferred one, or create a new one.
+  ///
+  /// It never spawns a child, which is what makes it the right retry after a **session** failure:
+  /// there is a process to talk to, there is just no session yet.
+  Future<void> _sessionStage(int op, AgyJson status) async {
+    final AgyCallResult after = AgyCallResult.from(status);
+    if (!after.ok) {
+      _applyFailure(after.error, AgyText.failedBody);
+      return;
+    }
+    _adoptRuntimeDetail(status);
+    _adoptAgentCapabilities(status);
+    final String state = stringOf(status['state']) ?? '';
+    _adoptProcessState(state);
+    if (state != 'running') {
+      _adoptStatus(state);
+      return;
+    }
+    // A session that already exists belongs to whoever opened it: attaching is the only correct
+    // answer. Creating a second one here would silently replace another surface's conversation.
+    final String? liveSession = stringOf(status['sessionId']);
+    if (liveSession != null && liveSession.isNotEmpty) {
+      _sessionId = liveSession;
+      _sessionFailed = false;
+      _error = null;
+      _hint = null;
+      _failure = null;
+      _setPhase(AgyPhase.ready);
+      notifyListeners();
+      return;
+    }
+    _setPhase(AgyPhase.ready);
+    notifyListeners();
+    final String? preferred = _preferredSessionId;
+    if (preferred != null && _loadSessionAvailable) {
+      if (await loadSession(preferred)) return;
+      if (_staleOp(op)) return;
+    }
+    await newSession();
+  }
+
+  /// The explicit retry a card or a page offers: the very same act as [start], which starts the
+  /// child when there is none and re-opens the session when there is one.
   Future<void> refresh() => start();
 
   /// One quiet status read after the host said the child is gone: it names the exit code.
@@ -331,6 +423,7 @@ class AgyController extends ChangeNotifier {
 
   /// With a child that died by itself, `failed` — not `stopped`, which would hide the exit code.
   void _adoptStatus(String state) {
+    _adoptProcessState(state);
     switch (state) {
       case 'running':
         _setPhase(AgyPhase.ready);
@@ -339,10 +432,12 @@ class AgyController extends ChangeNotifier {
       case 'failed':
         _setPhase(AgyPhase.failed);
         _sessionId = null;
+        _sessionFailed = false;
         _error = _deathText();
       case 'stopped':
         _setPhase(AgyPhase.stopped);
         _sessionId = null;
+        _sessionFailed = false;
         _error = null;
     }
     if (state == 'running') {
@@ -378,17 +473,20 @@ class AgyController extends ChangeNotifier {
       );
       if (_staleOp(op)) return false;
       if (!result.ok || result.sessionId == null || result.sessionId!.isEmpty) {
-        _applyFailure(result.error, AgyText.failedBody);
+        _applySessionFailure(result.error);
         return false;
       }
       _sessionId = result.sessionId;
+      _sessionFailed = false;
       _error = null;
       _hint = null;
       _failure = null;
       _setPhase(AgyPhase.ready);
+      notifyListeners();
       return true;
     } on PlatformException catch (exception) {
-      _applyFailure(AgyFailure(code: exception.code, message: exception.message), AgyText.failedBody);
+      if (_staleOp(op)) return false;
+      _applySessionFailure(AgyFailure(code: exception.code, message: exception.message));
       return false;
     }
   }
@@ -412,15 +510,21 @@ class AgyController extends ChangeNotifier {
       );
       if (_staleOp(op)) return false;
       if (!result.ok || result.sessionId == null) {
-        _applyFailure(result.error, AgyText.failedBody);
+        _applySessionFailure(result.error, resume: true);
         return false;
       }
       _sessionId = result.sessionId;
+      _sessionFailed = false;
+      _error = null;
+      _hint = null;
+      _failure = null;
       _setPhase(AgyPhase.ready);
       notifyListeners();
       return true;
     } on PlatformException catch (exception) {
-      _applyFailure(AgyFailure(code: exception.code, message: exception.message), AgyText.failedBody);
+      if (!_staleOp(op)) {
+        _applySessionFailure(AgyFailure(code: exception.code, message: exception.message), resume: true);
+      }
       return false;
     }
   }
@@ -515,8 +619,16 @@ class AgyController extends ChangeNotifier {
     _turnInFlight = false;
     _permission = null;
     _permissionTimer?.cancel();
+    _sessionFailed = false;
+    // The stop is owner-gated on the host: claim the subscription before asking, so a stop pressed
+    // from the engine row (before any chat page was opened) is the person's stop, not a refusal.
+    _ensureSubscribed();
+    String? refused;
     try {
-      await transport.call('stop');
+      final AgyCallResult stopped = AgyCallResult.from(await transport.call('stop'));
+      // A refusal is answered as `{ok:false, error:{code}}`, never thrown: ignoring it here would
+      // report a stop that did not happen.
+      if (!stopped.ok) refused = stopped.error?.code ?? 'unknown';
     } catch (_) {
       // Already stopped or the channel is gone: the state below is still the truth.
     }
@@ -525,24 +637,37 @@ class AgyController extends ChangeNotifier {
     try {
       final AgyJson status = await transport.call('status');
       _adoptRuntimeDetail(status);
-      switch (stringOf(status['state']) ?? '') {
-        case 'running':
-          // The stop was refused (another entry owns the child): the truth is that it still runs.
-          _setPhase(AgyPhase.ready);
+      final String state = stringOf(status['state']) ?? '';
+      switch (state) {
+        case 'running' || 'stopping':
+          // The child is still there: the page says so and keeps 停止 reachable instead of claiming
+          // it ended. With a refusal on record, name the host's own code.
+          _processUp = true;
+          if (refused != null) {
+            _applyFailure(
+              AgyFailure(code: refused, message: AgyText.stopRefused(refused)),
+              AgyText.stopRefused(refused),
+            );
+          } else {
+            _setPhase(_sessionId == null ? AgyPhase.failed : AgyPhase.ready);
+          }
         case 'failed':
           _sessionId = null;
+          _processUp = false;
           _setPhase(AgyPhase.failed);
           _error = _deathText();
         default:
-          // `stopped`, and also `starting`/`stopping`: a cancelled start must never leave the page
-          // sitting on 「正在启动」 with no way out of it.
+          // `stopped`, and also `starting`: a cancelled start must never leave the page sitting on
+          // 「正在启动」 with no way out of it.
           _sessionId = null;
+          _processUp = false;
           _setPhase(AgyPhase.stopped);
       }
       notifyListeners();
     } catch (_) {
       // A status that cannot be read does not undo the stop.
       _sessionId = null;
+      _processUp = false;
       _setPhase(AgyPhase.stopped);
       notifyListeners();
     }
@@ -838,6 +963,37 @@ class AgyController extends ChangeNotifier {
     } else {
       _setPhase(AgyPhase.failed);
     }
+    notifyListeners();
+  }
+
+  /// A failure in the **session** half of a start, with the child still up.
+  ///
+  /// Two facts must survive to the screen: the host's own code (it is a fixed vocabulary, never
+  /// content), and which step failed — so the recovery offered is 停止 or 重试, not a start the host
+  /// would refuse as `agy_busy`. The generic [AgyText.failedBody] cannot do that: it claims the
+  /// child is gone, which is exactly wrong here.
+  void _applySessionFailure(AgyFailure? failure, {bool resume = false}) {
+    _failure = failure;
+    _hint = failure?.hint;
+    if (failure?.isAuth == true) {
+      // Only the stable rejection contract counts as a sign-in (`auth` / `auth_required`). The
+      // generic `agy_rejected` is exactly that — a refusal — and must not be relabelled as a login
+      // problem the person cannot act on.
+      // A sign-in is its own stage: the page guides the person instead of offering a retry loop.
+      _sessionFailed = false;
+      _error = AgyText.authBody;
+      _hint = failure?.hint ?? AgyText.authHint;
+      _setPhase(AgyPhase.authRequired);
+      notifyListeners();
+      return;
+    }
+    _sessionFailed = true;
+    _error = AgyText.sessionFailedStage(
+      code: failure?.code ?? 'unknown',
+      childUp: _processUp,
+      resume: resume,
+    );
+    _setPhase(AgyPhase.failed);
     notifyListeners();
   }
 

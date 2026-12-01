@@ -82,6 +82,9 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
     final int? pid = widget.controller.pid;
     final int? exit = widget.controller.exitCode;
     final int stderrLines = widget.controller.stderrLines;
+    // The child is up but the session did not open: the retry that works is a session, not a start.
+    final bool sessionFailed = widget.controller.sessionFailed;
+    final String? error = widget.controller.error;
     final List<String> detail = <String>[
       if ((_running || _starting) && pid != null) 'pid $pid',
       if (!_running && !_starting && exit != null) 'exit $exit',
@@ -128,17 +131,17 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
               // flight** (a start that cannot be cancelled is the same bug as a run that cannot be
               // stopped), start while it does neither.
               _AgyEngineButton(
-                label: AgyText.startAgy,
+                label: sessionFailed ? AgyText.retry : AgyText.startAgy,
                 busy: _busy || _starting,
-                primary: !_running,
-                onTap: _live ? null : () => _run(widget.controller.start),
+                primary: !_running || sessionFailed,
+                onTap: _live && !sessionFailed ? null : () => _run(widget.controller.refresh),
               ),
               _AgyEngineButton(
                 label: AgyText.stopAgy,
                 busy: _busy,
                 onTap: _live ? () => _run(widget.controller.shutdown) : null,
               ),
-              if (_running)
+              if (_running && !sessionFailed)
                 _AgyEngineButton(
                   label: AgyText.newSession,
                   busy: _busy,
@@ -153,6 +156,18 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
               ),
             ],
           ),
+          // The reason, on the card that carries the controls: the host's own code and the step that
+          // failed are what the person acts on, and a card without them leaves 停止 unexplained.
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                error,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+              ),
+            ),
           if (_details) ...<Widget>[
             const SizedBox(height: 8),
             Text(

@@ -85,7 +85,11 @@ class _AgyEngineSectionState extends ConsumerState<AgyEngineSection> {
   }
 
   String _line(AgyController agy) {
+    final bool childUp = agy.running;
     final String base = switch (agy.phase) {
+      // The session failed but the child is still there: "offline" would be a lie, and it is the
+      // child the person has to stop.
+      AgyPhase.failed when childUp => AgyText.statusFailedRunning,
       AgyPhase.ready => AgyText.statusReady,
       AgyPhase.busy => AgyText.statusBusy,
       AgyPhase.connecting => AgyText.statusConnecting,
@@ -95,7 +99,7 @@ class _AgyEngineSectionState extends ConsumerState<AgyEngineSection> {
       AgyPhase.stopped => AgyText.statusStopped,
     };
     final int? exit = agy.exitCode;
-    return agy.phase == AgyPhase.failed && exit != null ? '$base · exit $exit' : base;
+    return agy.phase == AgyPhase.failed && !childUp && exit != null ? '$base · exit $exit' : base;
   }
 
   StatusTone _toneOf(AgyController agy) => switch (agy.phase) {
@@ -117,6 +121,9 @@ class _AgyEngineSectionState extends ConsumerState<AgyEngineSection> {
       animation: agy,
       builder: (BuildContext context, Widget? _) {
         final bool running = agy.running;
+        // A session that failed with the child still up is retried on the session, not by starting
+        // a second child: the host would refuse that as `agy_busy` and nothing would change.
+        final bool retry = agy.sessionFailed;
         final StatusTone tone = _toneOf(agy);
         return SettingsSection(
           title: AgyText.title,
@@ -156,15 +163,17 @@ class _AgyEngineSectionState extends ConsumerState<AgyEngineSection> {
                     children: <Widget>[
                       Expanded(
                         child: _AgyAction(
-                          icon: AppIcons.play,
-                          label: AgyText.startAgy,
-                          onTap: running || _busy ? null : () => unawaited(_run(agy.start)),
+                          icon: retry ? AppIcons.refresh : AppIcons.play,
+                          label: retry ? AgyText.retry : AgyText.startAgy,
+                          onTap: (running && !retry) || _busy ? null : () => unawaited(_run(agy.refresh)),
                         ),
                       ),
                       const SizedBox(width: AppSpace.sm),
                       Expanded(
                         child: _AgyAction(
                           icon: AppIcons.stop,
+                          // 停止 follows the host's child, not the page's phase: a failed session must
+                          // never take away the one control that ends the process.
                           label: AgyText.stopAgy,
                           onTap: running && !_busy ? () => unawaited(_run(agy.shutdown)) : null,
                         ),
@@ -179,6 +188,18 @@ class _AgyEngineSectionState extends ConsumerState<AgyEngineSection> {
                       ),
                     ],
                   ),
+                  // The native code and the step, on the row itself: a failure that is only visible
+                  // inside the chat page is a failure the person cannot act on from here.
+                  if (agy.error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpace.xs),
+                      child: Text(
+                        agy.error!,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(color: colors.textTertiary),
+                      ),
+                    ),
                 ],
               ),
             ),

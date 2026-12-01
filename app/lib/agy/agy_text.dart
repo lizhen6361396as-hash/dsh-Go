@@ -37,6 +37,45 @@ abstract final class AgyText {
   static String get statusAuth => _en ? 'agy needs a sign-in' : 'agy 需要登录';
   static String get statusFailed => _en ? 'agy failed' : 'agy 出错';
 
+  /// The child is up but the session did not open: the row must not read like a dead engine.
+  static String get statusFailedRunning => _en ? 'agy failed · child still running' : 'agy 出错 · 子进程仍在运行';
+
+  /// A **session**-stage failure, with the host's own code kept and the step named.
+  ///
+  /// The generic [failedBody] claims the child is gone; when the child is still up that claim is
+  /// wrong, and the person needs the recovery that actually exists (stop it, or retry the session)
+  /// rather than a start the host would refuse. The code is the host's fixed vocabulary — never
+  /// stderr, argv or a prompt.
+  static String sessionFailedStage({required String code, required bool childUp, bool resume = false}) {
+    final String why = switch (code) {
+      'agy_timeout' => _en ? 'agy did not answer in time' : 'agy 没有在超时前应答',
+      'agy_transport' => _en ? 'the pipe to agy broke' : '和 agy 的管道断开了',
+      'agy_rejected' => _en ? 'agy refused the request' : 'agy 拒绝了这次请求',
+      'agy_protocol' => _en ? "agy's answer could not be read" : 'agy 的应答无法解析',
+      'agy_not_owner' => _en ? 'another screen holds this agy session' : '另一个页面正持有这个 agy 会话',
+      'agy_not_running' => _en ? 'the agy child is not running' : 'agy 子进程不在运行',
+      'agy_invalid_argument' => _en ? 'agy did not accept the request' : 'agy 不接受这个会话参数',
+      'agy_start_failed' => _en ? 'agy did not finish starting' : 'agy 没有完成启动',
+      _ => _en ? 'agy did not open a session' : 'agy 没能建立会话',
+    };
+    final String next = childUp
+        ? (_en
+            ? 'The agy child is still running: use Stop agy to end it, or Retry to open the session again.'
+            : 'agy 子进程仍在运行：点「停止 agy」可以结束它，点「重试」再建一次会话。')
+        : (_en
+            ? 'The agy child is gone: use Start agy to begin again.'
+            : 'agy 子进程已不在运行：点「启动 agy」重新开始。');
+    final String step = resume
+        ? (_en ? 'The session could not be resumed' : '恢复会话失败')
+        : (_en ? 'The session could not be opened' : '新建会话失败');
+    return _en ? '$step: $why ($code). $next' : '$step：$why（$code）。$next';
+  }
+
+  /// A stop the host refused: the page must not claim the child ended.
+  static String stopRefused(String code) => _en
+      ? 'The stop did not take effect ($code). Open the agy chat and press 停止 agy there.'
+      : '停止没有生效（$code）。回到 agy 对话页再按一次「停止 agy」。';
+
   // Composer.
   static String get placeholder => _en ? 'Message agy…' : '给 agy 发消息…';
   static String get newSession => _en ? 'New session' : '新会话';
