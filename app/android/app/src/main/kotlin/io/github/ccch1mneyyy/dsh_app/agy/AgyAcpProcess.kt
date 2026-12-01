@@ -54,7 +54,13 @@ internal class AgyAcpProcess(
         env["ANDROID_DATA"] = System.getenv("ANDROID_DATA") ?: "/data"
         env["PROOT_TMP_DIR"] = tmp.absolutePath
         val started = builder.start()
-        val pid = started.pid()
+        // `Process.pid()` is a Java 9 addition the Android SDK does not carry (the same reason
+        // PiProcess and DshAcpChild resolve it from /proc), so the identity of the child just
+        // spawned comes from the runtime's own ownership scan.
+        val pid = resolveChildPid() ?: run {
+            runCatching { started.destroyForcibly() }
+            throw AgyAcpFailure(AgyAcpCodes.IDENTITY_UNKNOWN)
+        }
         val startTime = startTimeOf(pid) ?: run {
             runCatching { started.destroyForcibly() }
             throw AgyAcpFailure(AgyAcpCodes.IDENTITY_UNKNOWN)
@@ -85,6 +91,61 @@ internal class AgyAcpProcess(
         if (waitFor(process, 1_000)) return
         runCatching { process.destroyForcibly() }
         waitFor(process, 500)
+    }
+
+    /**
+     * The PID of the child just spawned: the direct child of this process, same uid, whose argv
+     * still carries the fixed guest program. Bounded to ~2 s and run once per start.
+     *
+     * This reuses [io.github.ccch1mneyyy.dsh_app.runtime.RuntimeProcessOwnership.scan] — the scan
+     * the engine and both ACP launchers already trust — instead of adding a fourth way to read
+     * /proc. Only the marker is agy's own.
+     */
+    private fun resolveChildPid(): Int? {
+        val mine = android.os.Process.myPid()
+        val uid = android.os.Process.myUid()
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (System.nanoTime() < deadline) {
+            val snapshot = runCatching {
+                io.github.ccch1mneyyy.dsh_app.runtime.RuntimeProcessOwnership.scan(processReader, uid, mine)
+            }.getOrNull()
+            val hit = snapshot?.records?.firstOrNull { record ->
+                record.parent == mine &&
+                    record.argv.any { it.contains(AgyAcpPolicy.AGENT_GUEST_PATH) } &&
+                    record.argv.any { it == "acp" }
+            }
+            if (hit != null) return hit.pid
+            Thread.sleep(25)
+        }
+        return null
+    }
+
+    /** Reads only this app's uid, through the interface the runtime's scan already defines. */
+    private val processReader = object : io.github.ccch1mneyyy.dsh_app.runtime.RuntimeProcessReader {
+        override fun pids(): List<Int> = (java.io.File("/proc").listFiles()
+            ?: throw java.io.IOException("cannot enumerate /proc"))
+            .mapNotNull { it.name.toIntOrNull() }
+
+        override fun uid(pid: Int): Int? = try {
+            android.system.Os.stat("/proc/$pid").st_uid
+        } catch (error: android.system.ErrnoException) {
+            if (error.errno == android.system.OsConstants.ENOENT ||
+                error.errno == android.system.OsConstants.ESRCH
+            ) {
+                null
+            } else {
+                throw error
+            }
+        }
+
+        private fun text(pid: Int, name: String): String =
+            java.nio.file.Files.readAllBytes(java.io.File("/proc/$pid/$name").toPath())
+                .toString(Charsets.UTF_8)
+
+        override fun stat(pid: Int): String = text(pid, "stat")
+        override fun command(pid: Int): String = text(pid, "cmdline")
+        override fun environment(pid: Int): String = text(pid, "environ")
+        override fun cwd(pid: Int): String = android.system.Os.readlink("/proc/$pid/cwd")
     }
 
     fun exitCode(spawned: Spawned?): Int? = try {

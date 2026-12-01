@@ -1949,10 +1949,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     // below is left exactly as it was.
     final bool agyActive = ref.watch(agyModeProvider);
     if (agyActive) {
-      return AgyChatPage(
-        controller: ref.read(agyModeProvider.notifier).controller,
-        embedded: true,
-        onOpenDrawer: widget.onOpenDrawer,
+      // The shell still needs the page chrome every other screen has: agy's body draws the real
+      // Composer, and a TextField with no Material ancestor is an assertion, not a style choice.
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        resizeToAvoidBottomInset: true,
+        body: AgyChatPage(
+          controller: ref.read(agyModeProvider.notifier).controller,
+          embedded: true,
+          onOpenDrawer: widget.onOpenDrawer,
+        ),
       );
     }
     final l10n = context.l10n;
