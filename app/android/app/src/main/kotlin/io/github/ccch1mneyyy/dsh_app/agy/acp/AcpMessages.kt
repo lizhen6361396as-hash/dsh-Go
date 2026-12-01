@@ -268,6 +268,7 @@ object AcpMessages {
                 title = update.optString("title", "").ifEmpty { null },
                 kind = update.optString("kind", "").ifEmpty { null },
                 status = update.optString("status", "").ifEmpty { null },
+                content = readToolContent(update.optJSONArray("content")),
             )
             "plan" -> AgyUpdate.Plan(planEntries(update))
             // The agent changed a selector itself. Its list is taken as the whole truth for this
@@ -335,6 +336,60 @@ object AcpMessages {
         val content = update.optJSONObject("content")
         val text = content?.optString("text", "") ?: update.optString("text", "")
         return AgyUpdate.Text(from, text)
+    }
+
+    /**
+     * The standard `content` blocks of a tool call, bounded and reduced to text-or-diff.
+     *
+     * Read: `{type:"content", content:{type:"text", text}}` and `{type:"diff", path, oldText?, newText}`.
+     * Everything else is skipped — an image, an audio clip, a resource link, a terminal, or a type
+     * this build has never seen — so an agent that attaches something new never breaks a call and
+     * never gets its payload sent on. Budgets: 16 blocks per call, 4 KiB of text in total, 4 KiB per
+     * diff side, 512 characters of path. A shortened piece carries [AgyUpdate.AgyToolContent.TRUNCATED_MARK]
+     * in its text, so the person sees that it was cut rather than a silent half-output.
+     */
+    private fun readToolContent(array: JSONArray?): List<AgyUpdate.AgyToolContent> {
+        if (array == null || array.length() == 0) return emptyList()
+        val out = ArrayList<AgyUpdate.AgyToolContent>()
+        var textBudget = AgyUpdate.AgyToolContent.MAX_TEXT_CHARS
+        for (index in 0 until array.length()) {
+            if (out.size >= AgyUpdate.AgyToolContent.MAX_BLOCKS) break
+            val block = array.optJSONObject(index) ?: continue
+            when (block.optString("type", "")) {
+                "content" -> {
+                    val inner = block.optJSONObject("content") ?: continue
+                    if (inner.optString("type", "") != "text") continue
+                    val text = inner.optString("text", "")
+                    if (text.isEmpty() || textBudget <= 0) {
+                        if (text.isNotEmpty()) out.add(AgyUpdate.AgyToolContent.Text(AgyUpdate.AgyToolContent.TRUNCATED_MARK, true))
+                        continue
+                    }
+                    val cut = text.length > textBudget
+                    val kept = if (cut) text.take(textBudget) + AgyUpdate.AgyToolContent.TRUNCATED_MARK else text
+                    textBudget -= minOf(text.length, textBudget)
+                    out.add(AgyUpdate.AgyToolContent.Text(kept, cut))
+                }
+                "diff" -> {
+                    val newText = block.optString("newText", "")
+                    if (newText.isEmpty()) continue
+                    val path = block.optString("path", "").take(AgyUpdate.AgyToolContent.MAX_PATH_CHARS)
+                    val oldRaw = block.opt("oldText")?.let { if (it is String) it else null }
+                    val newCut = newText.length > AgyUpdate.AgyToolContent.MAX_DIFF_CHARS
+                    val oldCut = oldRaw != null && oldRaw.length > AgyUpdate.AgyToolContent.MAX_DIFF_CHARS
+                    out.add(
+                        AgyUpdate.AgyToolContent.Diff(
+                            path = path,
+                            oldText = oldRaw?.take(AgyUpdate.AgyToolContent.MAX_DIFF_CHARS),
+                            newText = newText.take(AgyUpdate.AgyToolContent.MAX_DIFF_CHARS),
+                            truncated = newCut || oldCut || (block.optString("path", "").length > AgyUpdate.AgyToolContent.MAX_PATH_CHARS),
+                        ),
+                    )
+                }
+                // Anything else is not ours to interpret: dropped, not guessed, not an error.
+                else -> continue
+            }
+        }
+        return out
     }
 
     private fun planEntries(update: JSONObject): List<String> {

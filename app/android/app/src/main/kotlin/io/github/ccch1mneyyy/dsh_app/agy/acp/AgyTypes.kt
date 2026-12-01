@@ -71,7 +71,38 @@ sealed class AgyUpdate {
         val title: String?,
         val kind: String?,
         val status: String?,
+        /** The bounded `content` the agent attached to this call; empty when it attached none. */
+        val content: List<AgyToolContent> = emptyList(),
     ) : AgyUpdate()
+
+    /**
+     * One piece of a tool call's own output, reduced to the two shapes a phone may draw.
+     *
+     * Only ACP's standard `content` blocks are read — a text block and a diff block. Everything else
+     * (images, audio, resource links, terminals, and any type this build does not know) is dropped
+     * without guessing, and never turns a call into an error. Every piece is bounded, and a piece
+     * that had to be shortened says so ([truncated]) instead of pretending to be the whole thing.
+     */
+    sealed class AgyToolContent {
+        data class Text(val text: String, val truncated: Boolean) : AgyToolContent()
+
+        data class Diff(
+            val path: String,
+            val oldText: String?,
+            val newText: String,
+            val truncated: Boolean,
+        ) : AgyToolContent()
+
+        companion object {
+            const val MAX_BLOCKS = 16
+            const val MAX_TEXT_CHARS = 4 * 1024
+            const val MAX_DIFF_CHARS = 4 * 1024
+            const val MAX_PATH_CHARS = 512
+
+            /** Said in place, so a shortened output never reads as the whole output. */
+            const val TRUNCATED_MARK = "…（已截断）"
+        }
+    }
 
     data class Plan(val entries: List<String>) : AgyUpdate()
 

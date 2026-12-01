@@ -7,6 +7,7 @@
 library;
 
 import '../l10n/l10n.dart';
+import 'agy_turn_draft.dart' show AgyTurnDelivery;
 
 abstract final class AgyText {
   static bool get _en => AppLocale.isEnglish;
@@ -170,8 +171,29 @@ abstract final class AgyText {
   static String get modelBusyHint =>
       _en ? 'A turn is running. The model change applies to the next message.' : '这一轮还在生成，切换会在下一条消息生效。';
 
-  // Permission: one-time only, one request at a time.
+  // Permission: one-time only, per request — and more than one can be pending at
+  // once, because ACP never promised otherwise. The count is always the queue's.
   static String get permissionTitle => _en ? 'agy wants to run a tool' : 'agy 想运行一个工具';
+  static String permissionWaitingOne(String action) =>
+      _en ? 'agy needs approval: $action' : 'agy 等你授权：$action';
+  static String permissionWaitingMany(int count, String action) =>
+      _en ? '$count approvals waiting · ${action}' : '$count 项待授权 · $action';
+  static String get permissionReview => _en ? 'Review' : '查看';
+  static String get permissionSheetTitle => _en ? 'Waiting for your approval' : '等待你授权的请求';
+  static String get permissionSheetHint =>
+      _en ? 'Each one is answered on its own. Nothing is granted for you.' : '每条单独确认，这里不会代你批准。';
+  static String get permissionNoPending => _en ? 'Nothing is waiting any more.' : '当前没有待处理的授权。';
+  static String permissionLeft(String clock) => _en ? '$clock left' : '剩 $clock';
+  static String get permissionOverdue => _en ? 'expired' : '已过期';
+  static String get permissionCancelledNotice => _en
+      ? 'The turn was stopped, so its pending approvals were cancelled.'
+      : '本轮已停止，未处理的授权请求已取消。';
+  static String get permissionSessionChangedNotice => _en
+      ? 'The session changed, so its pending approvals were cleared.'
+      : '会话已切换，未处理的授权请求已清空。';
+  static String get permissionManyExpiredNotice => _en
+      ? 'Those permission requests expired; agy has to ask again.'
+      : '这些权限请求已过期，agy 会重新询问。';
   static String permissionFor(String tool) => _en ? 'Allow $tool once?' : '允许运行 $tool？';
   static String get permissionAllowOnce => _en ? 'Allow once' : '允许这一次';
   static String get permissionReject => '拒绝';
@@ -241,6 +263,53 @@ abstract final class AgyText {
   static String get cellFailed => _en ? 'Failed' : '出错';
   static String get cellAuth => _en ? 'Sign in' : '需登录';
   static String get cellUnavailable => _en ? 'N/A' : '不可用';
+
+  // Putting a failed turn back in the composer. The copy is the person's own words and
+  // pictures; nothing here sends anything, and nothing here overwrites a draft.
+  static String get restoreToComposer => _en ? 'Back to composer' : '恢复到输入框';
+
+  /// After the copy landed, and the one promise that matters: it was not sent.
+  static String get restoredToComposer => _en ? 'Back in the composer. Nothing was sent.' : '已恢复到输入框，没有自动发送。';
+
+  /// The composer already holds something: the sheet that asks, never a silent overwrite.
+  static String get restoreConflictTitle => _en ? 'The composer already has something' : '输入框里已经有内容';
+  static String get restoreConflictBody => _en
+      ? 'Restoring this turn would touch what you are typing. Choose what happens — Cancel leaves both sides exactly as they are.'
+      : '恢复这一轮会动到你正在输入的内容。请选一个：取消则两边都保持原样。';
+  static String get restoreReplace => _en ? 'Replace what I typed' : '替换我输入的内容';
+  static String get restoreAppend => _en ? 'Put it after what I typed' : '接在我输入的内容后面';
+  static String get restoreCancel => _en ? 'Cancel' : '取消';
+
+  /// What the copy carries, read from the copy itself.
+  static String restoreContents({required bool hasText, required int pictures}) {
+    if (hasText && pictures > 0) return _en ? 'The message and $pictures picture(s).' : '原文和 $pictures 张图片。';
+    if (pictures > 0) return _en ? '$pictures picture(s).' : '$pictures 张图片。';
+    return _en ? 'The message.' : '原文。';
+  }
+
+  /// How far agy got with the failed turn, plus the side effects a resend could repeat.
+  ///
+  /// The two facts the person needs before pressing send are whether sending repeats
+  /// something, and whether tools already ran. Both come from the host's own answer
+  /// (`AgyTurnDelivery`), never from a guess about what agy usually does.
+  static String restoreDelivery({required AgyTurnDelivery delivery, int tools = 0}) {
+    final String head = switch (delivery) {
+      AgyTurnDelivery.rejected =>
+        _en ? 'agy never received this message, so sending it again repeats nothing.' : 'agy 没收到这条消息，再发一次不会重复。',
+      AgyTurnDelivery.accepted =>
+        _en ? 'agy did receive this turn: it may already have answered.' : 'agy 已经收到这一轮：它可能已经回答。',
+      AgyTurnDelivery.unknown =>
+        _en
+            ? 'It is not clear whether agy received this turn: if it did, sending it again may repeat it.'
+            : '不确定 agy 有没有收到这一轮：如果收到了，再发一次可能重复。',
+    };
+    if (tools <= 0) return head;
+    return _en ? '$head $tools tool call(s) ran during it.' : '$head 这一轮运行过 $tools 次工具。';
+  }
+
+  /// Pictures the copy carried that the composer's own budget would not hold.
+  static String restorePicturesLost(int count) =>
+      _en ? '$count picture(s) did not fit in the composer.' : '有 $count 张图片放不进输入框。';
 
   // The drawer's conversation list strings live above, next to the session
   // labels they belong with (one declaration each: this file is edited by

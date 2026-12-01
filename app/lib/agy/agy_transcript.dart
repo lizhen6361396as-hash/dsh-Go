@@ -111,8 +111,22 @@ class AgyTranscript {
     String? arguments,
     String? output,
     ToolStatus? status,
+    String? kind,
+    List<Map<String, Object?>>? diffs,
   }) {
     if (callId.isEmpty) return;
+    // Row metadata, and only metadata: ACP's `toolKind` (read / edit / execute / …) so a renderer can
+    // pick its own verb instead of guessing from an English title, and the bounded diffs an edit
+    // carried. A later update that omits one keeps the one already stored — nothing is blanked.
+    Object? meta;
+    if (kind != null || (diffs != null && diffs.isNotEmpty)) {
+      meta = <String, Object?>{
+        if (kind != null) 'agyKind': kind,
+        if (diffs != null && diffs.isNotEmpty) 'diffs': diffs,
+      };
+    } else {
+      meta = null;
+    }
     final int? index = _toolIndex[callId];
     if (index == null) {
       _toolIndex[callId] = _items.length;
@@ -123,6 +137,7 @@ class AgyTranscript {
           arguments: arguments ?? '',
           status: status ?? ToolStatus.running,
           resultParts: output == null || output.isEmpty ? const <Part>[] : <Part>[TextPart(output)],
+          meta: meta,
         ),
       );
       return;
@@ -137,12 +152,20 @@ class AgyTranscript {
       failure: old.failure,
       approvalOutcome: old.approvalOutcome,
       pendingApproval: old.pendingApproval,
-      meta: old.meta,
+      meta: _mergeMeta(old.meta, meta),
     );
   }
 
   /// The host asked about this call: the row says it is waiting, without
   /// offering any approval control of its own (the card does that once).
+  /// Keeps both halves of a tool row's metadata when a later update only carries one of them.
+  static Object? _mergeMeta(Object? old, Object? fresh) {
+    if (fresh == null) return old;
+    if (old is! Map) return fresh;
+    return <String, Object?>{...<String, Object?>{for (final MapEntry<Object?, Object?> e in old.entries) '${e.key}': e.value}, ...(fresh as Map<String, Object?>)}
+      ..removeWhere((String key, Object? value) => value == null);
+  }
+
   void markToolAwaiting(String callId) => _setToolStatus(callId, ToolStatus.awaitingApproval);
 
   void markToolRunning(String callId) => _setToolStatus(callId, ToolStatus.running);
