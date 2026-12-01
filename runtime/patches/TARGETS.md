@@ -62,6 +62,20 @@ Android 不接受 OHOS 最终摘要。对被排除的 OHOS diff，如果它触�
 
 原 `--out` 仍输出补丁名 JSON 数组，以兼容 runtime manifest。新的 `--target-report` 记录目标、选中/排除集合，以及只由选中 patch 字节、该版本 pins 和对应 companion 形成的 `inputSha256`。Android 构建 recipe 使用这个字段代替对整个 patches 目录取摘要；单独修改未选 OHOS 补丁不会改变这一段 Android 输入指纹。构建脚本和 patcher 自身仍保留原有的 recipe 哈希，不能因此推断整个旧 runtime 归档相同。
 
+### 按版本补丁形态（0.2.2-rc.5 起）
+
+版本差异有两个出口，都只影响该版本：
+
+1. `runtime/patches/versions/<version>/<name>.diff` —— 该版本用这个形态取代同名基础 diff。
+   `series` 与 `targetSets` 不变（名字仍是补丁名），`patch-dsh` 读哪个文件由 `--dsh-version`
+   决定；基础文件继续服务它原本的版本（rc.1/rc.4），所以老版本逐字节不变。
+2. hunk 头的第三个标记 `dsh-app:substring` —— 该 hunk 的锚点是一行**内部**的文本片段，
+   而不是整行（rc.5 的 `dsh-client-ui-*` bundle 被压成 40–200 KB 单行）。约束不放松：
+   片段在全文件里必须恰好出现一次，文件两侧仍以整文件 sha256 pin 记；解析器只认这一个标记，
+   其他标记（含 `dsh-app:` 前缀拼错的）都报错。
+
+路径改名用 `pins.pathMap`（见上节），不复制 diff、也不改内容。
+
 ## 按版本退役（0.2.2-rc.5 起）
 
 上游版本可能自己实现了某个补丁的行为，或把文件改到整行 hunk 无法锚定（例如 rc.5 把

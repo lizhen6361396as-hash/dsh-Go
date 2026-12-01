@@ -2975,14 +2975,15 @@
       }
     }
   },
+  "pathMap": {
+    "0.2.2-rc.5": {
+      "tool-schema-keyword-types.diff": {
+        "node_modules/@deepseek-ai/dsh-tools/lib/shared-DTdn5dXO.js": "node_modules/@deepseek-ai/dsh-tools/lib/shared-DGx6D7zk.js"
+      }
+    }
+  },
   "retired": {
     "0.2.2-rc.5": {
-      "input-trigger-source-recovery.diff": {
-        "files": {
-          "node_modules/@deepseek-ai/dsh-client-ui-input-trigger/lib/client.js": "8e70bf8380ac3940c6c78adea164d54b921f24ae8237be5f761a2a6ce461b296"
-        },
-        "reason": "Re-admit trigger sources dropped by an earlier failure. rc.5 ships this plugin's client bundle minified into single 40-200 KB lines (the target sits inside a 67 KB line), so a whole-line strict hunk cannot anchor there; porting needs a substring-anchor patch form or a re-implementation in the dsh-go bridge client row. rc.5 has no equivalent, so this is a feature gap, not an adaptation."
-      },
       "office-converter-lazy.diff": {
         "absent": [
           "node_modules/@deepseek-ai/dsh-office-to-pdf/lib/index.js"
@@ -3009,46 +3010,14 @@
           "node_modules/@deepseek-ai/dsh-tools/lib/shared-DTdn5dXO.js"
         ],
         "files": {},
-        "reason": "rc.5 renamed dsh-tools' internal chunk shared-DTdn5dXO.js to shared-DGx6D7zk.js. Two of these four hunks still match the new chunk byte-for-byte and two need re-anchoring, so the fix is a per-version path map rather than a content change; until pins can record that map, the renamed chunk stays exactly as shipped."
-      },
-      "tool-schema-keyword-types.diff": {
-        "absent": [
-          "node_modules/@deepseek-ai/dsh-tools/lib/shared-DTdn5dXO.js"
-        ],
-        "files": {},
-        "reason": "rc.5 renamed dsh-tools' internal chunk shared-DTdn5dXO.js to shared-DGx6D7zk.js. Two of these four hunks still match the new chunk byte-for-byte and two need re-anchoring, so the fix is a per-version path map rather than a content change; until pins can record that map, the renamed chunk stays exactly as shipped."
-      },
-      "tool-schema-local-intrinsic-identity.diff": {
-        "absent": [
-          "node_modules/@deepseek-ai/dsh-tools/lib/shared-DTdn5dXO.js"
-        ],
-        "files": {},
-        "reason": "rc.5 renamed dsh-tools' internal chunk shared-DTdn5dXO.js to shared-DGx6D7zk.js. Two of these four hunks still match the new chunk byte-for-byte and two need re-anchoring, so the fix is a per-version path map rather than a content change; until pins can record that map, the renamed chunk stays exactly as shipped."
+        "reason": "rc.5 already states the intrinsic source check as a template literal (`function ${name}() { [native code] }`), which is what this patch was reaching for in rc.1; applying it would downgrade that line back to the explicit Object/Array conditional, so the new chunk (sha256 1ab4302fb7f04957889d89217f6bbd269cc3fbaf3a1e9163502318b24b3db022) is left exactly as shipped."
       },
       "tool-schema-rule-pair-fields.diff": {
         "absent": [
           "node_modules/@deepseek-ai/dsh-tools/lib/shared-DTdn5dXO.js"
         ],
         "files": {},
-        "reason": "rc.5 renamed dsh-tools' internal chunk shared-DTdn5dXO.js to shared-DGx6D7zk.js. Two of these four hunks still match the new chunk byte-for-byte and two need re-anchoring, so the fix is a per-version path map rather than a content change; until pins can record that map, the renamed chunk stays exactly as shipped."
-      },
-      "web-composer-mobile-newline.diff": {
-        "files": {
-          "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js": "3d166eab312749bf8c528dd7d26d95340df75a27fec668b3510e4558fe9b343b"
-        },
-        "reason": "Mobile Enter must insert a newline instead of sending. rc.5 ships this plugin's client bundle minified into single 40-200 KB lines (the target sits inside a 67 KB line), so a whole-line strict hunk cannot anchor there; porting needs a substring-anchor patch form or a re-implementation in the dsh-go bridge client row. rc.5 has no equivalent, so this is a feature gap, not an adaptation."
-      },
-      "web-empty-reply-notice.diff": {
-        "files": {
-          "node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js": "eef53e82b8cd584d2f0e543a4a93395f9d90df3bba1218891bd99d07d788de5c"
-        },
-        "reason": "Completed-turn-without-reply notice plus its two zh/en i18n strings. rc.5 ships this plugin's client bundle minified into single 40-200 KB lines (the target sits inside a 67 KB line), so a whole-line strict hunk cannot anchor there; porting needs a substring-anchor patch form or a re-implementation in the dsh-go bridge client row. rc.5 has no equivalent, so this is a feature gap, not an adaptation."
-      },
-      "web-search-key-write-result.diff": {
-        "files": {
-          "node_modules/@deepseek-ai/dsh-client-ui-settings-web-search/lib/client.js": "ec02a8103f81a027dff31623be04bdc130a33395f3e25cc993b2d43b567d3d15"
-        },
-        "reason": "Only an acknowledged credentials.set counts as a written web-search key. rc.5 ships this plugin's client bundle minified into single 40-200 KB lines (the target sits inside a 67 KB line), so a whole-line strict hunk cannot anchor there; porting needs a substring-anchor patch form or a re-implementation in the dsh-go bridge client row. rc.5 has no equivalent, so this is a feature gap, not an adaptation."
+        "reason": "rc.5 inlined the keyword table: the loop is now `for (const [key, types] of Object.entries({\u2026}))` (the KEYWORD_TYPES constant is gone), so the index-destructuring fix has no single line to change. The reworked validator at node_modules/@deepseek-ai/dsh-tools/lib/shared-DGx6D7zk.js (sha256 1ab4302fb7f04957889d89217f6bbd269cc3fbaf3a1e9163502318b24b3db022) is left exactly as shipped; re-checking the rule-pair path against it is a review task, not a mechanical port."
       },
       "zzzzzzzzzz-agent-team-input-recovery.diff": {
         "absent": [

@@ -1,9 +1,15 @@
 # DSH 0.2.2-rc.1: exact-session recall admission, retirement and history quarantine.
 --- a/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js
-@@ -3,1 +3,1 @@
+@@ -3,7 +3,7 @@
+ import z from "@deepseek-ai/schemastery";
+ import { brandString } from "@deepseek-ai/dsh-brand";
+ import { AgentModel, agentEvents, assembleContextFor, modelSelectionProjectionDefinition } from "@deepseek-ai/dsh-agent";
 -import { AssistantStreamAccumulator, BlockAssembler, LlmAttemptId, LlmError, createAssistantMessage, createDeveloperMessage, createSystemMessage, createUserMessage, errorChain, markAgentLoopRequest } from "@deepseek-ai/dsh-llm";
 +import { dshGoRecall, AssistantStreamAccumulator, BlockAssembler, LlmAttemptId, LlmError, createAssistantMessage, createDeveloperMessage, createSystemMessage, createUserMessage, errorChain, markAgentLoopRequest } from "@deepseek-ai/dsh-llm";
+ import { SessionLogOffset, SessionPreparation, ToolCallRecovery, canonicalHeader, headerEquals, interruptedTurnClosers, isReplacementSurfaceEvent } from "@deepseek-ai/dsh-session";
+ import { SessionPersistenceNotFoundError } from "@deepseek-ai/dsh-session-persistence";
+ import { assertNever, deepFreeze } from "@deepseek-ai/dsh-util-values";
 @@ -576,6 +576,7 @@
  		};
  		this.runtimeContext = new RuntimeContextProjection(this.ctx, session);
@@ -20,12 +26,14 @@
  		if (this.dshGoDeleting) throw new Error("session is being deleted");
  		this.loopCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(this.id);
  		// Restore older claims before accepting another wake.
-@@ -648,4 +650,5 @@
+@@ -648,6 +650,7 @@
+ 	*   the inbox insertion so a reentrant cancel cannot reclassify it.
+ 	*/
  	wakeDriver(wakeAfterAbort = false) {
 +		dshGoRecall.guardSession(this.loopCtx, { sessionId: this.id, agent: this, operation: "wake" });
- 		if (this.lifetimeSignal.aborted) return;
  		if (this.dshGoDeleting) throw new Error("session is being deleted");
  		this.loopCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(this.id);
+ 		if (this.phase.kind !== "idle") {
 @@ -716,6 +719,7 @@
  		if (this.phase.kind !== "running") throw new Error(`agent "${this.id}": pre-step outside running phase`);
  		const signal = this.phase.abort.signal;
@@ -159,9 +167,15 @@
  		provider: config.summarizationProvider,
 --- a/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js
-@@ -1,1 +1,1 @@
--import { APP_IDENTITY, IMAGE_OFFLOAD_REQUIRED_CODE, LlmAdapter, LlmError, ProviderRequestId, ReasoningEffortId, RetryPolicySchema, ToolCallId, assertUsableApiKey, attributionHeaders, contentHasImage, errorChain, isContextWindowExceededError, isQuotaExceededError, offloadedImageText, projectOffloadedImages, requestImageHandleText, requiredImageOffload, resolveImageAttachmentAccess, resolveRetryPolicy, textOnlyImageText } from "@deepseek-ai/dsh-llm";
-+import { dshGoRecall, APP_IDENTITY, IMAGE_OFFLOAD_REQUIRED_CODE, LlmAdapter, LlmError, ProviderRequestId, ReasoningEffortId, RetryPolicySchema, ToolCallId, assertUsableApiKey, attributionHeaders, contentHasImage, errorChain, isContextWindowExceededError, isQuotaExceededError, offloadedImageText, projectOffloadedImages, requestImageHandleText, requiredImageOffload, resolveImageAttachmentAccess, resolveRetryPolicy, textOnlyImageText } from "@deepseek-ai/dsh-llm";
+@@ -1,7 +1,7 @@
+ import z from "@deepseek-ai/schemastery";
+ import { isVolatile } from "@deepseek-ai/cosmokit";
+ import { assertNever, deepEqualJson } from "@deepseek-ai/dsh-util-values";
+-import { APP_IDENTITY, IMAGE_OFFLOAD_REQUIRED_CODE, LlmAdapter, LlmError, ProviderRequestId, ReasoningEffortId, RetryPolicySchema, ToolCallId, attributionHeaders, contentHasImage, errorChain, isContextWindowExceededError, isQuotaExceededError, offloadedImageText, projectOffloadedImages, requestImageHandleText, requiredImageOffload, resolveImageAttachmentAccess, resolveRetryPolicy, textOnlyImageText } from "@deepseek-ai/dsh-llm";
++import { dshGoRecall, APP_IDENTITY, IMAGE_OFFLOAD_REQUIRED_CODE, LlmAdapter, LlmError, ProviderRequestId, ReasoningEffortId, RetryPolicySchema, ToolCallId, attributionHeaders, contentHasImage, errorChain, isContextWindowExceededError, isQuotaExceededError, offloadedImageText, projectOffloadedImages, requestImageHandleText, requiredImageOffload, resolveImageAttachmentAccess, resolveRetryPolicy, textOnlyImageText } from "@deepseek-ai/dsh-llm";
+ import { MAX_TIMER_DELAY_MS, deadline, idleWatchdog, timeoutOf } from "@deepseek-ai/dsh-timeout";
+ import { ImageVariantId, longEdgeDimensions, requestImageDimensions } from "@deepseek-ai/dsh-attachment";
+ import { createHash } from "node:crypto";
 @@ -2094,6 +2094,7 @@
  });
  /** DeepSeek provider using Messages content and native thinking replay. */
@@ -191,9 +205,10 @@
  import { createRequire } from "node:module";
  import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
  import { assertNever, deepFreeze, snapshotJsonValue } from "@deepseek-ai/dsh-util-values";
-@@ -5,4 +9,212 @@
+@@ -5,6 +9,215 @@
+ import { brandString } from "@deepseek-ai/dsh-brand";
+ import z from "@deepseek-ai/schemastery";
  import { MAX_TIMER_DELAY_MS } from "@deepseek-ai/dsh-timeout";
- import { HarnessError } from "@deepseek-ai/dsh-error";
 +//#region dsh-go companion recall admission
 +// Process-local identities never travel in model-visible request fields.
 +const RECALL_HISTORY_TYPE = "plugin:dsh-go/companion-recall";
@@ -402,8 +417,10 @@
 +	}
 +});
 +//#endregion
++
  //#region lib/types/message.js
  /** Message value types, identity, and immutable construction helpers. */
+ /**
 @@ -1814,6 +2027,7 @@
  				value: _metadata
  			});
@@ -447,9 +464,12 @@
  			return this.ctx.waterfall(this, "llm/stream", options, () => this.adapterStream(options, prepared));
  		}
  	};
-@@ -2436,1 +2653,1 @@
--export { ACCOUNT_QUOTA_EXCEEDED_CODE, APP_IDENTITY, AssistantStreamAccumulator, BlockAssembler, CONTEXT_SUMMARY_MAX_CHARS, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, HarnessError, IMAGE_OFFLOAD_REQUIRED_CODE, INVALID_CREDENTIAL_CODE, LLM_FAILURE_CODES, LlmAdapter, LlmAttemptId, LlmError, LlmRuntime, LlmRuntime as default, MessageId, ProviderRequestId, QUOTA_EXCEEDED_CODE, RETRY_CODE_CHOICES, ReasoningEffortId, RetryPolicySchema, ToolCallId, assembleAssistantStream, assertUsableApiKey, assistantStreamChunks, assistantStreamFirstTokenTime, assistantStreamHasVisibleContent, assistantStreamHasVisibleText, attributionHeaders, boundContextSummary, callConfigEquals, chunkHasVisibleText, contentHasFile, contentHasImage, createAssistantMessage, createDeveloperMessage, createMessage, createSystemMessage, createToolResultMessage, createUserMessage, errorChain, expandAssistantStream, fileHandleText, freezeMessage, isAgentLoopRequest, isContextWindowExceededError, isHarnessError, isQuotaExceededError, isTokenDelta, isVisibleChunk, joinAssistantStreamText, lastAssistantStreamChunk, markAgentLoopRequest, normalizeApiKey, offloadedImageText, projectFilesToText, projectImagesForTextModel, projectOffloadedImages, projectToolUpdates, requestImageHandleText, requiredImageOffload, resolveImageAttachmentAccess, resolveRetryPolicy, runFirstTokenTime, runFirstVisibleTime, textOnlyImageText, userAgent };
-+export { dshGoRecall, ACCOUNT_QUOTA_EXCEEDED_CODE, APP_IDENTITY, AssistantStreamAccumulator, BlockAssembler, CONTEXT_SUMMARY_MAX_CHARS, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, HarnessError, IMAGE_OFFLOAD_REQUIRED_CODE, INVALID_CREDENTIAL_CODE, LLM_FAILURE_CODES, LlmAdapter, LlmAttemptId, LlmError, LlmRuntime, LlmRuntime as default, MessageId, ProviderRequestId, QUOTA_EXCEEDED_CODE, RETRY_CODE_CHOICES, ReasoningEffortId, RetryPolicySchema, ToolCallId, assembleAssistantStream, assertUsableApiKey, assistantStreamChunks, assistantStreamFirstTokenTime, assistantStreamHasVisibleContent, assistantStreamHasVisibleText, attributionHeaders, boundContextSummary, callConfigEquals, chunkHasVisibleText, contentHasFile, contentHasImage, createAssistantMessage, createDeveloperMessage, createMessage, createSystemMessage, createToolResultMessage, createUserMessage, errorChain, expandAssistantStream, fileHandleText, freezeMessage, isAgentLoopRequest, isContextWindowExceededError, isHarnessError, isQuotaExceededError, isTokenDelta, isVisibleChunk, joinAssistantStreamText, lastAssistantStreamChunk, markAgentLoopRequest, normalizeApiKey, offloadedImageText, projectFilesToText, projectImagesForTextModel, projectOffloadedImages, projectToolUpdates, requestImageHandleText, requiredImageOffload, resolveImageAttachmentAccess, resolveRetryPolicy, runFirstTokenTime, runFirstVisibleTime, textOnlyImageText, userAgent };
+@@ -2436,4 +2653,4 @@
+ 	};
+ }
+ //#endregion
+-export { ACCOUNT_QUOTA_EXCEEDED_CODE, APP_IDENTITY, AssistantStreamAccumulator, BlockAssembler, CONTEXT_SUMMARY_MAX_CHARS, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, HarnessError, IMAGE_OFFLOAD_REQUIRED_CODE, INVALID_CREDENTIAL_CODE, LlmAdapter, LlmAttemptId, LlmError, LlmRuntime, LlmRuntime as default, MessageId, ProviderRequestId, QUOTA_EXCEEDED_CODE, ReasoningEffortId, RetryPolicySchema, ToolCallId, assembleAssistantStream, assertUsableApiKey, assistantStreamChunks, assistantStreamFirstTokenTime, assistantStreamHasVisibleContent, assistantStreamHasVisibleText, attributionHeaders, boundContextSummary, callConfigEquals, chunkHasVisibleText, contentHasFile, contentHasImage, createAssistantMessage, createDeveloperMessage, createMessage, createSystemMessage, createToolResultMessage, createUserMessage, errorChain, expandAssistantStream, fileHandleText, freezeMessage, isAgentLoopRequest, isContextWindowExceededError, isHarnessError, isQuotaExceededError, isTokenDelta, isVisibleChunk, joinAssistantStreamText, lastAssistantStreamChunk, markAgentLoopRequest, normalizeApiKey, offloadedImageText, projectFilesToText, projectImagesForTextModel, projectOffloadedImages, projectToolUpdates, requestImageHandleText, requiredImageOffload, resolveImageAttachmentAccess, resolveRetryPolicy, runFirstTokenTime, runFirstVisibleTime, textOnlyImageText, userAgent };
++export { dshGoRecall, ACCOUNT_QUOTA_EXCEEDED_CODE, APP_IDENTITY, AssistantStreamAccumulator, BlockAssembler, CONTEXT_SUMMARY_MAX_CHARS, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, HarnessError, IMAGE_OFFLOAD_REQUIRED_CODE, INVALID_CREDENTIAL_CODE, LlmAdapter, LlmAttemptId, LlmError, LlmRuntime, LlmRuntime as default, MessageId, ProviderRequestId, QUOTA_EXCEEDED_CODE, ReasoningEffortId, RetryPolicySchema, ToolCallId, assembleAssistantStream, assertUsableApiKey, assistantStreamChunks, assistantStreamFirstTokenTime, assistantStreamHasVisibleContent, assistantStreamHasVisibleText, attributionHeaders, boundContextSummary, callConfigEquals, chunkHasVisibleText, contentHasFile, contentHasImage, createAssistantMessage, createDeveloperMessage, createMessage, createSystemMessage, createToolResultMessage, createUserMessage, errorChain, expandAssistantStream, fileHandleText, freezeMessage, isAgentLoopRequest, isContextWindowExceededError, isHarnessError, isQuotaExceededError, isTokenDelta, isVisibleChunk, joinAssistantStreamText, lastAssistantStreamChunk, markAgentLoopRequest, normalizeApiKey, offloadedImageText, projectFilesToText, projectImagesForTextModel, projectOffloadedImages, projectToolUpdates, requestImageHandleText, requiredImageOffload, resolveImageAttachmentAccess, resolveRetryPolicy, runFirstTokenTime, runFirstVisibleTime, textOnlyImageText, userAgent };
 --- a/node_modules/@deepseek-ai/dsh-session-title-llm/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-title-llm/lib/index.js
 @@ -1,3 +1,5 @@
@@ -485,13 +505,16 @@
  	const prefix = events.slice(0, boundary + 1);
  	prefix.push({
  		type: "session/end-seed",
-@@ -1359,3 +1360,6 @@
+@@ -1359,6 +1360,9 @@
+ * @typert object
+ */
  var Session = class Session {
 +	#dshGoRecallHistory = false;
 +	get dshGoRecallHistory() { return this.#dshGoRecallHistory; }
 +	get dshGoRecallVersion() { return 1; }
  	log = [];
- 	batchPublication;
+ 	/** Single incremental owner of surface acceptance and projection state. */
+ 	surfaceManager;
 @@ -1447,6 +1451,7 @@
  				throw new Error(`invalid seed event at index ${index}: ${error instanceof Error ? error.message : "invalid surface metadata"}`);
  			}
@@ -588,9 +611,14 @@
  	constructor(ctx, maxParallel = () => 10) {
 --- a/node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js
 +++ b/node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js
-@@ -1,1 +1,1 @@
+@@ -1,6 +1,6 @@
+ import { a as ToolNotFoundError, m as ToolBatchExecutionError, n as TOOL_ABORTED, o as ToolOutputError, p as validateJsonSchemaValue, r as TOOL_ABORTED_BEFORE_DISPATCH } from "./shared-DTdn5dXO.js";
+ import { scopeTarget } from "@deepseek-ai/dsh-scope";
 -import { HarnessError, createToolResultMessage } from "@deepseek-ai/dsh-llm";
 +import { dshGoRecall, HarnessError, createToolResultMessage } from "@deepseek-ai/dsh-llm";
+ import { assertNever, deepFreeze, snapshotJsonValue } from "@deepseek-ai/dsh-util-values";
+ import { randomUUID } from "node:crypto";
+ import { emitAgentEvent } from "@deepseek-ai/dsh-agent";
 @@ -273,6 +273,7 @@
  * for complete calls, including a single-call batch.
  */

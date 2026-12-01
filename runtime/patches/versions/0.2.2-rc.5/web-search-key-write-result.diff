@@ -1,0 +1,5 @@
+--- a/node_modules/@deepseek-ai/dsh-client-ui-settings-web-search/lib/client.js
++++ b/node_modules/@deepseek-ai/dsh-client-ui-settings-web-search/lib/client.js
+@@ -1,1 +1,1 @@ dsh-app:substring
+-async writeKey(value){const ref=this.savingRef;await this.ctx.remote.credentials.set(ref,value);return(await this.readCredential(ref))?.[ref]?.configured??false}
++async writeKey(value){const ref=this.savingRef;const result=await this.ctx.remote.credentials.set(ref,value);if(!result.ok)return false;return(await this.readCredential(ref))?.[ref]?.configured??false}

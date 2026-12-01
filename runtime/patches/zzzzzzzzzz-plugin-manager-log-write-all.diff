@@ -9,7 +9,8 @@
  			await log.close();
  			options.onOutput?.(active, "stderr");
  			const bytes = Buffer.from(active);
-@@ -766,6 +766,6 @@
+@@ -766,7 +766,7 @@
+ 		const incompatible = [];
  		const rejected = async (warnings, restoration) => {
  			const diagnostic = `\ndsh: installation rejected: ${warnings.join("\n")}\ndsh: ${restoration}.\n`;
 -			await log.write(diagnostic);
@@ -89,14 +90,15 @@
              await log.close();
              options.onOutput?.(active, 'stderr');
              const bytes = Buffer.from(active);
-@@ -356,6 +356,6 @@
+@@ -356,7 +356,7 @@
+         const incompatible = [];
+         const rejected = async (warnings, restoration) => {
              const diagnostic = `\ndsh: installation rejected: ${warnings.join('\n')}\ndsh: ${restoration}.\n`;
 -            await log.write(diagnostic);
 +            await log.writeFile(diagnostic);
              options.onOutput?.(diagnostic, 'stderr');
              append(Buffer.from(diagnostic));
              await log.close();
-             return { exitCode: 1, output: output.toString('utf8'), truncated, logPath, incompatible };
 @@ -427,7 +427,7 @@
                  for await (const chunk of stream) {
                      armIdle();

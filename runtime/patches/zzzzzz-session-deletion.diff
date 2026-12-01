@@ -127,6 +127,7 @@
  		const resolvedTarget = wakingAfterAbort ? "next-turn" : target;
  		this.inbox.splice(resolvedTarget, Infinity, 0, [message]);
 @@ -584,6 +586,8 @@
+ 		if (this.phase.kind !== "idle") this.phase.abort.abort(cause);
  	}
  	runMaintenance(job) {
 +		if (this.dshGoDeleting) throw new Error("session is being deleted");
@@ -134,17 +135,20 @@
  		if (this.phase.kind !== "idle") throw new Error(`agent "${this.id}" already has active work`);
  		const done = Promise.withResolvers();
  		const maintenance = {
- 			kind: "maintenance",
 @@ -616,6 +620,8 @@
+ 	*   the inbox insertion so a reentrant cancel cannot reclassify it.
+ 	*/
  	wakeDriver(wakeAfterAbort = false) {
- 		if (this.lifetimeSignal.aborted) return;
 +		if (this.dshGoDeleting) throw new Error("session is being deleted");
 +		this.loopCtx.get("sessionPersistence")?.dshGoDeletion?.assertAdmit(this.id);
  		if (this.phase.kind !== "idle") {
  			if (abortedCancelCause(this.phase.abort.signal)?.kind !== "disposed" && (this.phase.kind === "maintenance" || wakeAfterAbort)) this.phase.wakeRequested = true;
  			return;
- 		}
-@@ -1452,3 +1458,14 @@
+@@ -1452,6 +1458,18 @@
+ 	* @param options - acquired Session/write handle, loop options, start source, parent Agent, setup, and cancellation.
+ 	* @returns the initialized Agent and its shared disposer.
+ 	*/
++	dshGoDeletionVersion = 2;
 +	async dshGoDisposeForDeletion(id, options) {
 +		const agent = this.runtime.ctx.agents.get(id);
 +		if (agent === void 0) return;
@@ -157,7 +161,7 @@
 +		await agent.dshGoDispose();
 +	}
  	async initializeAgent(ownerCtx, options) {
- 		const { session, agentOptions, source, stored, setup, signal: callerSignal } = options;
+ 		const { session, agentOptions, source, stored, setup, signal: callerSignal, parentAgent } = options;
  		const id = session.id;
 @@ -1518,6 +1536,8 @@
  		};

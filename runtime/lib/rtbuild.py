@@ -299,8 +299,18 @@ def cmd_patch_dynstr(args):
 # ---------------------------------------------------------------------------
 # DSH source patches (runtime/patches): strict unified diffs, pinned per DSH version
 # ---------------------------------------------------------------------------
+SUBSTRING_ANCHOR = "dsh-app:substring"
+
+
 def parse_unified_diff(text):
-    """[(relpath, [(old_lines, new_lines)])] for a plain unified diff (a/ b/ prefixes, no fuzz)."""
+    """[(relpath, [(old_lines, new_lines)])] for a plain unified diff (a/ b/ prefixes, no fuzz).
+
+    A hunk header may carry one extra token, `dsh-app:substring`, which marks a hunk whose
+    anchor is a text span *inside* a line instead of whole lines. rc.5's client bundles are
+    minified into single 40-200 KB lines, where a whole-line anchor would have to quote the
+    whole line; the span form keeps the anchors short and is just as strict: the block must
+    still occur exactly once, and the file is still pinned by its whole-file sha256 on both
+    sides. Every other hunk keeps the whole-line contract."""
     files, cur, lines = [], None, text.splitlines(keepends=True)
     i = 0
     while i < len(lines):
@@ -320,8 +330,13 @@ def parse_unified_diff(text):
         if line.startswith("@@"):
             if cur is None:
                 raise ValueError("hunk before file header at line %d" % (i + 1))
-            head = line.split("@@")[1].split()
-            counts = [int(r.split(",")[1]) if "," in r else 1 for r in head]   # "-a,b +c,d"
+            parts = line.split("@@")
+            counts = [int(r.split(",")[1]) if "," in r else 1 for r in parts[1].split()]   # "-a,b +c,d"
+            tail = parts[2].split() if len(parts) > 2 else []          # git also puts a context line here
+            mode = tail[0] if tail and tail[0] == SUBSTRING_ANCHOR else ""
+            stray = [t for t in tail if t.startswith("dsh-app:")]
+            if stray and mode != SUBSTRING_ANCHOR:
+                raise ValueError("unknown hunk mode %r at line %d in %s" % (stray[0], i + 1, cur[0]))
             left_old, left_new = counts
             old, new = [], []
             i += 1
@@ -350,7 +365,12 @@ def parse_unified_diff(text):
                     raise ValueError("bad hunk line %d in %s: %r" % (i, cur[0], body[:40]))
             if left_old or left_new:
                 raise ValueError("hunk line counts do not match its header in %s" % cur[0])
-            cur[1].append(("".join(old), "".join(new)))
+            old, new = "".join(old), "".join(new)
+            if mode == SUBSTRING_ANCHOR:
+                # The span is not a whole line: its last line has no newline inside the file.
+                old = old[:-1] if old.endswith("\n") else old
+                new = new[:-1] if new.endswith("\n") else new
+            cur[1].append((old, new))
             continue
         i += 1
     return files
@@ -365,6 +385,21 @@ def apply_hunks(data, hunks, label):
                              "re-vet the patch" % (label, n, count))
         data = data.replace(old, new, 1)
     return data
+
+
+def patch_file(directory, name, version=None):
+    """The diff to use for one patch at one DSH version.
+
+    A patch applies unchanged across versions while its context still matches. When a version
+    changes a file past that (minified bundles, rewritten declarations), the reviewed form for
+    that version lives in `versions/<version>/<name>` and only that version reads it; the base
+    file keeps applying to the versions it was written for. No version-specific form may exist
+    without being listed here, so a stale variant cannot shadow a patch silently."""
+    if version is not None:
+        variant = os.path.join(directory, "versions", version, name)
+        if os.path.isfile(variant):
+            return variant
+    return os.path.join(directory, name)
 
 
 def patch_names(patches):
@@ -420,23 +455,69 @@ def select_dsh_patches(pins, directory, target):
 
 def dsh_patch_inputs(pins, directory, names, target, version):
     inputs = {"schema": 1, "target": target, "dshVersion": version, "patches": []}
-    retired, retired_files = dsh_retirements(pins, directory, names, version)
+    paths = dsh_path_map(pins, directory, names, version)
+    retired, retired_files = dsh_retirements(pins, directory, names, version, paths)
     for name in names:
         if name in retired:
             inputs["patches"].append({"name": name,
-                "sha256": hashlib.sha256(open(os.path.join(directory, name), "rb").read()).hexdigest(),
+                "sha256": hashlib.sha256(open(patch_file(directory, name, version), "rb").read()).hexdigest(),
                 "retired": retired[name]})
             continue
         inputs["patches"].append({"name": name,
-            "sha256": hashlib.sha256(open(os.path.join(directory, name), "rb").read()).hexdigest(),
+            "sha256": hashlib.sha256(open(patch_file(directory, name, version), "rb").read()).hexdigest(),
             "pins": pins["patches"][name][version]})
         if name in retired_files:
             inputs["patches"][-1]["retiredFiles"] = retired_files[name]
+        if name in paths:
+            inputs["patches"][-1]["pathMap"] = paths[name]
     if "zzzzzz-session-deletion.diff" in names:
         source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "session-deletion", "core.mjs")
         inputs["companionSha256"] = hashlib.sha256(open(source, "rb").read()).hexdigest()
     encoded = json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()
     return inputs, hashlib.sha256(encoded).hexdigest()
+
+
+def dsh_path_map(pins, directory, names, version):
+    """Per-version path targets: {patch: {shipped path in the diff: path in this DSH version}}.
+
+    Upstream occasionally renames an internal file (rc.5 renamed dsh-tools' bundled chunk
+    shared-DTdn5dXO.js to shared-DGx6D7zk.js). The change is a rename, not a content edit, so
+    the diff keeps the path of the version it was written for and this map supplies the path
+    the same hunks address in the newer version. Only that version uses the map; every other
+    version keeps its own pins and file list untouched."""
+    table = pins.get("pathMap", {})
+    if not isinstance(table, dict):
+        sys.exit("pins.json pathMap must map DSH version -> patch -> {from: to}")
+    per_version = table.get(version) or {}
+    if not isinstance(per_version, dict):
+        sys.exit("pins.json pathMap[%s] must map patch -> {from: to}" % version)
+    unknown = set(per_version) - set(names)
+    if unknown:
+        sys.exit("pathMap %s names patches outside this target: %s" % (version, sorted(unknown)))
+    mapping = {}
+    for name, pairs in per_version.items():
+        if not isinstance(pairs, dict) or not pairs:
+            sys.exit("pathMap %s %s must map at least one path" % (version, name))
+        paths = [rel for rel, _ in parse_unified_diff(open(os.path.join(directory, name), encoding="utf-8").read())]
+        resolved = {}
+        for old, new in pairs.items():
+            if old not in paths:
+                sys.exit("pathMap %s %s: %s is not a file this diff touches" % (version, name, old))
+            if not isinstance(new, str) or not new or new.startswith("/") or ".." in new.split("/"):
+                sys.exit("pathMap %s %s: unsafe target path %r" % (version, name, new))
+            if new in resolved.values():
+                sys.exit("pathMap %s %s: two files map to %s" % (version, name, new))
+            resolved[old] = new
+        mapped = [resolved.get(rel, rel) for rel in paths]
+        if len(set(mapped)) != len(mapped):
+            sys.exit("pathMap %s %s: mapped paths collide" % (version, name))
+        mapping[name] = resolved
+    return mapping
+
+
+def retarget(hunks, mapping):
+    """Return (rel, hunks) pairs with this version's paths substituted."""
+    return [(mapping.get(rel, rel), h) for rel, h in hunks]
 
 
 def _retirement_reason(entry, where):
@@ -458,7 +539,7 @@ def _retirement_reason(entry, where):
     return entry
 
 
-def dsh_retirements(pins, directory, names, version):
+def dsh_retirements(pins, directory, names, version, paths=None):
     """Patches (or single files of a patch) this DSH version must not receive.
 
     Upstream can ship the behaviour first, or change a file past what a whole-line hunk can
@@ -479,13 +560,15 @@ def dsh_retirements(pins, directory, names, version):
             entry = _retirement_reason(entry, "retired %s %s" % (version, name))
             if parsed is None:
                 parsed = {}
-            paths = parsed.get(name)
-            if paths is None:
-                paths = sorted(rel for rel, _ in parse_unified_diff(open(os.path.join(directory, name), encoding="utf-8").read()))
-                parsed[name] = paths
-            if sorted(list(entry["files"]) + list(entry.get("absent", []))) != paths:
+            seen_paths = parsed.get(name)
+            if seen_paths is None:
+                seen_paths = sorted(rel for rel, _ in retarget(
+                    parse_unified_diff(open(patch_file(directory, name, version), encoding="utf-8").read()),
+                    (paths or {}).get(name, {})))
+                parsed[name] = seen_paths
+            if sorted(list(entry["files"]) + list(entry.get("absent", []))) != seen_paths:
                 sys.exit("retired %s %s: the record must name exactly the files this diff touches (%s)"
-                         % (version, name, ", ".join(paths)))
+                         % (version, name, ", ".join(seen_paths)))
             if version in pins["patches"].get(name, {}):
                 sys.exit("retired %s %s: it still has pins for this version; remove them first" % (version, name))
             retired[name] = entry
@@ -497,14 +580,16 @@ def dsh_retirements(pins, directory, names, version):
             sys.exit("retiredFiles %s %s must map file -> record" % (version, name))
         if parsed is None:
             parsed = {}
-        paths = parsed.get(name)
-        if paths is None:
-            paths = sorted(rel for rel, _ in parse_unified_diff(open(os.path.join(directory, name), encoding="utf-8").read()))
-            parsed[name] = paths
+        seen_paths = parsed.get(name)
+        if seen_paths is None:
+            seen_paths = sorted(rel for rel, _ in retarget(
+                parse_unified_diff(open(patch_file(directory, name, version), encoding="utf-8").read()),
+                (paths or {}).get(name, {})))
+            parsed[name] = seen_paths
         cleaned = {}
         for rel, entry in files.items():
             entry = _retirement_reason(entry, "retiredFiles %s %s %s" % (version, name, rel))
-            if rel not in paths:
+            if rel not in seen_paths:
                 sys.exit("retiredFiles %s %s: %s is not a file this diff touches" % (version, name, rel))
             if len(entry["files"]) != 1 or rel not in entry["files"]:
                 sys.exit("retiredFiles %s %s %s: the record must name only that file" % (version, name, rel))
@@ -532,13 +617,15 @@ def cmd_patch_dsh(args):
     pins = json.load(open(pins_path)) if os.path.isfile(pins_path) else {}
     names, all_names = select_dsh_patches(pins, args.patches, args.target)
     print("DSH patch target: %s; selected %d of %d declared patches" % (args.target, len(names), len(all_names)))
-    retired, retired_files = dsh_retirements(pins, args.patches, names, args.dsh_version)
+    paths = dsh_path_map(pins, args.patches, names, args.dsh_version)
+    retired, retired_files = dsh_retirements(pins, args.patches, names, args.dsh_version, paths)
     for name, entry in sorted(retired.items()):
         print("%s: retired for DSH %s (%s)" % (name, args.dsh_version, entry["reason"]))
     for name, files in sorted(retired_files.items()):
         for rel, entry in sorted(files.items()):
             print("%s: %s retired for DSH %s (%s)" % (name, rel, args.dsh_version, entry["reason"]))
-    parsed = {name: parse_unified_diff(open(os.path.join(args.patches, name), encoding="utf-8").read())
+    parsed = {name: retarget(parse_unified_diff(open(patch_file(args.patches, name, args.dsh_version), encoding="utf-8").read()),
+                             paths.get(name, {}))
               for name in names if name not in retired}
     # Several independently reviewed patches may touch the same file. Their
     # pins must form one ordered chain, and a fully patched tree is a valid

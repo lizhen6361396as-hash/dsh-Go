@@ -59,7 +59,13 @@ def recipe_inputs(runtime, version):
     # Recreate GNU find/sort/sha256sum over `patches bridge boot direct session-deletion`,
     # with only Android diffs. Documentation and OHOS inputs do not affect an Android
     # image. Keep sha256sum's own filename escaping.
-    paths = {"patches/" + name for name in names}
+    # A version may carry its own reviewed form of a patch; that file replaces the base
+    # one for this version's identity, exactly as patch-dsh reads it.
+    def diff_name(name):
+        variant = "patches/versions/%s/%s" % (version, name)
+        return variant if (runtime / variant).is_file() else "patches/" + name
+
+    paths = {diff_name(name) for name in names}
     paths.update(("patches/pins.json", "patches/series"))
     for directory in ("bridge", "boot", "direct", "session-deletion"):
         root = runtime / directory
