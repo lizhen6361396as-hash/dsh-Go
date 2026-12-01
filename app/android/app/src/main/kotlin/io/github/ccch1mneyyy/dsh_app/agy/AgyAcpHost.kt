@@ -428,8 +428,12 @@ object AgyAcpHost {
                 refusedAnswers++
                 failure(reply.code, "这次授权没有被接受")
             }
-            AgyPermissionReply.Selected -> linkedMapOf("ok" to true, "decision" to "selected", "error" to null)
-            AgyPermissionReply.Rejected -> linkedMapOf("ok" to true, "decision" to "cancelled", "error" to null)
+            // Selected / Rejected: both are "the client answered the agent"; the channel says which.
+            else -> linkedMapOf(
+                "ok" to true,
+                "decision" to if (reply === AgyPermissionReply.Selected) "selected" else "cancelled",
+                "error" to null,
+            )
         }
     }
 
