@@ -22,7 +22,7 @@ class AgyImageContentTest {
     fun imageBlockIsExactlyTheDocumentedShape() {
         val parsed = AgyImageContent.parse(listOf(mapOf("mimeType" to "image/png", "data" to PNG_BASE64)))
         val blocks = (parsed as AgyImageContent.Parsed.Ok).blocks
-        assertEquals(1, blocks.size)
+        assertEquals("one picture, one block", 1, blocks.size)
         val block = blocks[0]
         assertEquals(AgyImageContent.BLOCK_TYPE, block.optString("type"))
         assertEquals("image/png", block.optString("mimeType"))
@@ -44,7 +44,7 @@ class AgyImageContentTest {
         val first = mapOf("mimeType" to "image/png", "data" to PNG_BASE64)
         val second = mapOf("mimeType" to "IMAGE/JPEG", "data" to JPEG_BASE64)
         val blocks = (AgyImageContent.parse(listOf(first, second)) as AgyImageContent.Parsed.Ok).blocks
-        assertEquals(2, blocks.size)
+        assertEquals("two pictures, two blocks", 2, blocks.size)
         assertEquals("image/png", blocks[0].optString("mimeType"))
         assertEquals("the type is compared case-insensitively and sent lowercased", "image/jpeg", blocks[1].optString("mimeType"))
         assertEquals("image", blocks[1].optString("type"))
@@ -52,9 +52,14 @@ class AgyImageContentTest {
 
     @Test
     fun theChannelListAndTheWrappedArrayReadTheSameWay() {
+        // org.json's JSONObject has identity equality, so the records are compared as text: what
+        // matters is the same key order and the same values, not the same instance.
         val fromChannel = AgyImageContent.parse(listOf(mapOf("mimeType" to "image/png", "data" to PNG_BASE64)))
         val wrapped = AgyImageContent.parse(JSONArray().put(JSONObject().put("mimeType", "image/png").put("data", PNG_BASE64)))
-        assertEquals(fromChannel, wrapped)
+        val left = (fromChannel as AgyImageContent.Parsed.Ok).blocks
+        val right = (wrapped as AgyImageContent.Parsed.Ok).blocks
+        assertEquals("one picture, one block", 1, right.size)
+        assertEquals(left[0].toString(), right[0].toString())
     }
 
     @Test
@@ -96,7 +101,7 @@ class AgyImageContentTest {
         val tooMany = List(AgyImageContent.MAX_IMAGES + 1) { one }
         assertTrue(AgyImageContent.parse(tooMany) is AgyImageContent.Parsed.Rejected)
         val fitting = AgyImageContent.parse(tooMany.take(AgyImageContent.MAX_IMAGES))
-        assertEquals(AgyImageContent.MAX_IMAGES, (fitting as AgyImageContent.Parsed.Ok).blocks.size)
+        assertEquals("nine fit, the tenth does not", AgyImageContent.MAX_IMAGES, (fitting as AgyImageContent.Parsed.Ok).blocks.size)
         // `images` as something that is not a list at all is a host-side mistake, not a turn.
         assertTrue(AgyImageContent.parse("image/png") is AgyImageContent.Parsed.Rejected)
     }
@@ -108,7 +113,8 @@ class AgyImageContentTest {
         val rejected = AgyImageContent.parse(listOf(mapOf("mimeType" to "image/png", "data" to data)))
             as AgyImageContent.Parsed.Rejected
         assertTrue(rejected.detail.contains("MB"))
-        assertFalse("the data is never echoed", rejected.detail.length < 200)
+        assertTrue("the refusal is one short sentence", rejected.detail.length < 200)
+        assertFalse("no slice of the base64 is quoted back", rejected.detail.contains("AAA"))
     }
 
     private companion object {

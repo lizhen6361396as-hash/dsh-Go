@@ -25,12 +25,14 @@ DraftAttachment image(String name, int bytes) =>
 void main() {
   group('capability', () {
     test('an agent that said true may take pictures', () {
-      expect(agyImageCapabilityOf(const <String, Object?>{'ok': true, 'promptImages': true}), AgyImageCapability.supported);
-      expect(agyImageCapabilityOf(const <String, Object?>{'ok': true, 'promptImages': true}).canSend, isTrue);
+      const Map<String, Object?> caps = <String, Object?>{'ok': true, 'promptImages': true};
+      expect(agyImageCapabilityOf(caps), AgyImageCapability.supported);
+      expect(agyImageCapabilityOf(caps).canSend, isTrue);
     });
 
     test('false is not a permission', () {
-      final AgyImageCapability capability = agyImageCapabilityOf(const <String, Object?>{'ok': true, 'promptImages': false});
+      const Map<String, Object?> caps = <String, Object?>{'ok': true, 'promptImages': false};
+      final AgyImageCapability capability = agyImageCapabilityOf(caps);
       expect(capability, AgyImageCapability.unsupported);
       expect(capability.canSend, isFalse);
     });
@@ -134,7 +136,9 @@ void main() {
     });
 
     test('a selection is checked as a whole: the batch that fits is kept, the rest is explained', () {
-      final String? problem = draft().addAll(<DraftAttachment>[image('ok.png', 1024), image('huge.png', agyMaxImageBytes + 1)]);
+      final String? problem = draft().addAll(
+        <DraftAttachment>[image('ok.png', 1024), image('huge.png', agyMaxImageBytes + 1)],
+      );
       expect(problem, AgyAttachmentText.tooLarge('huge.png'));
       expect(items().map((DraftAttachment a) => a.name), <String>['ok.png']);
     });
