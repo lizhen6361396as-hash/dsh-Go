@@ -212,7 +212,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   late final _nativeHost = _ChatComposerHost(this);
 
   /// The `@` picker over [_input].
-  late final _mentions = MentionPickerController(
+  ///
+  /// Built on first use, not in [initState]: a page that never draws the composer
+  /// (agy's own conversation, a read-only view) must not pay for it — and, more to
+  /// the point, [dispose] must not *create* it. Constructing it reads providers, and
+  /// a `ref.read` once the element is unmounting is a `StateError`, which is how a
+  /// `late final` field turned "leave the agy page" into a crash.
+  MentionPickerController? _mentionsController;
+  MentionPickerController get _mentions => _mentionsController ??= MentionPickerController(
     input: _input,
     source: () => ref.read(mentionSourceProvider),
     sessionId: () => ref.read(currentSessionProvider),
@@ -820,7 +827,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _input.removeListener(_updateSlashDraft);
     _slashDraft.dispose();
     _input.removeListener(_saveDraft);
-    _mentions.dispose();
+    _mentionsController?.dispose();
     _voice.removeListener(_reportVoice);
     _voice.dispose();
     // The page is gone, and its dictation with it.
