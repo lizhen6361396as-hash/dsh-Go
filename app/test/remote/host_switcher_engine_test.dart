@@ -278,13 +278,16 @@ void main() {
   });
 
   testWidgets('拿折叠的本机换一个勾：收回时主机行带勾，展开后勾回到引擎子行', (WidgetTester tester) async {
-    final SemanticsHandle semantics = tester.ensureSemantics();
+    final semantics = tester.ensureSemantics();
     final ({ProviderContainer container, _Engine engine}) h = await openSheet(
       tester,
       engine: const PiEngineState(shown: ChatEngine.dsh, dshOn: true),
     );
     expect(h.container.read(activeHostProvider).isLocal, isTrue);
-    expect(tester.getSemantics(find.byKey(const ValueKey('engine-row-dsh'))).flagsCollection.isSelected, Tristate.isTrue);
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('engine-row-dsh'))).flagsCollection.isSelected,
+      Tristate.isTrue,
+    );
     expect(tester.getSemantics(localRow).flagsCollection.isSelected, Tristate.isFalse);
 
     // Folded: 本机 itself is the destination, so it is the one mark.
@@ -302,7 +305,10 @@ void main() {
     expect(engineMark('本机 · DSH'), findsOneWidget);
     expect(sheetMark(), findsOneWidget, reason: 'still exactly one');
     expect(tester.getSemantics(localRow).flagsCollection.isSelected, Tristate.isFalse);
-    expect(tester.getSemantics(find.byKey(const ValueKey('engine-row-dsh'))).flagsCollection.isSelected, Tristate.isTrue);
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('engine-row-dsh'))).flagsCollection.isSelected,
+      Tristate.isTrue,
+    );
     // The host choice itself never changed.
     expect(h.container.read(activeHostProvider).isLocal, isTrue);
     semantics.dispose();
