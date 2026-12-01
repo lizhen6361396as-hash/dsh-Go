@@ -199,6 +199,57 @@ class AcpMessagesTest {
         assertTrue(AcpCodec.parse("not json at all") is AcpRecord.Invalid)
     }
 
+    // ---- prompt content blocks: text, and an image the agent claims to take ----
+
+    @Test
+    fun theAgentsImageClaimIsReadAndAnythingElseIsFalse() {
+        fun info(capabilities: JSONObject?): AgyAgentInfo? {
+            val result = JSONObject().put("protocolVersion", 1)
+            if (capabilities != null) result.put("agentCapabilities", capabilities)
+            return AcpMessages.readInitialize(result)
+        }
+        assertTrue(
+            "agy 1.5.21 answers exactly this",
+            info(JSONObject().put("loadSession", true).put("promptCapabilities", JSONObject().put("image", true)))!!.promptImages,
+        )
+        assertFalse(
+            "an agent that did not claim images gets no image block",
+            info(JSONObject().put("promptCapabilities", JSONObject().put("image", false)))!!.promptImages,
+        )
+        assertFalse(
+            "a missing promptCapabilities is not a claim",
+            info(JSONObject().put("loadSession", true))!!.promptImages,
+        )
+        assertFalse(
+            "a non-boolean image field is not a claim",
+            info(JSONObject().put("promptCapabilities", JSONObject().put("image", "yes")))!!.promptImages,
+        )
+    }
+
+    @Test
+    fun aPromptOfTextAndImageKeepsTheTextFirstAndPassesTheBlockThrough() {
+        val image = JSONObject()
+            .put("type", "image")
+            .put("mimeType", "image/png")
+            .put("data", "iVBORw0KGgo=")
+        val params = paramsOf(AcpMessages.prompt(11, "s1", listOf(AcpMessages.textBlock("看图"), image)))
+        val blocks = params.getJSONArray("prompt")
+        assertEquals(2, blocks.length())
+        assertEquals("text", blocks.getJSONObject(0).optString("type"))
+        assertEquals("看图", blocks.getJSONObject(0).optString("text"))
+        assertEquals("image", blocks.getJSONObject(1).optString("type"))
+        assertEquals("image/png", blocks.getJSONObject(1).optString("mimeType"))
+        assertEquals("iVBORw0KGgo=", blocks.getJSONObject(1).optString("data"))
+    }
+
+    @Test
+    fun anImageOnlyPromptCarriesNoEmptyTextBlock() {
+        val image = JSONObject().put("type", "image").put("mimeType", "image/jpeg").put("data", "/9j/4AAQ")
+        val blocks = paramsOf(AcpMessages.prompt(12, "s1", listOf(image))).getJSONArray("prompt")
+        assertEquals("the image is the whole prompt", 1, blocks.length())
+        assertEquals("image", blocks.getJSONObject(0).optString("type"))
+    }
+
     // ---- session selectors: the model picker's wire -------------------------
 
     @Test

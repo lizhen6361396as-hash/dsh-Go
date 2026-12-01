@@ -82,6 +82,10 @@ class AgyController extends ChangeNotifier {
   /// Why the last switch did not happen, in the agent's own words when it gave any.
   String? _modelError;
 
+  /// What the last `session/load` replay actually brought back, for the drawer and the page.
+  int _replayCount = 0;
+  int _replayDropped = 0;
+
   /// The session this page expects to find again. Leaving the page keeps the child (and its
   /// session) alive, so reopening must reattach to that same session instead of stopping it —
   /// the same rule Pi follows when its conversation outlives the screen.
@@ -193,6 +197,18 @@ class AgyController extends ChangeNotifier {
 
   /// The label for [selectedModelId] when the agent listed it; null when it did not.
   String? get selectedModelName => modelOption?.currentName;
+
+  /// How many history steps the last `session/load` replayed into [transcript].
+  int get replayCount => _replayCount;
+
+  /// How many replayed steps did not fit the bound: the page says "only the recent part".
+  int get replayDropped => _replayDropped;
+
+  /// Some of what the agent replayed was dropped by the size bound.
+  ///
+  /// Not the inverse of "the history is complete": an agent may replay less than it has, and this
+  /// flag says only that nothing had to be thrown away on the way in.
+  bool get replayTruncated => _replayDropped > 0;
 
   bool get modelSwitching => _modelSwitching;
 
@@ -688,6 +704,8 @@ class AgyController extends ChangeNotifier {
     _configOptions = const <AgyConfigOption>[];
     _configAnswered = false;
     _modelError = null;
+    _replayCount = 0;
+    _replayDropped = 0;
     _setPhase(AgyPhase.connecting);
     notifyListeners();
     try {
@@ -734,6 +752,8 @@ class AgyController extends ChangeNotifier {
     _configOptions = const <AgyConfigOption>[];
     _configAnswered = false;
     _modelError = null;
+    _replayCount = 0;
+    _replayDropped = 0;
     _setPhase(AgyPhase.connecting);
     notifyListeners();
     try {
@@ -753,6 +773,21 @@ class AgyController extends ChangeNotifier {
       // A reattach shows the **resumed session's** model: the agent's `session/load` answer carries
       // that session's own current values, so nothing the page believed before is reused.
       _adoptConfigOptions(result.configOptions);
+      // The history the agent replayed before answering. It goes through the **same** fold live
+      // updates use, so a replayed chunk and a live one become the same row shape, tool calls keep
+      // their id, and nothing is written twice: the host already stopped buffering when it answered,
+      // so every later update is a genuinely new step. Applied before this method returns, so a
+      // caller may read `transcript` as settled.
+      final AgyLoadReplay? replay = result.replay;
+      _replayCount = 0;
+      _replayDropped = 0;
+      if (replay != null) {
+        for (final AgyUpdate update in replay.items) {
+          _applyUpdate(update);
+        }
+        _replayCount = replay.items.length;
+        _replayDropped = replay.dropped;
+      }
       _setPhase(AgyPhase.ready);
       notifyListeners();
       return true;
@@ -771,30 +806,31 @@ class AgyController extends ChangeNotifier {
   /// was accepted, so the composer only clears a draft that really went out.
   /// [send] keeps the same acceptance rule and returns the turn's outcome for
   /// tests and other callers.
-  bool beginSend(String text) {
-    final String? session = _acceptSend(text);
+  bool beginSend(String text, {List<Map<String, Object?>> images = const <Map<String, Object?>>[]}) {
+    final String? session = _acceptSend(text, images);
     if (session == null) return false;
-    unawaited(_runPrompt(session, text.trim()));
+    unawaited(_runPrompt(session, text.trim(), images));
     return true;
   }
 
-  Future<bool> send(String text) {
-    final String? session = _acceptSend(text);
+  Future<bool> send(String text, {List<Map<String, Object?>> images = const <Map<String, Object?>>[]}) {
+    final String? session = _acceptSend(text, images);
     if (session == null) return Future<bool>.value(false);
-    return _runPrompt(session, text.trim());
+    return _runPrompt(session, text.trim(), images);
   }
 
-  String? _acceptSend(String text) {
+  String? _acceptSend(String text, [List<Map<String, Object?>> images = const <Map<String, Object?>>[]]) {
     if (_disposed || _closing) return null;
     final String trimmed = text.trim();
     final String? session = _sessionId;
-    if (trimmed.isEmpty || session == null || _phase == AgyPhase.busy) return null;
+    // An image with no words is still a prompt; nothing at all is not.
+    if (trimmed.isEmpty && images.isEmpty || session == null || _phase == AgyPhase.busy) return null;
     if (_phase != AgyPhase.ready) {
       transcript.addNotice('error', AgyText.notReady);
       notifyListeners();
       return null;
     }
-    transcript.addUser(trimmed);
+    if (trimmed.isNotEmpty) transcript.addUser(trimmed);
     _turnInFlight = true;
     _setPhase(AgyPhase.busy);
     _error = null;
@@ -804,12 +840,20 @@ class AgyController extends ChangeNotifier {
     return session;
   }
 
-  Future<bool> _runPrompt(String session, String text) async {
+  Future<bool> _runPrompt(
+    String session,
+    String text, [
+    List<Map<String, Object?>> images = const <Map<String, Object?>>[],
+  ]) async {
     String? stopReason;
     bool accepted = true;
     try {
       final AgyCallResult result = AgyCallResult.from(
-        await transport.call('prompt', <String, Object?>{'sessionId': session, 'text': text}),
+        await transport.call('prompt', <String, Object?>{
+          'sessionId': session,
+          'text': text,
+          if (images.isNotEmpty) 'images': images,
+        }),
       );
       if (!result.ok) {
         accepted = false;
@@ -1085,6 +1129,10 @@ class AgyController extends ChangeNotifier {
 
   void _applyUpdate(AgyUpdate update) {
     switch (update) {
+      // A replayed line of the person's. Live prompts never produce this: the person's row is added
+      // before the request goes out, so only history replay can create one here.
+      case AgyUserTextUpdate(:final String text):
+        if (text.trim().isNotEmpty) transcript.addUser(text);
       case AgyTextUpdate(:final String text):
         transcript.appendText(text);
       case AgyThinkingUpdate(:final String text):

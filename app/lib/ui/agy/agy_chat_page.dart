@@ -283,8 +283,16 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
   /// `session/load` (or a page that is not ready) opens the device's own record
   /// read-only, and only a ready host with the capability really resumes.
   Future<void> _openConversation(AgyConversation row) async {
+    final String? before = _agy.sessionId;
     await openAgyConversation(context, ref, row);
     if (!mounted) return;
+    // A replay the host cut short: said once, in the chat's own voice, right after
+    // the switch. `replayTruncated == false` is not a promise of a full history, so
+    // this only ever claims what came back.
+    final String? now = _agy.sessionId;
+    if (now != null && now != before && _agy.replayTruncated) {
+      _toast(AgyText.replayTruncated(_agy.replayCount));
+    }
     // A different conversation starts at its own first row: the key belongs to the
     // thread on screen, and following starts again at its newest line.
     _showJump.value = false;

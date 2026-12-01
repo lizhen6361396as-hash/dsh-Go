@@ -79,16 +79,27 @@ object AcpMessages {
         JSONObject().put("sessionId", sessionId).put("cwd", cwd).put("mcpServers", JSONArray()),
     )
 
-    fun prompt(id: Long, sessionId: String, text: String): String = request(
-        id,
-        METHOD_PROMPT,
-        JSONObject()
-            .put("sessionId", sessionId)
-            .put(
-                "prompt",
-                JSONArray().put(JSONObject().put("type", TEXT_BLOCK).put("text", text)),
-            ),
-    )
+    fun prompt(id: Long, sessionId: String, text: String): String =
+        prompt(id, sessionId, listOf(textBlock(text)))
+
+    /**
+     * One prompt made of several content blocks, in the order the caller built them.
+     *
+     * The text block is [textBlock]; any other block (an image, for example) is built by the caller
+     * and passed through untouched — this function never invents a block type.
+     */
+    fun prompt(id: Long, sessionId: String, content: List<JSONObject>): String {
+        val blocks = JSONArray()
+        content.forEach { blocks.put(it) }
+        return request(
+            id,
+            METHOD_PROMPT,
+            JSONObject().put("sessionId", sessionId).put("prompt", blocks),
+        )
+    }
+
+    /** The one text block this client writes itself (ACP `{type:"text", text}`). */
+    fun textBlock(text: String): JSONObject = JSONObject().put("type", TEXT_BLOCK).put("text", text)
 
     /**
      * `session/set_config_option`: ACP's current way to change one session selector.
@@ -148,7 +159,12 @@ object AcpMessages {
             }
         }
         val agentName = result.optJSONObject("agentInfo")?.optString("name", "")?.ifEmpty { null }
-        return AgyAgentInfo(version, agentName, loadSession, authMethods)
+        // `promptCapabilities.image` is the agent's own claim about what it accepts; both the
+        // camelCase (ACP v1) and the snake_case spelling are read, and anything else is false.
+        val promptCapabilities = capabilities?.optJSONObject("promptCapabilities")
+            ?: capabilities?.optJSONObject("prompt_capabilities")
+        val promptImages = promptCapabilities?.opt("image") == true
+        return AgyAgentInfo(version, agentName, loadSession, authMethods, promptImages)
     }
 
     fun sessionIdOf(params: JSONObject?): String? =

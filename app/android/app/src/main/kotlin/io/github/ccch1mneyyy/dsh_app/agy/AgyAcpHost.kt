@@ -166,6 +166,9 @@ object AgyAcpHost {
         // Resuming only through the client's own `resumeSession`, only for a session the person
         // picked, and only when the agent advertised `session/load`.
         "loadSession" to (lastAgent?.loadSession == true),
+        // What the agent said it accepts in a prompt (ACP `promptCapabilities.image`). False until
+        // an agent claims it: an image block is never built on a guess.
+        "promptImages" to (lastAgent?.promptImages == true),
         // Selectors come from each session's own `configOptions` and are changed with ACP's
         // `session/set_config_option`. No model catalog is kept here: what a session did not
         // advertise is not offered.
@@ -611,10 +614,20 @@ object AgyAcpHost {
     }
 
     /** One prompt for the visible session. The host never composes, edits or replays prompts. */
-    fun prompt(token: Any?, context: Context, sessionId: String?, text: String?): Map<String, Any?> {
+    fun prompt(
+        token: Any?,
+        context: Context,
+        sessionId: String?,
+        text: String?,
+        images: List<Map<String, Any?>> = emptyList(),
+    ): Map<String, Any?> {
         if (!access.canAct(token)) return notOwner()
         val session = live ?: return notRunning()
-        val prompt = text?.takeIf { it.isNotBlank() } ?: return invalid("提示内容为空")
+        val prompt = text?.takeIf { it.isNotBlank() }
+        // A prompt is text, or an image the agent said it accepts, or both — never nothing.
+        val blocks = imageBlocks(session, images)
+        if (blocks == null) return invalid("图片格式不被接受")
+        if (prompt == null && blocks.isEmpty()) return invalid("提示内容为空")
         sessionId?.takeIf { it.isNotBlank() }?.let { expected ->
             // A prompt belongs to the session the person is looking at: a different id is refused,
             // never redirected into whatever session happens to be current.
@@ -622,7 +635,7 @@ object AgyAcpHost {
                 return invalid("会话标识与当前会话不一致")
             }
         }
-        val call = runCatching { session.client.sendPrompt(prompt) }.getOrNull()
+        val call = runCatching { session.client.sendPrompt(prompt ?: "", blocks) }.getOrNull()
             ?: return failure(AgyAcpCodes.STATE, "agy 无法接收提示")
         val turn = (call as? AgyCall.Ok<*>)?.value as? AgyTurn
             ?: return failureOf(call)
@@ -987,6 +1000,31 @@ object AgyAcpHost {
             AgyAcpCodes.STATE -> failure(AgyAcpCodes.CONFIG_UNAVAILABLE, message)
             else -> failure(code ?: AgyAcpCodes.STATE, message)
         }
+    }
+
+    /**
+     * The `{type:"image", mimeType, data}` blocks for one prompt, or **null** when the request cannot
+     * be honoured (the agent never claimed images, or an entry is not a `{mimeType, data}` pair).
+     *
+     * Nothing is transcoded, resized or sniffed here: the bytes are the caller's, passed through
+     * exactly. A refusal never echoes the image: the channel only ever says "not accepted".
+     */
+    private fun imageBlocks(session: Session, images: List<Map<String, Any?>>): List<JSONObject>? {
+        if (images.isEmpty()) return emptyList()
+        if (lastAgent?.promptImages != true) return null
+        val blocks = ArrayList<JSONObject>(images.size)
+        for (image in images) {
+            val mimeType = (image["mimeType"] as? String)?.trim().orEmpty()
+            val data = (image["data"] as? String)?.trim().orEmpty()
+            if (!mimeType.startsWith("image/") || data.isEmpty()) return null
+            blocks.add(
+                JSONObject()
+                    .put("type", "image")
+                    .put("mimeType", mimeType)
+                    .put("data", data),
+            )
+        }
+        return blocks
     }
 
     private fun notOwner(): Map<String, Any?> =

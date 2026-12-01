@@ -341,15 +341,21 @@ class AgyAcpClient(
      * of text and never calls itself. Blocks until the agent answers with a `stopReason`, so call
      * it from a worker thread. Nothing is retried: a failure is returned and the turn is over.
      */
-    fun sendPrompt(text: String): AgyCall<AgyTurn> {
-        if (text.isBlank()) return AgyCall.Err(AgyFailure.State("an empty prompt is not a turn and is not sent"))
+    fun sendPrompt(text: String, images: List<JSONObject> = emptyList()): AgyCall<AgyTurn> {
+        val content = ArrayList<JSONObject>()
+        if (text.isNotBlank()) content.add(AcpMessages.textBlock(text))
+        // Image blocks are built by the caller (see `AgyImageContent`): nothing is invented here.
+        content.addAll(images)
+        if (content.isEmpty()) {
+            return AgyCall.Err(AgyFailure.State("an empty prompt is not a turn and is not sent"))
+        }
         val open = sessionId
         if (phase == Phase.DEAD) return AgyCall.Err(AgyFailure.Transport(closedDetail()))
         if (phase != Phase.READY || open == null) {
             return AgyCall.Err(AgyFailure.State("no session is ready for a turn (phase $phase)"))
         }
         phase = Phase.PROMPTING
-        val reply = request({ id -> AcpMessages.prompt(id, open, text) }, config.turnTimeoutMs)
+        val reply = request({ id -> AcpMessages.prompt(id, open, content) }, config.turnTimeoutMs)
         val failure = reply.failure
         if (failure != null) {
             // A rejected or transport-failed prompt is over; a timed-out one is still running, so

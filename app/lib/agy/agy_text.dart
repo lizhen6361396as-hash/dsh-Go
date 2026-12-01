@@ -82,6 +82,12 @@ abstract final class AgyText {
       : '停止没有生效（$code）。回到 agy 对话页再按一次「停止 agy」。';
 
   // Composer.
+  /// A reopened conversation whose replay the host cut short: what the page says
+  /// once, right after the switch. `count` is what came back — never 「完整」, because
+  /// a host that dropped nothing may still have replayed only part of its history.
+  static String replayTruncated(int count) =>
+      _en ? 'Only the latest $count row(s) came back; this device kept the rest.' : '只回来了最近 $count 行，更早的内容仍留在这台设备上。';
+
   /// The floating key that returns to the newest row.
   static String get jumpToLatest => _en ? 'Jump to latest' : '回到最新'; // l10n:keep agy-local copy
   static String get placeholder => _en ? 'Message agy…' : '给 agy 发消息…';

@@ -138,6 +138,21 @@ class _HostSheetState extends ConsumerState<HostSheet> {
     final bool android = ref.watch(operatingSystemProvider) == 'android';
     final PiEngineState engine = ref.watch(piEngineProvider);
     final bool agyActive = ref.watch(agyModeProvider);
+
+    // One ✓ per destination, and it means exactly one thing: **what the chat
+    // page is showing right now**.
+    //
+    // agy is not an engine — its ACP session runs on its own, entering it never
+    // touches `engine.shown`, and leaving it keeps the session (agy_mode.dart).
+    // So `engine.shown == dsh` and "agy is the page" can both be true at once;
+    // that is a legal pair of *running* states, not two selections. The sheet
+    // answers "where am I", which is one question: while agy's page is up it
+    // takes the mark, and DSH/Pi keep theirs only when they are the page. No
+    // switch is flipped either way — the engines' on/off state stays whatever
+    // the phone reports.
+    final bool dshShown = active.isLocal && !agyActive && engine.shown == ChatEngine.dsh;
+    final bool piShown = active.isLocal && !agyActive && engine.shown == ChatEngine.pi;
+    final bool agyShown = active.isLocal && agyActive;
     final bool localOpen = _localOpen ?? active.isLocal;
     final PiEngineController controller = ref.read(piEngineProvider.notifier);
 
@@ -223,28 +238,33 @@ class _HostSheetState extends ConsumerState<HostSheet> {
                     ),
                     if (!localMissing && localOpen) ...[
                       _EngineRow(
+                        key: const ValueKey('engine-row-dsh'),
                         icon: AppIcons.terminal,
                         title: '${l10n.commonThisPhone} · DSH',
-                        current: active.isLocal && engine.shown == ChatEngine.dsh,
+                        current: dshShown,
                         off: !engine.dshOn,
                         onTap: () => unawaited(enterEngine(ChatEngine.dsh)),
                       ),
                       if (android)
                         _EngineRow(
+                          key: const ValueKey('engine-row-pi'),
                           icon: AppIcons.chat,
                           title: '${l10n.commonThisPhone} · Pi',
-                          current: active.isLocal && engine.shown == ChatEngine.pi,
+                          current: piShown,
                           off: !engine.piOn,
                           onTap: () => unawaited(enterEngine(ChatEngine.pi)),
                         ),
                       // agy is not a DSH/Pi engine: it keeps its own ACP session,
                       // so this row only opens its page. The chat page's engine
-                      // (DSH/Pi) is left exactly as it was.
+                      // (DSH/Pi) is left exactly as it was — which is why the two
+                      // never carry the ✓ together: the mark says which page is
+                      // on screen, and only one page is.
                       if (android)
                         _EngineRow(
+                          key: const ValueKey('engine-row-agy'),
                           icon: AppIcons.bot,
                           title: '${l10n.commonThisPhone} · ${AgyText.title}',
-                          current: agyActive,
+                          current: agyShown,
                           off: false,
                           note: !agyActive && ref.read(agyModeProvider.notifier).hasSession
                               ? AgyText.continued
@@ -328,13 +348,17 @@ class _HostSheetState extends ConsumerState<HostSheet> {
   }
 }
 
-/// 本机 · DSH / 本机 · Pi: one tap enters that engine's conversation.
+/// 本机 · DSH / 本机 · Pi / 本机 · agy: one tap enters that page.
 ///
-/// The check mark means "this is what the chat page is showing, on this host" —
-/// the same mark [_HostRow] uses for the active host. A switch that is off says
-/// so, and tapping it turns it on before entering.
+/// The check mark means "this is what the chat page is showing" — one mark,
+/// one destination, so the three rows are a real mutually exclusive group.
+/// agy belongs in it even though it is not an engine: being on its page is
+/// still "where I am", and while it is up DSH/Pi are not marked (they stay
+/// exactly as switched on or off as the phone reports). A switch that is off
+/// says so, and tapping it turns it on before entering.
 class _EngineRow extends StatelessWidget {
   const _EngineRow({
+    super.key,
     required this.icon,
     required this.title,
     required this.current,

@@ -43,6 +43,11 @@ data class AgyAgentInfo(
     val loadSession: Boolean,
     /** Auth method ids the agent advertises. Reported only: this client never performs OAuth. */
     val authMethods: List<String>,
+    /**
+     * The agent's own `agentCapabilities.promptCapabilities.image`. False when it is absent or not
+     * a boolean: an image block is only ever built for an agent that said it takes one.
+     */
+    val promptImages: Boolean = false,
 )
 
 data class AgyTurn(val stopReason: String) {

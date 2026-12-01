@@ -123,7 +123,8 @@ class AgyCallResult {
     this.error,
     this.configOptions,
     this.configId,
-  });
+    AgyLoadReplay? replay,
+  }) : _replay = replay;
 
   factory AgyCallResult.from(AgyJson json) {
     final AgyFailure? failure = AgyFailure.from(json['error']);
@@ -134,6 +135,7 @@ class AgyCallResult {
       error: failure,
       configOptions: AgyConfigOption.listFrom(json['configOptions']),
       configId: stringOf(json['configId']),
+      replay: json['replay'] == null ? null : AgyLoadReplay.from(json['replay']),
     );
   }
 
@@ -148,6 +150,80 @@ class AgyCallResult {
 
   /// Which selector a `setConfigOption` answer changed, as the host echoed it.
   final String? configId;
+
+  /// The history a `session/load` replayed, as that load's own answer carried it.
+  ///
+  /// Null when the answer had no `replay` (an older host): the page then shows an empty
+  /// conversation, exactly as before. Never null-vs-empty confusion: see [AgyLoadReplay].
+  AgyLoadReplay? get replay => _replay;
+  final AgyLoadReplay? _replay;
+}
+
+/// The bounded history one `session/load` replayed before it answered.
+///
+/// ACP replays the conversation as `session/update` notifications **before** the load's response.
+/// Those notifications cannot be delivered as live events — this app has not adopted the session
+/// yet — so the host buffers them against that one load and returns them here, in arrival order.
+///
+/// [complete] is a statement about the **transfer**, not about the agent: it is true when nothing
+/// had to be dropped by the size bound. It never claims the agent replayed its whole history, and
+/// [authority] names exactly what was measured.
+class AgyLoadReplay {
+  const AgyLoadReplay({
+    required this.items,
+    required this.complete,
+    required this.received,
+    required this.dropped,
+    required this.permissionsCancelled,
+    this.authority,
+  });
+
+  factory AgyLoadReplay.from(Object? raw) {
+    if (raw is! Map) return const AgyLoadReplay(
+      items: <AgyUpdate>[],
+      complete: true,
+      received: 0,
+      dropped: 0,
+      permissionsCancelled: 0,
+    );
+    final List<AgyUpdate> items = <AgyUpdate>[];
+    final Object? rawItems = raw['items'];
+    if (rawItems is List) {
+      for (final Object? entry in rawItems) {
+        final AgyUpdate? update = AgyUpdate.parse(AgyJsonOf(entry));
+        // A replayed step this build cannot read is skipped, not turned into a fake row.
+        if (update != null) items.add(update);
+      }
+    }
+    final Object? received = raw['received'];
+    final Object? dropped = raw['dropped'];
+    return AgyLoadReplay(
+      items: List<AgyUpdate>.unmodifiable(items),
+      complete: raw['complete'] != false,
+      received: intOf(received) ?? items.length,
+      dropped: intOf(dropped) ?? 0,
+      permissionsCancelled: intOf(raw['permissionsCancelled']) ?? 0,
+      authority: stringOf(raw['authority']),
+    );
+  }
+
+  final List<AgyUpdate> items;
+
+  /// True when the size bound dropped nothing (see the class note: transfer, not history).
+  final bool complete;
+
+  /// Replayed steps the agent sent / how many did not fit the bound.
+  final int received;
+  final int dropped;
+
+  /// Permission prompts a load refused on the person's behalf (a load asks nothing).
+  final int permissionsCancelled;
+
+  /// The host's own word for what this list is.
+  final String? authority;
+
+  /// Some of what the agent replayed did not fit: the page says "only the recent part".
+  bool get truncated => dropped > 0;
 }
 
 /// One selectable value of a session selector (ACP `SessionConfigSelectOption`).
@@ -478,6 +554,10 @@ sealed class AgyUpdate {
     switch (kind) {
       case 'agent_message_chunk' || 'agentMessageChunk':
         return AgyTextUpdate(text: stringOf(json['text']) ?? textOf(json['content']));
+      // Only history replay carries these: a live prompt is the person's own row, added before the
+      // request goes out. Reading them keeps the replayed conversation chronological.
+      case 'user_message_chunk' || 'userMessageChunk':
+        return AgyUserTextUpdate(text: stringOf(json['text']) ?? textOf(json['content']));
       case 'agent_thought_chunk' || 'agentThoughtChunk':
         return AgyThinkingUpdate(text: stringOf(json['text']) ?? textOf(json['content']));
       case 'tool_call' || 'tool_call_update' || 'toolCall' || 'toolCallUpdate':
@@ -498,6 +578,12 @@ sealed class AgyUpdate {
         return null;
     }
   }
+}
+
+/// One replayed line of the person's, from `session/load` history.
+class AgyUserTextUpdate extends AgyUpdate {
+  const AgyUserTextUpdate({required this.text});
+  final String text;
 }
 
 class AgyTextUpdate extends AgyUpdate {
@@ -550,6 +636,9 @@ int? intOf(Object? value) {
 }
 
 AgyJson asJsonOrEmpty(Object? value) => value is Map ? AgyChannelTransport.asJson(value) : <String, Object?>{};
+
+/// The same conversion, named for the replay parser: one replayed step is a plain map.
+AgyJson AgyJsonOf(Object? value) => asJsonOrEmpty(value);
 
 String? jsonOf(Object? value) {
   if (value == null) return null;
