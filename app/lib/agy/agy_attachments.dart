@@ -35,7 +35,7 @@ const int agyMaxImageBytes = 5 * 1024 * 1024;
 
 /// Decoded bytes all pictures of one prompt may hold together. One prompt is one JSON line on the
 /// ACP pipe, and the whole line is held in memory while it is written.
-const int agyMaxPromptBytes = 12 * 1024 * 1024;
+const int agyMaxPromptBytes = 10 * 1024 * 1024;
 
 /// What one prompt's pictures are accepted as. Kept in step with
 /// `AgyImageContent.ALLOWED_MIME_TYPES` on the Kotlin side: the host is the authority (it is the
@@ -59,6 +59,9 @@ abstract final class AgyAttachmentText {
 
   /// The host answered the question in a way this page cannot read.
   static const String checkFailed = '读取 agy 的图片能力失败，本次不发图片。';
+
+  /// The system picker itself failed to hand back bytes (a revoked provider, a killed picker).
+  static const String pickerFailed = '没能读取所选图片，本次没有添加。';
 
   static String notAnImage(String name) => '$name 不是图片：agy 这里只发图片。';
   static String empty(String name) => '$name 是空文件，没有内容可发。';
@@ -164,8 +167,7 @@ class AgyPromptImage {
 /// The `images` argument of the host's `prompt` call for one prompt.
 List<Map<String, Object?>> agyPromptImages(Iterable<DraftAttachment> images) => <Map<String, Object?>>[
   for (final DraftAttachment image in images)
-    if (image.mediaType != null && agyImageMimeTypes.contains(image.mediaType))
-      AgyPromptImage.of(image).toWire(),
+    if (image.mediaType != null && agyImageMimeTypes.contains(image.mediaType)) AgyPromptImage.of(image).toWire(),
 ];
 
 /// The pictures picked but not sent yet.

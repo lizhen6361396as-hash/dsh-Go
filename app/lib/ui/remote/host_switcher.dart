@@ -238,7 +238,7 @@ class _HostSheetState extends ConsumerState<HostSheet> {
                     ),
                     if (!localMissing && localOpen) ...[
                       _EngineRow(
-                        key: const ValueKey('engine-row-dsh'),
+                        semanticsKey: const ValueKey('engine-row-dsh'),
                         icon: AppIcons.terminal,
                         title: '${l10n.commonThisPhone} · DSH',
                         current: dshShown,
@@ -247,7 +247,7 @@ class _HostSheetState extends ConsumerState<HostSheet> {
                       ),
                       if (android)
                         _EngineRow(
-                          key: const ValueKey('engine-row-pi'),
+                          semanticsKey: const ValueKey('engine-row-pi'),
                           icon: AppIcons.chat,
                           title: '${l10n.commonThisPhone} · Pi',
                           current: piShown,
@@ -261,14 +261,12 @@ class _HostSheetState extends ConsumerState<HostSheet> {
                       // on screen, and only one page is.
                       if (android)
                         _EngineRow(
-                          key: const ValueKey('engine-row-agy'),
+                          semanticsKey: const ValueKey('engine-row-agy'),
                           icon: AppIcons.bot,
                           title: '${l10n.commonThisPhone} · ${AgyText.title}',
                           current: agyShown,
                           off: false,
-                          note: !agyActive && ref.read(agyModeProvider.notifier).hasSession
-                              ? AgyText.continued
-                              : null,
+                          note: !agyActive && ref.read(agyModeProvider.notifier).hasSession ? AgyText.continued : null,
                           onTap: () => unawaited(enterAgy()),
                         ),
                       if (_engineError case final String error)
@@ -276,10 +274,7 @@ class _HostSheetState extends ConsumerState<HostSheet> {
                           padding: const EdgeInsets.fromLTRB(44, 2, 16, 8),
                           child: Text(
                             error,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: DshColors.of(context).danger),
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).danger),
                           ),
                         ),
                     ],
@@ -324,7 +319,9 @@ class _HostSheetState extends ConsumerState<HostSheet> {
                     onTap: () {
                       final navigator = Navigator.of(context);
                       navigator.pop();
-                      unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const CompanionPage(sections: true))));
+                      unawaited(
+                        navigator.push(MaterialPageRoute<void>(builder: (_) => const CompanionPage(sections: true))),
+                      );
                     },
                   ),
                   SettingsTile(
@@ -358,7 +355,7 @@ class _HostSheetState extends ConsumerState<HostSheet> {
 /// says so, and tapping it turns it on before entering.
 class _EngineRow extends StatelessWidget {
   const _EngineRow({
-    super.key,
+    required this.semanticsKey,
     required this.icon,
     required this.title,
     required this.current,
@@ -366,6 +363,10 @@ class _EngineRow extends StatelessWidget {
     required this.onTap,
     this.note,
   });
+
+  /// On the [Semantics] node itself, so a test can read the selected flag off
+  /// the row that carries it (the same place [_HostRow] puts its key).
+  final Key semanticsKey;
 
   final IconData icon;
   final String title;
@@ -380,6 +381,7 @@ class _EngineRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(left: 28),
       child: Semantics(
+        key: semanticsKey,
         selected: current,
         inMutuallyExclusiveGroup: true,
         child: SettingsTile(
@@ -398,9 +400,7 @@ class _EngineRow extends StatelessWidget {
                   note!,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(color: DshColors.of(context).textTertiary),
                 ),
-          trailing: current
-              ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
-              : const SizedBox(width: 20),
+          trailing: current ? Icon(AppIcons.selected, size: 20, color: scheme.primary) : const SizedBox(width: 20),
         ),
       ),
     );
@@ -439,10 +439,15 @@ class _HostRow extends ConsumerWidget {
         : relay != null
         ? HostStatusView.ofRelayHost(relay!)
         : null;
+    // The mark says "this is the destination the app is showing". A 本机 that
+    // has unfolded into its engines is a heading, not a destination: the engine
+    // row underneath answers the question, so the parent keeps only its chevron
+    // and its live state. Collapsed (or without engines), 本机 is the answer
+    // itself and carries the single ✓.
+    final bool marked = active && !(expanded ?? false);
     return Semantics(
       key: ValueKey('host-row-${host.kind.name}-${host.id}'),
-      selected: active,
-      inMutuallyExclusiveGroup: true,
+      selected: marked,
       child: SettingsTile(
         icon: hostKindIcon(host.kind),
         tinted: false,
@@ -462,7 +467,7 @@ class _HostRow extends ConsumerWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            if (active) Icon(AppIcons.selected, size: 20, color: scheme.primary) else const SizedBox(width: 20),
+            if (marked) Icon(AppIcons.selected, size: 20, color: scheme.primary) else const SizedBox(width: 20),
             if (expanded case final bool open?) ...[
               const SizedBox(width: 4),
               // One glyph, turned: there is no separate "up" caret.

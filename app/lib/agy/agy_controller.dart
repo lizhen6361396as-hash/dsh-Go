@@ -66,6 +66,12 @@ class AgyController extends ChangeNotifier {
   Future<void>? _opening;
   bool _loadSessionAvailable = false;
 
+  /// The agent said it accepts image blocks in a prompt (`caps.promptImages` / `status.agent`).
+  ///
+  /// Read from the agent's own answer, never assumed; it only ever goes false → true, because a
+  /// capability that was claimed once cannot be un-claimed by a later, less detailed status read.
+  bool _promptImages = false;
+
   /// The live session's own selectors (ACP `configOptions`), as the last answer carried them.
   ///
   /// Empty until the session answers. Nothing is remembered across sessions: `newSession` /
@@ -198,6 +204,9 @@ class AgyController extends ChangeNotifier {
   /// The label for [selectedModelId] when the agent listed it; null when it did not.
   String? get selectedModelName => modelOption?.currentName;
 
+  /// The agent accepts images in a prompt: the one flag a composer may gate its picker on.
+  bool get canPromptImages => _promptImages;
+
   /// How many history steps the last `session/load` replayed into [transcript].
   int get replayCount => _replayCount;
 
@@ -312,6 +321,7 @@ class AgyController extends ChangeNotifier {
       final AgyJson capsJson = await transport.call('caps');
       if (_staleOp(op)) return;
       _loadSessionAvailable = capsJson['loadSession'] == true;
+      if (capsJson['promptImages'] == true) _promptImages = true;
       final AgyJson status = await transport.call('status');
       if (_staleOp(op)) return;
       _adoptStatusJson(status);
@@ -534,6 +544,7 @@ class AgyController extends ChangeNotifier {
     if (_loadSessionAvailable) return;
     final AgyJson agent = asJsonOrEmpty(status['agent']);
     if (agent['loadSession'] == true) _loadSessionAvailable = true;
+    if (agent['promptImages'] == true) _promptImages = true;
   }
 
   /// Keeps the host's own view of the child (pid, last exit code, stderr digest) so the page can
@@ -830,7 +841,9 @@ class AgyController extends ChangeNotifier {
       notifyListeners();
       return null;
     }
-    if (trimmed.isNotEmpty) transcript.addUser(trimmed);
+    // An image with no words is still something this person said: the row exists so the sent
+    // pictures have a line to hang on (the bubble draws only the attachments for an empty text).
+    if (trimmed.isNotEmpty || images.isNotEmpty) transcript.addUser(trimmed);
     _turnInFlight = true;
     _setPhase(AgyPhase.busy);
     _error = null;

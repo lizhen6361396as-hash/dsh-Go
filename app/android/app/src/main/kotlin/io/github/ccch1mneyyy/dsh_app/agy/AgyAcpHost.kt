@@ -10,6 +10,7 @@ import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyConfigOption
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyLoadedSession
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyReplay
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyFailure
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyImageContent
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyFault
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyPermissionReply
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyPermissionRequest
@@ -1011,20 +1012,15 @@ object AgyAcpHost {
      */
     private fun imageBlocks(session: Session, images: List<Map<String, Any?>>): List<JSONObject>? {
         if (images.isEmpty()) return emptyList()
+        // The agent's own claim, and nothing else: an image is never sent to an agent that did not
+        // say it takes one.
         if (lastAgent?.promptImages != true) return null
-        val blocks = ArrayList<JSONObject>(images.size)
-        for (image in images) {
-            val mimeType = (image["mimeType"] as? String)?.trim().orEmpty()
-            val data = (image["data"] as? String)?.trim().orEmpty()
-            if (!mimeType.startsWith("image/") || data.isEmpty()) return null
-            blocks.add(
-                JSONObject()
-                    .put("type", "image")
-                    .put("mimeType", mimeType)
-                    .put("data", data),
-            )
+        // Shape, MIME whitelist, per-image and total size and base64 validity all live in one place
+        // (`AgyImageContent`), so the same limits hold here and in the composer.
+        return when (val parsed = AgyImageContent.parse(images)) {
+            is AgyImageContent.Parsed.Ok -> parsed.blocks
+            is AgyImageContent.Parsed.Rejected -> null
         }
-        return blocks
     }
 
     private fun notOwner(): Map<String, Any?> =

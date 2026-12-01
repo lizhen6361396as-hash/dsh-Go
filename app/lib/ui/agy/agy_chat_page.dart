@@ -18,10 +18,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../agy/agy_attachments.dart';
 import '../../agy/agy_controller.dart';
 import '../../agy/agy_conversations.dart';
 import '../../agy/agy_history.dart';
 import '../../l10n/l10n.dart';
+import '../../state/attachments.dart' show DraftAttachment;
+import 'agy_attachment_strip.dart';
 import 'agy_engine_strip.dart';
 import 'agy_notice_row.dart';
 import '../../agy/agy_text.dart';
@@ -262,20 +265,47 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
 
   void _send() {
     final String text = _input.text;
-    if (text.trim().isEmpty) return;
+    // Pictures are a prompt on their own: "look at this" needs no words. Nothing
+    // at all is still not a turn.
+    final List<DraftAttachment> pictures = ref.read(agyDraftImagesProvider);
+    if (text.trim().isEmpty && pictures.isEmpty) return;
     if (!_agy.canSend) return;
-    // Clear only after the controller accepted the text into this session; a
-    // refused send keeps the draft exactly where the person left it.
-    if (!_agy.beginSend(text)) return;
+    // Clear only after the controller accepted the turn into this session; a
+    // refused send keeps the words and every picture exactly where the person
+    // left them (the draft is read, never taken, before that answer).
+    if (!_agy.beginSend(text, images: agyPromptImages(pictures))) return;
+    final ChatItem? sent = _agy.transcript.items.isEmpty ? null : _agy.transcript.items.last;
     _input.clear();
-    unawaited(_rememberCurrent(title: text.trim().split('\n').first));
+    if (pictures.isNotEmpty) {
+      ref.read(agyDraftImagesProvider.notifier).clear();
+      // The row the controller just added, keyed by its own seq: agy has no
+      // session store to echo an attachment back from, so the bytes shown above
+      // the bubble are the ones the person picked.
+      if (sent is UserChatItem) ref.read(agySentImagesProvider.notifier).remember(sent.seq, pictures);
+    }
+    unawaited(
+      _rememberCurrent(
+        title: switch (text.trim()) {
+          '' => AgyAttachmentText.pictureOnlyTitle,
+          final String typed => typed.split('\n').first,
+        },
+      ),
+    );
   }
 
   Future<void> _newSession() async {
     final bool created = await _agy.newSession();
     if (!created) return;
+    _forgetComposerPictures();
     _rememberCurrent(title: AgyText.newSession);
     if (mounted) _scrollToEnd();
+  }
+
+  /// A different conversation starts without the previous one's draft or its
+  /// sent pictures: both belong to the thread that was on screen.
+  void _forgetComposerPictures() {
+    ref.read(agyDraftImagesProvider.notifier).clear();
+    ref.read(agySentImagesProvider.notifier).clear();
   }
 
   /// One rule for reopening, shared with the drawer (`openAgyConversation`): the
@@ -296,6 +326,7 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     // A different conversation starts at its own first row: the key belongs to the
     // thread on screen, and following starts again at its newest line.
     _showJump.value = false;
+    if (_agy.sessionId != before) _forgetComposerPictures();
     _scrollToEnd();
   }
 
@@ -415,6 +446,9 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
   @override
   Widget build(BuildContext context) {
     final _AgyStatus status = _status;
+    // The composer's pictures: read here so the ＋ tray, an empty field that may
+    // still send, and the send itself all agree on one list.
+    final List<DraftAttachment> pictures = ref.watch(agyDraftImagesProvider);
     final Widget content = Column(
       children: <Widget>[
         SizedBox(height: MediaQuery.paddingOf(context).top),
@@ -466,6 +500,12 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
                   placeholder: AgyText.placeholder,
                   maxLines: 6,
                   keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+                  // The three attachment sockets, used exactly as the DSH chat
+                  // uses them: the ＋ key, the tray that unfolds above the field,
+                  // and the rule that pictures make an empty field sendable.
+                  leading: const AgyAttachButton(),
+                  tray: pictures.isEmpty ? null : const AgyAttachmentStrip(),
+                  hasAttachments: pictures.isNotEmpty,
                   onSend: _send,
                   onStop: () => unawaited(_agy.cancel()),
                 ),
@@ -555,7 +595,13 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
 
   Widget _row(ChatItem item, int index, {required bool showActions}) {
     final Widget child = switch (item) {
-      UserChatItem() => UserBubble(text: item.text),
+      // A turn that carried pictures shows them above the bubble, from the bytes
+      // this page kept when the turn was accepted; a row reopened from the
+      // device's history has no pictures to show and draws its words only.
+      UserChatItem() => UserBubble(
+        text: item.text,
+        attachments: ref.watch(agySentImagesProvider)[item.seq] == null ? null : AgySentPictures(seq: item.seq),
+      ),
       AssistantChatItem() => AssistantMessage(item: item, showActions: showActions && !item.streaming),
       ToolChatItem() => ToolRow(item: item, onRespond: _noApproval),
       // An agy failure is a sentence the controller already made safe, with no

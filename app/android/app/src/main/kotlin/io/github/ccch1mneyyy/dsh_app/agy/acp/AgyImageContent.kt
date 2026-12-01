@@ -5,38 +5,30 @@ import org.json.JSONObject
 import java.util.Base64
 
 /**
- * ACP `image` content blocks, and the agent capability that permits them.
+ * The `image` content blocks an agy prompt may carry: construction and the app's own budget.
  *
- * Two separate facts live here, and this file keeps them apart:
+ * What this file deliberately does **not** do: it does not read ACP capabilities. The agent's own
+ * `initialize` answer (`agentCapabilities.promptCapabilities.image`) is parsed once, in
+ * `AcpMessages.readInitialize`, and reported to Flutter as `caps.promptImages`; a second parser
+ * here would be a second truth about the same field.
  *
- *  * **may this agent take a picture at all** — the agent's own
- *    `initialize` answer, `agentCapabilities.promptCapabilities.image`. ACP types it as a boolean
- *    on the **agent** side ("The prompt may include `image` content blocks", initialization →
- *    Prompt capabilities); a client has no `promptCapabilities` of its own, so nothing is
- *    advertised from this side. Missing, non-boolean or ancestor-less answers read as "no":
- *    "not advertised" is the only honest reading of an absent field, and a picture sent against it
- *    would be a block the agent never agreed to accept.
- *  * **the block itself** — `{"type":"image","mimeType":<mime>,"data":<base64>}`, exactly the
- *    documented shape (content → Image content: `data` and `mimeType` required). Nothing else is
- *    added: no `uri`, no annotations, no metadata about the person's phone.
+ * The block shape is the protocol's, unchanged:
+ * `{"type":"image","mimeType":<mime>,"data":<base64>}` (content → Image content: `data` and
+ * `mimeType` required, everything else optional). Nothing else is added — no `uri`, no annotations,
+ * no detail about the person's phone.
  *
- * What arrives from the channel is a picture as bytes, base64-encoded, with a MIME type. It is
- * validated here and either turned into a block or refused; a refusal names the *problem*, never
- * the picture — no MIME text, no data prefix, no size of a specific file beyond the generic limit
- * sentence. Nothing in this file logs, and no raw record ever leaves it.
- *
- * Limits are this app's own budget, not an ACP rule (ACP states none). They exist because one
- * prompt is one JSON line on a pipe, and because the composer already re-encodes every pick
- * (`maxWidth/maxHeight 2560`, quality 88 — see `DeviceAttachmentPicker`), so a real phone photo
- * lands far below them. A file that exceeds them is refused instead of being truncated or
+ * The limits below are this app's budget, not an ACP rule (ACP states none). They exist because one
+ * prompt is one JSON line on a pipe, held in memory while it is written, and because the composer
+ * already re-encodes every pick at most 2560 px / quality 88 (`DeviceAttachmentPicker`), so a real
+ * phone photo lands far below them. A picture beyond the budget is refused, never truncated or
  * silently downscaled a second time.
+ *
+ * Refusals name the *problem*: never the picture, never its MIME type, never a data prefix. Nothing
+ * here logs, and no raw record leaves this object.
  */
 object AgyImageContent {
     /** The `type` of an ACP image content block. */
     const val BLOCK_TYPE = "image"
-
-    /** The `type` of an ACP text content block; named here so callers do not repeat the literal. */
-    const val TEXT_TYPE = "text"
 
     /** At most this many pictures in one prompt (the composer tray's own ceiling). */
     const val MAX_IMAGES = 9
@@ -45,57 +37,20 @@ object AgyImageContent {
     const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
     /** Decoded bytes all pictures of one prompt may hold together. */
-    const val MAX_TOTAL_BYTES = 12 * 1024 * 1024
+    const val MAX_TOTAL_BYTES = 10 * 1024 * 1024
 
     /**
-     * The MIME types this client sends. ACP examples name png/jpeg and leave the list open; these
-     * four are exactly what the composer can recognise from the bytes themselves
-     * (`inlineImageType`), so a type outside it means the two sides disagree about the file — not
-     * that a fifth format is being offered.
+     * The MIME types this client sends.
+     *
+     * They are exactly what the composer can recognise from the bytes themselves
+     * (`inlineImageType` in the Flutter layer), so a type outside this set means the two sides
+     * disagree about a file — not that a fifth format is being offered.
      */
     val ALLOWED_MIME_TYPES: Set<String> = linkedSetOf("image/png", "image/jpeg", "image/webp", "image/gif")
 
-    /**
-     * `agentCapabilities.promptCapabilities.image` from an `initialize` result.
-     *
-     * `true` only when the agent literally said so. A string `"true"`, a number `1`, an open
-     * `prompt_capabilities` spelling (some agents emit both cases) are read as the agent sent
-     * them: the snake_case field is honoured because it is unambiguous and carries the same
-     * claim, but no coercion is ever applied to the value.
-     */
-    fun readPromptImages(result: JSONObject): Boolean {
-        val capabilities = result.optJSONObject("agentCapabilities") ?: return false
-        val prompt = capabilities.optJSONObject("promptCapabilities")
-            ?: capabilities.optJSONObject("prompt_capabilities")
-            ?: return false
-        val image = prompt.opt("image") ?: return false
-        return image is Boolean && image
-    }
-
-    /** A text block: the person's words, unchanged. */
-    fun textBlock(text: String): JSONObject = JSONObject().put("type", TEXT_TYPE).put("text", text)
-
-    /**
-     * The content array of one `session/prompt`: the text first (when there is any), then the
-     * pictures in the order the person picked them.
-     *
-     * An empty text with pictures is a legal, complete turn — "look at this" with no words. An
-     * empty everything is not a turn, and is refused here rather than by the agent.
-     */
-    fun promptContent(text: String, images: List<JSONObject>): List<JSONObject> {
-        val content = ArrayList<JSONObject>(images.size + 1)
-        if (text.isNotEmpty()) content.add(textBlock(text))
-        content.addAll(images)
-        return content
-    }
-
-    /**
-     * What the channel's `images` argument became.
-     *
-     * [Ok] with an empty list is the ordinary text-only prompt: no `images` argument at all is not
-     * a mistake and must not change a turn that has none.
-     */
+    /** What the channel's `images` argument became. */
     sealed class Parsed {
+        /** The blocks, in the person's order. Empty means "this prompt has no pictures". */
         data class Ok(val blocks: List<JSONObject>) : Parsed()
 
         /** Nothing may be sent; [detail] is generic and never quotes a picture or its type. */
@@ -106,9 +61,10 @@ object AgyImageContent {
      * Reads and validates the `images` argument of the `prompt` channel call.
      *
      * Accepts what a Flutter `MethodChannel` delivers (`List<Map<*, *>>`) and what a host that has
-     * already wrapped the argument passes (`JSONArray`). Absent/`null` means no pictures; a
-     * malformed entry refuses the whole batch, because a prompt that lost one of its pictures
-     * silently would be a different prompt than the person typed.
+     * already wrapped the argument passes (`JSONArray`). Absent or `null` means no pictures — the
+     * ordinary text-only prompt — and must not change that turn. A malformed entry refuses the
+     * whole batch: a prompt that silently lost one of its pictures is a different prompt than the
+     * one the person wrote.
      */
     fun parse(images: Any?): Parsed {
         if (images == null) return Parsed.Ok(emptyList())
@@ -128,13 +84,11 @@ object AgyImageContent {
             val mimeType = raw.optString("mimeType", "").trim().lowercase()
             if (mimeType.isEmpty()) return Parsed.Rejected("picture ${index + 1} has no mimeType")
             if (mimeType !in ALLOWED_MIME_TYPES) {
-                // The type is not echoed: a MIME type is the person's file, and this message may
-                // end up on a screen someone else reads.
                 return Parsed.Rejected("picture ${index + 1} is not a supported image type")
             }
             val data = raw.optString("data", "")
             if (data.isEmpty()) return Parsed.Rejected("picture ${index + 1} has no data")
-            val decoded = decode(data) ?: return Parsed.Rejected("picture ${index + 1} is not valid base64")
+            val decoded = decodedSize(data) ?: return Parsed.Rejected("picture ${index + 1} is not valid base64")
             if (decoded == 0) return Parsed.Rejected("picture ${index + 1} is empty")
             if (decoded > MAX_IMAGE_BYTES) {
                 return Parsed.Rejected("picture ${index + 1} is larger than ${MAX_IMAGE_BYTES / (1024 * 1024)} MB")
@@ -148,9 +102,17 @@ object AgyImageContent {
         return Parsed.Ok(blocks)
     }
 
-    /** The decoded byte count of [data], or null when it is not base64. Whitespace is tolerated. */
-    private fun decode(data: String): Int? {
-        val compact = if (data.indexOf('\n') < 0 && data.indexOf('\r') < 0) {
+    /** `{type:"image", mimeType, data}` for one already-validated picture. */
+    fun block(mimeType: String, data: String): JSONObject =
+        JSONObject().put("type", BLOCK_TYPE).put("mimeType", mimeType).put("data", data)
+
+    /**
+     * The decoded byte count of [data], or null when it is not base64. Line breaks and spaces are
+     * tolerated (some encoders wrap); the decoded bytes are not kept — only their count matters to
+     * a limit, and a second copy would double the prompt's memory for nothing.
+     */
+    private fun decodedSize(data: String): Int? {
+        val compact = if (data.none { it == '\n' || it == '\r' || it == ' ' }) {
             data
         } else {
             data.filterNot { it == '\n' || it == '\r' || it == ' ' }
@@ -158,8 +120,6 @@ object AgyImageContent {
         return try {
             Base64.getDecoder().decode(compact).size
         } catch (_: IllegalArgumentException) {
-            // The bytes are deliberately not kept: only their count matters to a limit, and a
-            // decoded copy would double the prompt's memory for no gain.
             null
         }
     }

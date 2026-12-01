@@ -13,6 +13,7 @@ import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/ui/remote/host_switcher.dart';
 import 'package:dsh_app/ui/remote/remote_screen.dart';
 import 'package:dsh_app/ui/remote/ssh_host_form.dart';
+import 'package:dsh_app/ui/theme/app_icons.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -184,13 +185,65 @@ void main() {
     expect(find.text('信任这台主机？'), findsOneWidget);
   });
 
-  testWidgets('host switcher exposes the active row as selected', (tester) async {
+  // One ✓ per sheet, and it means "this is the destination on screen". The
+  // unfolded 本机 is a heading over its engines, so the engine row carries the
+  // mark and the heading does not repeat it (315029 showed three at once).
+  testWidgets('host switcher marks the destination on screen once, not the heading too', (tester) async {
     final semantics = tester.ensureSemantics();
     await pump(tester, const _Launcher());
     await openSheet(tester);
+    expect(find.byKey(const ValueKey('engine-row-dsh')), findsOneWidget);
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('engine-row-dsh'))).flagsCollection.isSelected,
+      Tristate.isTrue,
+      reason: 'the engine row is what the chat page shows',
+    );
     expect(
       tester.getSemantics(find.byKey(const ValueKey('host-row-local-local'))).flagsCollection.isSelected,
-      Tristate.isTrue,
+      Tristate.isFalse,
+      reason: 'the unfolded 本机 row is a heading, not a destination',
+    );
+    expect(find.byIcon(AppIcons.selected), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('with a remote host active, only that row is selected — even with 本机 unfolded', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final c = await pump(tester, const _Launcher());
+    await openSheet(tester);
+    await tester.tap(find.text('电脑'));
+    await frames(tester);
+    expect(c.read(activeHostProvider), HostRef.ssh(sampleSsh.id));
+
+    await tester.tap(find.text('open'));
+    await frames(tester);
+    // 本机 starts folded once another host is active: unfold it.
+    expect(find.byKey(const ValueKey('engine-row-dsh')), findsNothing);
+    await tester.tap(find.text('本机'));
+    await frames(tester);
+    expect(find.byKey(const ValueKey('engine-row-dsh')), findsOneWidget);
+
+    final Finder remoteRow = find.byKey(ValueKey('host-row-ssh-${sampleSsh.id}'));
+    expect(find.descendant(of: remoteRow, matching: find.byIcon(AppIcons.selected)), findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('host-row-local-local')), matching: find.byIcon(AppIcons.selected)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('engine-row-dsh')), matching: find.byIcon(AppIcons.selected)),
+      findsNothing,
+      reason: 'its engine is not what is on screen',
+    );
+    expect(find.byIcon(AppIcons.selected), findsOneWidget, reason: 'one destination, one ✓');
+
+    expect(tester.getSemantics(remoteRow).flagsCollection.isSelected, Tristate.isTrue);
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('host-row-local-local'))).flagsCollection.isSelected,
+      Tristate.isFalse,
+    );
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('engine-row-dsh'))).flagsCollection.isSelected,
+      Tristate.isFalse,
     );
     semantics.dispose();
   });

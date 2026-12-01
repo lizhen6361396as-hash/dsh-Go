@@ -9,68 +9,14 @@ import org.junit.Test
 import java.util.Base64
 
 /**
- * The two facts the agy composer depends on before a picture can leave the phone: whether the
- * agent said it takes pictures at all, and the exact block that carries one.
+ * The `image` blocks an agy prompt may carry, and what this app refuses to put on the wire.
  *
  * Everything here is a string in and a string out, so the claims need no process and no device.
- * The initialize result in [AGENT_ANSWER] is the live stock agent's own (agy 1.5.21, captured by
- * an isolated `initialize`-only probe), reduced to the fields this file reads.
+ * The capability question itself (`agentCapabilities.promptCapabilities.image`) is parsed once, in
+ * `AcpMessages.readInitialize`, and is covered there — this file only owns the block and its budget.
  */
 class AgyImageContentTest {
-    // ---- may this agent take a picture --------------------------------------
-
-    @Test
-    fun imageCapabilityIsReadFromTheAgentsOwnAnswer() {
-        assertTrue(
-            "the stock agent advertises image prompts; a client must not invent this either way",
-            AgyImageContent.readPromptImages(JSONObject(AGENT_ANSWER)),
-        )
-    }
-
-    @Test
-    fun anUnadvertisedCapabilityIsNotAPermission() {
-        assertFalse("no agentCapabilities at all", AgyImageContent.readPromptImages(JSONObject()))
-        assertFalse(
-            "promptCapabilities absent",
-            AgyImageContent.readPromptImages(agentAnswerWithout { it.remove("promptCapabilities") }),
-        )
-        assertFalse(
-            "image absent from promptCapabilities",
-            AgyImageContent.readPromptImages(
-                agentAnswerWithout { it.getJSONObject("agentCapabilities").getJSONObject("promptCapabilities").remove("image") },
-            ),
-        )
-        assertFalse(
-            "a string is not the boolean ACP types",
-            AgyImageContent.readPromptImages(agentAnswerWithout { it.setPromptCapabilitiesImage("\"true\"") }),
-        )
-        assertFalse(
-            "zero is not a claim either",
-            AgyImageContent.readPromptImages(agentAnswerWithout { it.setPromptCapabilitiesImage("0") }),
-        )
-    }
-
-    @Test
-    fun audioStaysOffEvenWhenImageIsOn() {
-        val answer = JSONObject(AGENT_ANSWER)
-        val prompt = answer.getJSONObject("agentCapabilities").getJSONObject("promptCapabilities")
-        assertTrue(prompt.getBoolean("image"))
-        assertFalse(
-            "only image was advertised; audio is a different block this client never sends",
-            prompt.getBoolean("audio"),
-        )
-    }
-
-    @Test
-    fun theSnakeCaseSpellingCarriesTheSameClaim() {
-        val answer = JSONObject(AGENT_ANSWER)
-        val capabilities = answer.getJSONObject("agentCapabilities")
-        capabilities.put("prompt_capabilities", capabilities.getJSONObject("promptCapabilities"))
-        capabilities.remove("promptCapabilities")
-        assertTrue(AgyImageContent.readPromptImages(answer))
-    }
-
-    // ---- the block that carries one ----------------------------------------
+    // ---- the block that carries one picture --------------------------------
 
     @Test
     fun imageBlockIsExactlyTheDocumentedShape() {
@@ -94,31 +40,36 @@ class AgyImageContentTest {
     }
 
     @Test
-    fun picturesKeepThePersonsOrderAndTextStaysFirst() {
+    fun picturesKeepThePersonsOrderAndTheTypeIsSentLowercased() {
         val first = mapOf("mimeType" to "image/png", "data" to PNG_BASE64)
         val second = mapOf("mimeType" to "IMAGE/JPEG", "data" to JPEG_BASE64)
         val blocks = (AgyImageContent.parse(listOf(first, second)) as AgyImageContent.Parsed.Ok).blocks
         assertEquals(2, blocks.size)
         assertEquals("image/png", blocks[0].optString("mimeType"))
         assertEquals("the type is compared case-insensitively and sent lowercased", "image/jpeg", blocks[1].optString("mimeType"))
+        assertEquals("image", blocks[1].optString("type"))
+    }
 
-        val content = AgyImageContent.promptContent("看看这个", blocks)
-        assertEquals(3, content.size)
-        assertEquals("text", content[0].optString("type"))
-        assertEquals("看看这个", content[0].optString("text"))
-        assertEquals("image", content[1].optString("type"))
+    @Test
+    fun theChannelListAndTheWrappedArrayReadTheSameWay() {
+        val fromChannel = AgyImageContent.parse(listOf(mapOf("mimeType" to "image/png", "data" to PNG_BASE64)))
+        val wrapped = AgyImageContent.parse(JSONArray().put(JSONObject().put("mimeType", "image/png").put("data", PNG_BASE64)))
+        assertEquals(fromChannel, wrapped)
+    }
 
-        val pictureOnly = AgyImageContent.promptContent("", blocks)
-        assertEquals("an empty text block is not sent; the turn is the picture", 2, pictureOnly.size)
-        assertEquals("image", pictureOnly[0].optString("type"))
+    @Test
+    fun blockBuildsTheSameRecordForOnePicture() {
+        val built = AgyImageContent.block("image/png", PNG_BASE64)
+        val parsed = (AgyImageContent.parse(listOf(mapOf("mimeType" to "image/png", "data" to PNG_BASE64))) as AgyImageContent.Parsed.Ok).blocks[0]
+        assertEquals(parsed.toString(), built.toString())
     }
 
     // ---- what is refused ----------------------------------------------------
 
     @Test
     fun aTypeThisClientCannotRecogniseIsRefused() {
-        val parsed = AgyImageContent.parse(listOf(mapOf("mimeType" to "image/tiff", "data" to PNG_BASE64)))
-        val rejected = parsed as AgyImageContent.Parsed.Rejected
+        val rejected = AgyImageContent.parse(listOf(mapOf("mimeType" to "image/tiff", "data" to PNG_BASE64)))
+            as AgyImageContent.Parsed.Rejected
         assertTrue(rejected.detail.isNotBlank())
         assertFalse("the person's file type is not repeated back", rejected.detail.contains("tiff"))
     }
@@ -144,8 +95,9 @@ class AgyImageContentTest {
         val one = mapOf("mimeType" to "image/png", "data" to PNG_BASE64)
         val tooMany = List(AgyImageContent.MAX_IMAGES + 1) { one }
         assertTrue(AgyImageContent.parse(tooMany) is AgyImageContent.Parsed.Rejected)
-        assertTrue(AgyImageContent.parse(tooMany.take(AgyImageContent.MAX_IMAGES)) is AgyImageContent.Parsed.Ok)
-        // "images" as something that is not a list at all is a host-side mistake, not a turn.
+        val fitting = AgyImageContent.parse(tooMany.take(AgyImageContent.MAX_IMAGES))
+        assertEquals(AgyImageContent.MAX_IMAGES, (fitting as AgyImageContent.Parsed.Ok).blocks.size)
+        // `images` as something that is not a list at all is a host-side mistake, not a turn.
         assertTrue(AgyImageContent.parse("image/png") is AgyImageContent.Parsed.Rejected)
     }
 
@@ -156,22 +108,7 @@ class AgyImageContentTest {
         val rejected = AgyImageContent.parse(listOf(mapOf("mimeType" to "image/png", "data" to data)))
             as AgyImageContent.Parsed.Rejected
         assertTrue(rejected.detail.contains("MB"))
-    }
-
-    // ---- helpers ------------------------------------------------------------
-
-    private fun agentAnswerWithout(edit: (JSONObject) -> Unit): JSONObject = JSONObject(AGENT_ANSWER).also(edit)
-
-    /** Replaces `promptCapabilities.image` with a raw JSON literal, so the type can be wrong. */
-    private fun JSONObject.setPromptCapabilitiesImage(literal: String) {
-        val capabilities = getJSONObject("agentCapabilities")
-        val prompt = capabilities.getJSONObject("promptCapabilities")
-        // Round-trip through the string form: JSONObject has no way to put raw JSON otherwise.
-        val rebuilt = JSONObject(prompt.toString().let { json ->
-            val marker = "\"image\":true"
-            if (json.contains(marker)) json.replace(marker, "\"image\":$literal") else json.replace("\"image\":false", "\"image\":$literal")
-        })
-        capabilities.put("promptCapabilities", rebuilt)
+        assertFalse("the data is never echoed", rejected.detail.length < 200)
     }
 
     private companion object {
@@ -181,18 +118,5 @@ class AgyImageContentTest {
 
         /** The three bytes every JPEG starts with, base64-encoded. */
         const val JPEG_BASE64 = "/9j/"
-
-        /** agy 1.5.21's own answer, trimmed to what this file reads. */
-        const val AGENT_ANSWER = """
-        {
-          "protocolVersion": 1,
-          "agentCapabilities": {
-            "loadSession": true,
-            "promptCapabilities": {"image": true, "audio": false, "embeddedContext": true}
-          },
-          "agentInfo": {"name": "Antigravity ACP Server", "version": "1.5.21"},
-          "authMethods": [{"id": "oauth-personal"}]
-        }
-        """
     }
 }

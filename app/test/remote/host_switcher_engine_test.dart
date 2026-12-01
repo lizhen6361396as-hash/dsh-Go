@@ -18,6 +18,8 @@
 // Run inside the app tree: `flutter test test/remote/host_switcher_engine_test.dart`
 library;
 
+import 'dart:ui' show Tristate;
+
 import 'package:dsh_app/pi_mode/engine_mode.dart';
 import 'package:dsh_app/pi_mode/pi_engine.dart';
 import 'package:dsh_app/pi_mode/pi_mode_strings.dart';
@@ -229,6 +231,15 @@ void main() {
   /// The tile of one engine sub-row.
   Finder engineTile(String label) => find.ancestor(of: find.text(label), matching: find.byType(SettingsTile)).first;
 
+  /// The mark on one engine sub-row (or none).
+  Finder engineMark(String label) => find.descendant(of: engineTile(label), matching: find.byIcon(AppIcons.selected));
+
+  /// Every ✓ inside the sheet — the count is the thing that was wrong in 315029.
+  Finder sheetMark() => find.descendant(of: find.byType(HostSheet), matching: find.byIcon(AppIcons.selected));
+
+  /// The 本机 host row, by the key it puts on its Semantics.
+  final Finder localRow = find.byKey(const ValueKey('host-row-local-local'));
+
   testWidgets('本机 opens into its two engines, with the one in use marked', (WidgetTester tester) async {
     final ({ProviderContainer container, _Engine engine}) h = await openSheet(
       tester,
@@ -239,10 +250,17 @@ void main() {
     expect(find.text('本机 · DSH'), findsOneWidget);
     expect(find.text('本机 · Pi'), findsOneWidget);
     // The mark means "this is what the chat page shows, on this host".
-    expect(find.descendant(of: engineTile('本机 · DSH'), matching: find.byIcon(AppIcons.selected)), findsOneWidget);
-    expect(find.descendant(of: engineTile('本机 · Pi'), matching: find.byIcon(AppIcons.selected)), findsNothing);
-    // The host row keeps its own mark, so the two read the same way.
+    expect(engineMark('本机 · DSH'), findsOneWidget);
+    expect(engineMark('本机 · Pi'), findsNothing);
     expect(container.read(activeHostProvider).isLocal, isTrue);
+    // …and it is the *only* mark: the unfolded 本机 row is a heading over its
+    // engines, so it keeps its chevron and its live state but not a second ✓.
+    expect(
+      find.descendant(of: localRow, matching: find.byIcon(AppIcons.selected)),
+      findsNothing,
+      reason: 'the parent row must not repeat the child’s mark',
+    );
+    expect(sheetMark(), findsOneWidget, reason: 'one destination, one ✓');
 
     // agy is the third row of the same group, under Pi, and it never carries the
     // 「未开启」 badge: it has no switch to be off (its lifecycle is actions).
@@ -257,6 +275,71 @@ void main() {
       findsNothing,
       reason: 'agy is not an on/off engine',
     );
+  });
+
+  testWidgets('拿折叠的本机换一个勾：收回时主机行带勾，展开后勾回到引擎子行', (WidgetTester tester) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    final ({ProviderContainer container, _Engine engine}) h = await openSheet(
+      tester,
+      engine: const PiEngineState(shown: ChatEngine.dsh, dshOn: true),
+    );
+    expect(h.container.read(activeHostProvider).isLocal, isTrue);
+    expect(tester.getSemantics(find.byKey(const ValueKey('engine-row-dsh'))).flagsCollection.isSelected, Tristate.isTrue);
+    expect(tester.getSemantics(localRow).flagsCollection.isSelected, Tristate.isFalse);
+
+    // Folded: 本机 itself is the destination, so it is the one mark.
+    await tester.tap(find.text('本机'));
+    await tester.pumpAndSettle();
+    expect(find.text('本机 · DSH'), findsNothing, reason: 'the engines folded away');
+    expect(find.descendant(of: localRow, matching: find.byIcon(AppIcons.selected)), findsOneWidget);
+    expect(sheetMark(), findsOneWidget, reason: 'still exactly one');
+    expect(tester.getSemantics(localRow).flagsCollection.isSelected, Tristate.isTrue);
+
+    // Unfolded again: the mark belongs to the engine row, not to both.
+    await tester.tap(find.text('本机'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: localRow, matching: find.byIcon(AppIcons.selected)), findsNothing);
+    expect(engineMark('本机 · DSH'), findsOneWidget);
+    expect(sheetMark(), findsOneWidget, reason: 'still exactly one');
+    expect(tester.getSemantics(localRow).flagsCollection.isSelected, Tristate.isFalse);
+    expect(tester.getSemantics(find.byKey(const ValueKey('engine-row-dsh'))).flagsCollection.isSelected, Tristate.isTrue);
+    // The host choice itself never changed.
+    expect(h.container.read(activeHostProvider).isLocal, isTrue);
+    semantics.dispose();
+  });
+
+  testWidgets('agy 页在前时只有 agy 带勾，DSH/Pi 的开关态和运行态照旧', (WidgetTester tester) async {
+    final ({ProviderContainer container, _Engine engine}) h = await openSheet(
+      tester,
+      engine: const PiEngineState(shown: ChatEngine.dsh, dshOn: true),
+    );
+    final ProviderContainer container = h.container;
+
+    await tester.tap(find.text('本机 · agy'));
+    await tester.pumpAndSettle();
+    expect(container.read(agyModeProvider), isTrue);
+    // agy is a view, not an engine switch: the chat page's engine is untouched.
+    expect(container.read(piEngineProvider).shown, ChatEngine.dsh);
+
+    // Reopen the sheet with the agy page behind it — the 315029 case.
+    await tester.tap(find.text('open').first);
+    await tester.pumpAndSettle();
+
+    expect(sheetMark(), findsOneWidget, reason: 'agy on screen = one ✓, never two');
+    expect(engineMark('本机 · agy'), findsOneWidget);
+    expect(engineMark('本机 · DSH'), findsNothing, reason: 'DSH is not the page being shown');
+    expect(engineMark('本机 · Pi'), findsNothing);
+    expect(
+      find.descendant(of: localRow, matching: find.byIcon(AppIcons.selected)),
+      findsNothing,
+      reason: 'the unfolded 本机 row never carries a second mark',
+    );
+
+    // Running state is what the phone reports, unchanged by any of this.
+    expect(container.read(piEngineProvider).dshOn, isTrue);
+    expect(container.read(piEngineProvider).piOn, isFalse);
+    expect(find.descendant(of: engineTile('本机 · Pi'), matching: find.text(PiText.engineNotOn)), findsOneWidget);
+    expect(_Channel.setEngine, isEmpty, reason: 'marking a page starts and stops nothing');
   });
 
   testWidgets('an engine that is off says so', (WidgetTester tester) async {

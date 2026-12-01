@@ -96,6 +96,13 @@ class AgyAcpClient(
     private sealed class Event {
         class Update(val params: JSONObject?) : Event()
         class Request(val record: AcpRecord.Request) : Event()
+
+        /**
+         * A fence in the delivery queue. The agent writes its replay *before* the answer, so this is
+         * what makes "everything it replayed is in the buffer" true rather than hopeful: the answer
+         * waits until the queue has been consumed up to here.
+         */
+        class Barrier(val passed: CompletableFuture<Boolean>) : Event()
     }
 
     private sealed class RecordRead {
@@ -305,6 +312,9 @@ class AgyAcpClient(
         synchronized(loadLock) { loadInFlight = replay }
         val stamp = generation
         val reply = request({ id -> AcpMessages.loadSession(id, sessionId, cwd) }, config.sessionTimeoutMs)
+        // The replay was written before the answer, so everything the reader has already queued is
+        // history that belongs to this load. Waiting for the fence puts it in the buffer first.
+        awaitDelivered()
         val failure = reply.failure
         if (failure != null) {
             synchronized(loadLock) { if (loadInFlight === replay) loadInFlight = null }
@@ -520,6 +530,18 @@ class AgyAcpClient(
         phase = Phase.READY
     }
 
+    /**
+     * Waits (bounded) until every update the reader queued **before** this call has been delivered.
+     *
+     * Best effort by design: a dead or slow consumer must not hang a call, and the replay is already
+     * as complete as the queue allowed. Nothing is retried or reordered.
+     */
+    private fun awaitDelivered(timeoutMs: Long = 2_000) {
+        val fence = CompletableFuture<Boolean>()
+        if (!offer(Event.Barrier(fence))) return
+        runCatching { fence.get(timeoutMs, TimeUnit.MILLISECONDS) }
+    }
+
     private fun closedDetail(): String = lastFault?.detail ?: "the agent connection is closed"
 
     private fun protocolFailure(detail: String): AgyCall.Err {
@@ -700,11 +722,14 @@ class AgyAcpClient(
         }
     }
 
-    private fun offer(event: Event) {
-        if (dead.get()) return
+    /** Queues one event for the dispatcher. False when it could not be queued (dead or full). */
+    private fun offer(event: Event): Boolean {
+        if (dead.get()) return false
         if (!events.offer(event)) {
             terminate(AgyFault(AgyFaultKind.BACKLOG, "the client queue is full at ${config.maxQueuedEvents} events"))
+            return false
         }
+        return true
     }
 
     // ---- the dispatcher -------------------------------------------------------
@@ -720,6 +745,7 @@ class AgyAcpClient(
                 null -> continue
                 is Event.Update -> deliver(event.params)
                 is Event.Request -> serve(event.record)
+                is Event.Barrier -> event.passed.complete(true)
             }
         }
     }
