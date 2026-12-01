@@ -59,6 +59,9 @@ object DshFlutterEngine {
             engine.plugins.add(io.github.ccch1mneyyy.dsh_app.companion.CompanionEmbeddingPlugin())
             engine.plugins.add(io.github.ccch1mneyyy.dsh_app.companion.CompanionNoticesPlugin())
             engine.plugins.add(io.github.ccch1mneyyy.dsh_app.companion.CompanionAlwaysOnPlugin())
+            // Pi rpc subprocess seam (`dsh/pi` + `dsh/pi/events`): its own child in the same
+            // rootfs, independent of the engine's lifecycle.
+            engine.plugins.add(io.github.ccch1mneyyy.dsh_app.pi.PiPlugin())
             // A disconnect can arrive after MainActivity has detached from this cached engine.
             MethodChannel(
                 engine.dartExecutor.binaryMessenger, "io.github.ccch1mneyyy.dsh_app/remote_background",

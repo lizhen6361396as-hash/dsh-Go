@@ -25,9 +25,13 @@ Future<AttachSource?> showAttachMenu(BuildContext context, {bool files = true}) 
 
 /// 40dp round ＋ at the composer's leading edge.
 class AttachButton extends StatelessWidget {
-  const AttachButton({super.key, required this.onPressed});
+  const AttachButton({super.key, required this.onPressed, this.disabledReason});
 
   final VoidCallback? onPressed;
+
+  /// Why the key does nothing, when it is off for a reason worth saying (Pi
+  /// mode sends text only): the tooltip says this instead of 「添加附件」.
+  final String? disabledReason;
 
   @override
   Widget build(BuildContext context) {
@@ -37,12 +41,13 @@ class AttachButton extends StatelessWidget {
     // The same key shape as the send key beside it.
     final keyShape = DshThemeStyle.of(context).keyShape;
     final fill = scheme.onSurface.withValues(alpha: 0.06);
+    final String label = enabled ? l10n.chatAddAttachment : (disabledReason ?? l10n.chatAddAttachment);
     return Semantics(
       button: true,
       enabled: enabled,
-      label: l10n.chatAddAttachment,
+      label: label,
       child: Tooltip(
-        message: l10n.chatAddAttachment,
+        message: label,
         child: InkResponse(
           onTap: onPressed == null
               ? null

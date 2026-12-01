@@ -12,6 +12,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../pi_mode/pi_engine.dart';
+import '../../pi_mode/pi_mode_controller.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../runtime/local_footprint.dart';
@@ -116,6 +118,15 @@ class SessionsDrawer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     void newChat() {
+      // Pi 模式 keeps its own conversations: 新对话 starts a new Pi one instead
+      // of selecting a DSH session. Selecting a DSH session would switch the
+      // page away from Pi and stop its process; this only touches Pi's own
+      // kept conversation.
+      if (ref.read(piEngineActiveProvider)) {
+        unawaited(piMode.newConversation());
+        onClose();
+        return;
+      }
       ref.read(currentSessionProvider.notifier).select(null);
       onClose();
     }

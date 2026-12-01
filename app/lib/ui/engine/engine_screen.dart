@@ -25,10 +25,11 @@ import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../web/local_web_screen.dart';
-import 'engine_status.dart';
 import 'engine_capabilities.dart';
+import 'engine_status.dart';
 import 'linux_section.dart';
 import 'local_uninstall.dart';
+import 'pi_engine_section.dart';
 import 'reset_outcome.dart';
 import 'log_view.dart';
 import 'workspace_recovery_settings.dart';
@@ -127,6 +128,11 @@ class EngineScreen extends ConsumerWidget {
       slivers: [
         SliverList.list(
           children: [
+            // Pi 模式 (lib/pi_mode): which conversation the chat page shows.
+            // Above the capsules and outside the failure guard on purpose —
+            // 启动 · 停止 · 重启 keep their meaning, and a DSH engine that
+            // failed to start must still let the person switch.
+            const PiEngineSection(),
             if (!failureCard)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
