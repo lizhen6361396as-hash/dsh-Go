@@ -104,7 +104,7 @@ AgyImageCapability agyImageCapabilityOf(AgyJson caps) {
 typedef AgyCapsReader = Future<AgyJson> Function();
 
 /// `caps` only: a question about the host, never a start, a session or a prompt.
-Future<AgyJson> readAgyCapsFromChannel() => const AgyChannelTransport().call('caps');
+Future<AgyJson> readAgyCapsFromChannel() => AgyChannelTransport().call('caps');
 
 final agyCapsReaderProvider = Provider<AgyCapsReader>((ref) => readAgyCapsFromChannel);
 

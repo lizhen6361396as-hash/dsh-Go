@@ -528,6 +528,9 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
 
   Widget _body() {
     final List<ChatItem> items = _agy.transcript.items;
+    // Read here — during this page's build — so a row can be told whether it has pictures to draw:
+    // a `ref.watch` inside an item builder would run outside the build of this element.
+    final Map<int, List<DraftAttachment>> sentPictures = ref.watch(agySentImagesProvider);
     final AgyPermissionEvent? permission = _agy.permission;
     final bool showAuth = _agy.phase == AgyPhase.authRequired;
     final bool showUnavailable = _agy.phase == AgyPhase.unavailable && items.isEmpty;
@@ -547,7 +550,7 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
       itemCount: items.length + extra,
       itemBuilder: (BuildContext context, int index) {
         if (index < items.length) {
-          return _row(items[index], index, showActions: index == lastAssistant);
+          return _row(items[index], index, showActions: index == lastAssistant, sentPictures: sentPictures);
         }
         int slot = index - items.length;
         if (showUnavailable) {
@@ -593,14 +596,19 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     );
   }
 
-  Widget _row(ChatItem item, int index, {required bool showActions}) {
+  Widget _row(
+    ChatItem item,
+    int index, {
+    required bool showActions,
+    Map<int, List<DraftAttachment>> sentPictures = const <int, List<DraftAttachment>>{},
+  }) {
     final Widget child = switch (item) {
       // A turn that carried pictures shows them above the bubble, from the bytes
       // this page kept when the turn was accepted; a row reopened from the
       // device's history has no pictures to show and draws its words only.
       UserChatItem() => UserBubble(
         text: item.text,
-        attachments: ref.watch(agySentImagesProvider)[item.seq] == null ? null : AgySentPictures(seq: item.seq),
+        attachments: sentPictures[item.seq] == null ? null : AgySentPictures(seq: item.seq),
       ),
       AssistantChatItem() => AssistantMessage(item: item, showActions: showActions && !item.streaming),
       ToolChatItem() => ToolRow(item: item, onRespond: _noApproval),
