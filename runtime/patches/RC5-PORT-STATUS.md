@@ -2,7 +2,7 @@
 
 本文件记录把运行时从 DSH **0.2.2-rc.1** 迁到 **0.2.2-rc.5** 的当前状态与证据。
 
-当前计数（可复核）：android 目标 229 个补丁 → **211 个在 rc.5 干净前缀上按 series 顺序应用成功**（0 失败）；**13 个整补丁退役 + 1 个单文件退役**（各有理由与上游 sha256）；**5 个仍阻塞**（见下）。版本化 diff 变体 **27 个**（`runtime/patches/versions/0.2.2-rc.5/`）。rc.1 基线用真 patcher 复核 **229/229 通过**；全量 overlay 隔离启动（dsh-web + speech + auth + search + phone）通过，0 条插件激活警告。
+当前计数（可复核）：android **215/229 应用成功（0 失败）、14 个整补丁退役 + 1 个单文件退役、0 阻塞**；**rc.5 的 android pins 已用真 patcher 录制并在全新前缀上复验通过**（`--record` 269 行 → `--out` 215 个补丁）。**ohos 目标尚未移植**：`--target ohos --record` 在 `ohos-mcp-stdio-unavailable.diff` 处失败（rc.5 重写了 `dsh-mcp-client`），需要单独一轮 OHOS 补丁适配。rc.1 基线仍 229/229 通过；六 overlay（含 delegate）隔离启动通过。
 
 ## 已完成
 
