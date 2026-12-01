@@ -80,7 +80,7 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
       margin: const EdgeInsets.fromLTRB(AppSpace.floatInset, 4, AppSpace.floatInset, 0),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
+        color: colors.codeWellBg,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
@@ -102,7 +102,7 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
                     detail.join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
                   ),
                 ),
             ],
@@ -141,14 +141,14 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
             if (_tail.isEmpty)
               Text(
                 '子进程没有输出 stderr。',
-                style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
               )
             else
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: colors.surface,
+                  color: colors.codeWellHeader,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
@@ -164,7 +164,7 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
               Text(
                 _diagnosticsLines(_diagnostics).join('\n'),
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
+                  color: colors.textTertiary,
                   fontFamily: 'monospace',
                   height: 1.35,
                 ),
@@ -205,9 +205,10 @@ class _AgyEngineButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final ColorScheme colors = theme.colorScheme;
+    final ColorScheme scheme = theme.colorScheme;
+    final DshColors dsh = DshColors.of(context);
     return Material(
-      color: primary ? colors.primary.withValues(alpha: 0.16) : colors.surface.withValues(alpha: 0.7),
+      color: primary ? scheme.primary.withValues(alpha: 0.16) : dsh.codeWellHeader,
       borderRadius: BorderRadius.circular(999),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
@@ -218,7 +219,7 @@ class _AgyEngineButton extends StatelessWidget {
             label,
             style: theme.textTheme.bodySmall?.copyWith(
               fontWeight: FontWeight.w600,
-              color: busy ? colors.onSurfaceVariant : null,
+              color: busy ? dsh.textTertiary : null,
             ),
           ),
         ),
