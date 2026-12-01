@@ -2991,6 +2991,12 @@
         "files": {},
         "reason": "rc.5 removed @deepseek-ai/dsh-office-to-pdf; dsh-office-kit now loads the libreoffice converter through a lazy dynamic import itself, so the lazy-converter fix is upstream-provided."
       },
+      "piai-dashscope-system-role.diff": {
+        "files": {
+          "node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js": "345425e239d136010a8fa5fdc21060bebd2f04378c2f714973dde46083e3bb81"
+        },
+        "reason": "rc.5's detectCompat now returns supportsDeveloperRole: isOpenAI (only openai.com gets the developer role) and dropped isOpenRouterDeveloperRoleModel, so the DashScope carve-out this patch adds is already the upstream behaviour, for more hosts than the patch covered. Independently re-checked by the piai port report (RC5-PIAI-PORT.md)."
+      },
       "provider-discovery-headers.diff": {
         "files": {
           "node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js": "6a81888db9a95237e2ec87f148c8db24ff4fc6eee1daef9918cbda2172395ef7",

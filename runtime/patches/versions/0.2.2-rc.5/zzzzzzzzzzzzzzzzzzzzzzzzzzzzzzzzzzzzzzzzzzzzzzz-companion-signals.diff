@@ -1,4 +1,3 @@
-# DSH 0.2.2-rc.1: trusted execution facts and metadata-only post-commit publisher.
 --- a/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js
 @@ -1,3 +1,4 @@
@@ -6,7 +5,7 @@
  import z from "@deepseek-ai/schemastery";
  import { isAbsolute, sep } from "node:path";
  import { TOOL_ABORTED, ToolArgsError, ToolContextUnavailableError, defineTool } from "@deepseek-ai/dsh-tools";
-@@ -489,7 +490,7 @@
+@@ -1,7 +1,7 @@
  				...stopped !== void 0 ? { stopped } : {}
  			};
  		};
@@ -15,7 +14,7 @@
  			name: "bash",
  			description: bashDescription(),
  			parameters: {
-@@ -711,6 +712,7 @@
+@@ -1,6 +1,7 @@
  			presentCall: presentBashCall,
  			presentResult: presentBashResult
  		});
@@ -25,7 +24,7 @@
  		ctx.tools.register(bashTool(void 0));
 --- a/node_modules/@deepseek-ai/dsh-tools/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-tools/lib/index.js
-@@ -1,9 +1,120 @@
+@@ -1,6 +1,117 @@
 +export const dshGoCompanionResultVersion = 1;
  import { _ as isPlainJsonRecord, a as ToolContextUnavailableError, b as ToolExecutorUnavailableError, f as JsonSchemaError, g as isPlainJsonArray, h as isJsonSchemaRecord, i as ToolActivationError, m as assertSupportedJsonSchema, n as TOOL_ABORTED, o as ToolNotFoundError, p as assertObjectJsonSchema, r as TOOL_ABORTED_BEFORE_DISPATCH, s as ToolOutputError, t as RUN_CODE_NAME, v as validateJsonSchemaValue, y as ToolBatchExecutionError } from "./shared-DGx6D7zk.js";
  import { Service } from "@deepseek-ai/cordis";
@@ -143,10 +142,7 @@
 +}
 +//#endregion
 +
- //#region lib/types/schema.js
- /** Unified JSON-value schema DSL, inference, compilation, and tool definition helpers. @module dsh-tools/schema */
- const ANNOTATION_KEYS = [
-@@ -402,6 +513,7 @@
+@@ -1,6 +1,7 @@
  };
  /** Concrete tool registry and scoped executor dispatcher. */
  var ToolsService = class extends Service {
@@ -160,9 +156,9 @@
 +export const dshGoCompanionResultVersion = 1;
  import { c as APPROVAL_CANCELLED, d as APPROVAL_UNAVAILABLE, l as APPROVAL_ERROR_NAME, n as TOOL_ABORTED, o as ToolNotFoundError, r as TOOL_ABORTED_BEFORE_DISPATCH, s as ToolOutputError, u as APPROVAL_REJECTED, v as validateJsonSchemaValue, y as ToolBatchExecutionError } from "./shared-DGx6D7zk.js";
  import { scopeTarget } from "@deepseek-ai/dsh-scope";
- import { dshGoRecall, HarnessError, createToolResultMessage } from "@deepseek-ai/dsh-llm";
+ import { HarnessError, createToolResultMessage } from "@deepseek-ai/dsh-llm";
  import { assertNever, deepFreeze, snapshotJsonValue } from "@deepseek-ai/dsh-util-values";
-@@ -51,7 +52,7 @@
+@@ -1,7 +1,7 @@
  		phoneCaller = Object.freeze({ sessionId: agent.session.id, runId: `${epoch}:${input.log.turn}` });
  	}
  	if (maxParallelToolCalls !== void 0 && (!Number.isInteger(maxParallelToolCalls) || maxParallelToolCalls < 1)) throw new RangeError("maxParallelToolCalls must be a positive integer");
@@ -171,7 +167,7 @@
  	try {
  		const planned = toolCalls.map((block) => ({
  			block,
-@@ -203,8 +204,9 @@
+@@ -1,8 +1,9 @@
  	input;
  	results = [];
  	contexts = [];
@@ -182,7 +178,7 @@
  	}
  	start(block) {
  		if (this.input.log === void 0) return void 0;
-@@ -220,7 +222,9 @@
+@@ -1,7 +1,9 @@
  	commit(block, result, callSeq) {
  		if (this.input.log !== void 0) {
  			const { agent, log: { turn, step } } = this.input;
@@ -193,7 +189,7 @@
  				turn,
  				step,
  				message: createToolResultMessage({
-@@ -234,6 +238,7 @@
+@@ -1,6 +1,7 @@
  				surfaceOp: "append",
  				sourceEventSeqs: [callSeq]
  			});
@@ -201,7 +197,7 @@
  		}
  		this.results.push({
  			callId: block.id,
-@@ -360,6 +365,7 @@
+@@ -1,6 +1,7 @@
  				arguments: deepFreeze(detached)
  			};
  			dshGoRecall.captureTool(execution, agent);
@@ -209,7 +205,7 @@
  			this.deferredContexts.set(execution, deferredContexts);
  			this.contentFinalizers.set(execution, finalizerFor());
  			if (!rejected) this.contentProjectors.set(execution, capturedProjector);
-@@ -595,6 +601,7 @@
+@@ -1,6 +1,7 @@
  		} catch (error) {
  			finalResult = this.materializeFinalResult(toolErrorResult(error));
  		}
