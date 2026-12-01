@@ -76,7 +76,13 @@ class _AgyEngineCardState extends State<AgyEngineCard> {
       AgyPhase.connecting => (StatusTone.busy, AgyText.statusConnecting),
       AgyPhase.authRequired => (StatusTone.warn, AgyText.statusAuth),
       AgyPhase.unavailable => (StatusTone.error, AgyText.statusUnavailable),
-      AgyPhase.failed => (StatusTone.error, AgyText.statusFailed),
+      // A failed *session* leaves the child running: saying plainly 「agy 出错」 would read as
+      // "the engine is gone" and make 停止 look pointless. The row on the engine page already
+      // makes this distinction; the card must not be the one place that lies.
+      AgyPhase.failed => (
+        StatusTone.error,
+        widget.controller.running ? AgyText.statusFailedRunning : AgyText.statusFailed,
+      ),
       AgyPhase.stopped => (StatusTone.idle, AgyText.statusStopped),
     };
     final int? pid = widget.controller.pid;

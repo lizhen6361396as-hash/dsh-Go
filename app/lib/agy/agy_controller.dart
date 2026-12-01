@@ -240,6 +240,15 @@ class AgyController extends ChangeNotifier {
         _setPhase(AgyPhase.failed);
         notifyListeners();
         return;
+      } else {
+        // A fresh attach (a page that opened while agy was already running) with no session of its
+        // own and nothing failed yet. `ready` here was the false-「就绪」: the header claimed the
+        // page could be used, the composer stayed shut because there is no session to send to, and
+        // no key said what to do. State the missing half instead — the child stays, `running`
+        // stays true (停止 is live), and 重试 opens a session without starting a second child.
+        _sessionId = null;
+        _applyNoSession();
+        return;
       }
       _error = null;
       _hint = null;
@@ -358,8 +367,8 @@ class AgyController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    _setPhase(AgyPhase.ready);
-    notifyListeners();
+    // No `ready` before the session exists: `newSession` below is what makes the page usable,
+    // and it keeps the phase `connecting` until it answers (or fails, with its own stage text).
     final String? preferred = _preferredSessionId;
     if (preferred != null && _loadSessionAvailable) {
       if (await loadSession(preferred)) return;
@@ -648,8 +657,13 @@ class AgyController extends ChangeNotifier {
               AgyFailure(code: refused, message: AgyText.stopRefused(refused)),
               AgyText.stopRefused(refused),
             );
+          } else if (_sessionId == null) {
+            // The child is still up and this page has no session: the same state as a fresh
+            // attach — 停止 reachable, and 重试 opens a session — instead of a bare 「agy 出错」
+            // with no key that does anything.
+            _applyNoSession();
           } else {
-            _setPhase(_sessionId == null ? AgyPhase.failed : AgyPhase.ready);
+            _setPhase(AgyPhase.ready);
           }
         case 'failed':
           _sessionId = null;
@@ -972,6 +986,16 @@ class AgyController extends ChangeNotifier {
   /// content), and which step failed — so the recovery offered is 停止 or 重试, not a start the host
   /// would refuse as `agy_busy`. The generic [AgyText.failedBody] cannot do that: it claims the
   /// child is gone, which is exactly wrong here.
+  /// The child is up and this page has no session, with no failure of its own: a fresh
+  /// attach. Same controls as a session failure (停止 + 重试), its own words.
+  void _applyNoSession() {
+    _sessionFailed = true;
+    _error = AgyText.sessionMissingBody;
+    _hint = null;
+    _setPhase(AgyPhase.failed);
+    notifyListeners();
+  }
+
   void _applySessionFailure(AgyFailure? failure, {bool resume = false}) {
     _failure = failure;
     _hint = failure?.hint;

@@ -71,6 +71,13 @@ abstract final class AgyText {
     return _en ? '$step: $why ($code). $next' : '$step：$why（$code）。$next';
   }
 
+  /// The child is up, but this page has no session yet (a fresh attach to an agy
+  /// someone else left running). Not 「就绪」 — there is nothing to send to — and the
+  /// recovery is a session, never a second child.
+  static String get sessionMissingBody => _en
+      ? 'agy is running, but this page has no session yet. Press 重试 to open one — the child is not restarted.'
+      : 'agy 在运行，但这个页面还没有会话。按「重试」开一个会话——不会重启子进程。';
+
   /// A stop the host refused: the page must not claim the child ended.
   static String stopRefused(String code) => _en
       ? 'The stop did not take effect ($code). Open the agy chat and press 停止 agy there.'

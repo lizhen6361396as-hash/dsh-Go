@@ -25,6 +25,10 @@ class _Host implements AgyTransport {
   };
   final List<String> calls = <String>[];
   final List<Future<AgyJson> Function()> queuedStatus = <Future<AgyJson> Function()>[];
+
+  /// Host-shaped answers for `start`: the real host refuses a second spawn with
+  /// `agy_busy`, and the page has to survive two surfaces pressing retry at once.
+  final List<AgyJson> queuedStart = <AgyJson>[];
   final StreamController<AgyJson> _events = StreamController<AgyJson>.broadcast();
   Completer<AgyJson>? prompt;
 
@@ -37,6 +41,7 @@ class _Host implements AgyTransport {
   Future<AgyJson> call(String method, [AgyJson arguments = const <String, Object?>{}]) {
     calls.add(method);
     if (method == 'status' && queuedStatus.isNotEmpty) return queuedStatus.removeAt(0)();
+    if (method == 'start' && queuedStart.isNotEmpty) return Future<AgyJson>.value(queuedStart.removeAt(0));
     if (method == 'prompt' && prompt != null) return prompt!.future;
     return Future<AgyJson>.value(replies[method] ?? const <String, Object?>{'ok': true});
   }
@@ -119,5 +124,52 @@ void main() {
     await reading;
     expect(controller.phase, AgyPhase.ready, reason: 'a reply older than the start must be dropped');
     expect(controller.sessionId, 's1');
+  });
+
+  test('a fresh page on a live child with no session is not 「就绪」, and its retry opens one', () async {
+    final _Host host = _Host();
+    final AgyController controller = AgyController(transport: host);
+    // Someone else left agy running: the child is up, the host holds no session.
+    host.replies['status'] = <String, Object?>{'ok': true, 'state': 'running'};
+    await controller.open();
+
+    expect(controller.phase, isNot(AgyPhase.ready), reason: 'nothing to send to is not 「就绪」');
+    expect(controller.running, isTrue, reason: 'the child is up: 停止 must stay reachable');
+    expect(controller.sessionFailed, isTrue, reason: 'the page states the half that is missing');
+    expect(controller.canSend, isFalse);
+
+    // The retry: the host answers with a session, and no second child is started.
+    host.replies['status'] = <String, Object?>{'ok': true, 'state': 'running', 'sessionId': 's2'};
+    await controller.refresh();
+    expect(host.calls.where((String m) => m == 'start'), isEmpty, reason: 'no second child');
+    expect(controller.phase, AgyPhase.ready);
+    expect(controller.sessionId, 's2');
+    expect(controller.sessionFailed, isFalse);
+  });
+
+  test('two surfaces retrying at once open one session, not two', () async {
+    final _Host host = _Host();
+    final AgyController controller = AgyController(transport: host);
+    await controller.open();
+    expect(controller.phase, AgyPhase.stopped);
+
+    // The host answers the first spawn and refuses the second, exactly as it does for
+    // a second surface pressing retry while the first is still in flight.
+    host.queuedStart.addAll(<AgyJson>[
+      <String, Object?>{'ok': true, 'state': 'running'},
+      <String, Object?>{
+        'ok': false,
+        'state': 'running',
+        'error': <String, Object?>{'code': 'agy_busy', 'message': 'agy 已经在运行'},
+      },
+    ]);
+    host.replies['status'] = <String, Object?>{'ok': true, 'state': 'running'};
+    host.replies['newSession'] = <String, Object?>{'ok': true, 'sessionId': 's9'};
+
+    await Future.wait<void>(<Future<void>>[controller.refresh(), controller.refresh()]);
+
+    expect(host.calls.where((String m) => m == 'newSession'), hasLength(1), reason: 'one session, one creator');
+    expect(controller.sessionId, 's9');
+    expect(controller.phase, AgyPhase.ready);
   });
 }
