@@ -10,6 +10,16 @@ name: Runtime
 
 on:
   workflow_dispatch:
+    inputs:
+      builder:
+        description: 'default: runtime/build-runtime.sh (its own DSH_VERSION default). rc5: runtime/tools/build-android-rc5.sh (DSH 0.2.2-rc.5, layered base+engine).'
+        type: choice
+        options: [default, rc5]
+        default: default
+      dsh_version:
+        description: 'dshVersion the built manifest must carry, e.g. 0.2.2-rc.5 (empty = do not assert).'
+        type: string
+        default: ''
   pull_request:
     branches: [main]
     paths: ['.github/workflows/runtime.yml']
@@ -38,16 +48,40 @@ jobs:
           path: runtime/.cache
           key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
           restore-keys: runtime-downloads-v1-
+      # One output path for every builder: runtime/out/<abi> is what the bundle checker, the
+      # Android sourceSets and the apk workflow all read. A builder that stages elsewhere (rc.5
+      # defaults to runtime/out-rc5) is pointed here for the run instead of teaching each consumer
+      # a second path.
       - name: Build the arm64 runtime
-        run: runtime/build-runtime.sh arm64-v8a
+        env:
+          BUILDER: ${{ inputs.builder }}
+          RUNTIME_OUT: ${{ github.workspace }}/runtime/out
+        run: |
+          set -euo pipefail
+          case "${BUILDER:-default}" in
+            rc5) runtime/tools/build-android-rc5.sh arm64-v8a ;;
+            *) runtime/build-runtime.sh arm64-v8a ;;
+          esac
       - name: Check the bundle
         run: python3 -I tooling/check_runtime_bundle.py arm64
-      - name: Save the download cache
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: runtime/.cache
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+      # The version the release is pinned to is checked here, on the artifact itself, so an apk
+      # build that consumes this run never has to guess which engine it got.
+      - name: Assert the manifest version
+        if: inputs.dsh_version != ''
+        env:
+          EXPECTED_DSH_VERSION: ${{ inputs.dsh_version }}
+        run: |
+          set -euo pipefail
+          python3 -I - runtime/out/arm64-v8a/assets/runtime/manifest.json "$EXPECTED_DSH_VERSION" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1]))
+          want = sys.argv[2]
+          if m.get("dshVersion") != want:
+              sys.exit("::error::manifest dshVersion is %r, expected %r" % (m.get("dshVersion"), want))
+          print("manifest: abi %s / dsh %s / runtime %s" % (m.get("abi"), m.get("dshVersion"), m.get("runtimeVersion")))
+          PY
+      # Artifact name and layout are a contract with the apk workflow: the zip root must be
+      # assets/runtime/... plus jniLibs/<abi>/..., i.e. the contents of runtime/out/<abi>.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-arm64-v8a
@@ -57,6 +91,12 @@ jobs:
           retention-days: 14
           compression-level: 0
           if-no-files-found: error
+      - name: Save the download cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/.cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       # The packaged Node and ORT have their DWARF blanked; these are the originals, paired
       # with the packaged files by build-report.json. Kept for symbolicating engine crashes.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
