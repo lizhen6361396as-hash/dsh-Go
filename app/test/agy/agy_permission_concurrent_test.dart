@@ -269,11 +269,10 @@ void main() {
     await pumpEventQueue();
 
     expect(controller.pendingPermissions, isEmpty);
-    expect(
-      host.answers.map((answer) => '${answer.args['requestId']}/${answer.args['optionId']}').toList(),
-      <String>['host:1:r1/null', 'host:1:r2/null'],
-      reason: 'a null option id is the host local cancel, never an allow',
-    );
+    expect(host.answers.map((answer) => '${answer.args['requestId']}/${answer.args['optionId']}').toList(), <String>[
+      'host:1:r1/null',
+      'host:1:r2/null',
+    ], reason: 'a null option id is the host local cancel, never an allow');
     expect(_notices(controller), contains(AgyText.permissionCancelledNotice));
   });
 
@@ -429,10 +428,17 @@ void main() {
 
     expect(host.answers.length, 1, reason: 'exactly one request was ever sent');
     expect(host.answers.single.args['requestId'], 'host:1:r1');
+    // `agy_not_foreground` is **not** terminal: the host refuses that answer with its foreground
+    // gate without writing anything to the agent, so A is neither answered nor cancelled and goes
+    // back where the person saw it. Only a code that proves the request is gone may drop a card —
+    // otherwise the page could say 「已取消」 about a prompt the agent is still blocked on.
     expect(_ids(controller), <String>[
+      'host:1:r1',
       'host:1:r2',
-    ], reason: 'a foreground refusal is terminal for A only; B is untouched and still pending');
-    expect(controller.pendingPermissions.single.requestId, 'host:1:r2');
+    ], reason: 'a foreground refusal answers nothing and removes nothing');
+    await controller.answerRequest('host:1:r1', 'host:1:r1-allow');
+    await Future<void>.delayed(Duration.zero);
+    expect(host.answers.length, 2, reason: 'the card is answerable again once the app is foregrounded');
   });
 
   test('an expiry for A leaves B answerable, and the answer names B', () async {

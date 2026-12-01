@@ -21,7 +21,6 @@ import java.io.File
 import org.json.JSONObject
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
-import org.json.JSONObject
 
 /**
  * The one `agy acp` session this app runs: a **process owner** and a channel adapter, nothing more.

@@ -93,6 +93,7 @@ class AgyController extends ChangeNotifier {
   /// The failed turns this page may still offer back, one per failure row. Memory only, bounded,
   /// and scoped to its own session — see `agy_turn_draft.dart`.
   final AgyTurnDrafts _failedTurns = AgyTurnDrafts();
+
   /// The page's own turn token: bumped by every accepted prompt.
   ///
   /// A settle, a stop answer or a host event is applied only to the turn it belongs to, so a late
@@ -357,8 +358,7 @@ class AgyController extends ChangeNotifier {
   ///
   /// [newSession] and [loadSession] both consult it, so any entry point — the page, the session
   /// sheet, a drawer — gets the same refusal instead of a cleared transcript mid-answer.
-  bool get canSwitchSession =>
-      !_disposed && !_closing && !_turnOpen && !_turnInFlight && _phase != AgyPhase.busy;
+  bool get canSwitchSession => !_disposed && !_closing && !_turnOpen && !_turnInFlight && _phase != AgyPhase.busy;
 
   /// The selection the person can make right now.
   bool get canSelectModel =>
@@ -683,12 +683,19 @@ class AgyController extends ChangeNotifier {
       case 'starting' || 'stopping':
         _setPhase(AgyPhase.connecting);
       case 'failed':
+        // A dead child cannot answer a turn any more, so nothing is left that could settle it. A
+        // turn this page holds a prompt call for is settled by that call's own return; one it merely
+        // **adopted** (a page that attached mid-turn) has no such call, and leaving it open would
+        // keep the composer shut for ever — even after a restart makes the page `ready` again.
+        if (_turnOpen && !_turnInFlight) _settleTurn();
         _setPhase(AgyPhase.failed);
         _sessionId = null;
         _sessionFailed = false;
         _error = _deathText();
         _forgetConfigOptions();
       case 'stopped':
+        // Same rule: no child, no turn. Quiet — the engine row's own words say why.
+        if (_turnOpen && !_turnInFlight) _settleTurn();
         _setPhase(AgyPhase.stopped);
         _sessionId = null;
         _sessionFailed = false;
@@ -1057,9 +1064,7 @@ class AgyController extends ChangeNotifier {
           timedOut = true;
           transcript.addNotice('aborted', AgyText.turnTimeoutStopping);
         } else {
-          final int notice = transcript
-              .addNotice('error', _failureText(result.error, AgyText.sendFailed))
-              .seq;
+          final int notice = transcript.addNotice('error', _failureText(result.error, AgyText.sendFailed)).seq;
           _keepFailedTurn(
             noticeSeq: notice,
             delivery: agyDeliveryOf(ok: false, code: result.error?.code),
@@ -1302,7 +1307,9 @@ class AgyController extends ChangeNotifier {
   /// until the agent says so, which is why the page stays `busy` (and the composer shut) until a
   /// settle arrives.
   ///
-  /// A second press does nothing: one turn gets one stop instruction.
+  /// A second press writes nothing: one turn gets one stop instruction. The one exception is a
+  /// stop that was **too early** to reach the agent (the prompt had not started yet) — that one
+  /// wrote nothing, so the key still works until it does.
   Future<void> stopTurn() async {
     if (_disposed || _closing) return;
     if (!_turnOpen) {
@@ -1312,7 +1319,7 @@ class AgyController extends ChangeNotifier {
       if (_phase != AgyPhase.busy || _sessionId == null) return;
       _turnOpen = true;
     }
-    if (_stopping) return;
+    if (_stopping && _cancelSent) return;
     await _requestStop();
   }
 
@@ -1321,6 +1328,11 @@ class AgyController extends ChangeNotifier {
   /// Called by the person ([stopTurn]) and by the turn itself when the host's window closed before
   /// the agent answered. Both mean the same thing on the wire, and [cancelSent] makes sure only one
   /// of them writes.
+  ///
+  /// The stop belongs to **the turn and the session that were on screen when the key was pressed**.
+  /// The stamps are taken before the first await, and every continuation compares them: a turn that
+  /// settles and a newer message that is accepted while the answer is in flight must not be
+  /// stopped, settled, escalated — or, worse, stripped of the approvals that are the new turn's.
   Future<void> _requestStop() async {
     if (_cancelSent || !_turnOpen || _disposed) return;
     _cancelSent = true;
@@ -1329,12 +1341,20 @@ class AgyController extends ChangeNotifier {
     notifyListeners();
     final String? session = _sessionId;
     if (session == null) return;
+    final int stamp = _generation;
+    final int stampTurn = _turnToken;
+    // The approvals that belong to **this** stop: the ones waiting when the key was pressed. A card
+    // admitted later belongs to whatever turn is running then, and its id is not on this list.
+    final Set<String> approvals = _permissions.pending.map((AgyPermissionEvent request) => request.requestId).toSet();
+    bool mine() => !_disposed && _turnOpen && _sessionId == session && _generation == stamp && _turnToken == stampTurn;
     try {
       final AgyCallResult result = AgyCallResult.from(
         await transport.call('cancel', <String, Object?>{'sessionId': session}),
       );
-      if (!_turnOpen || _disposed) return;
       if (!result.ok) {
+        // A refused stop answers nothing and cancels nobody: the answer only matters while the turn
+        // it was asked for is still on screen.
+        if (!mine()) return;
         // A refused stop (another entry owns the session, or the child is already gone) is not
         // retried here: the bounded wait keeps running, so the person still gets the one control
         // that can end it instead of a page that silently believes it stopped. The approvals stay
@@ -1343,19 +1363,34 @@ class AgyController extends ChangeNotifier {
         notifyListeners();
         return;
       }
-      // Only now, with the stop **accepted**, are the approvals cancelled: one by one on the wire,
-      // and each card leaves only as its own cancellation is acknowledged. A prompt admitted in the
-      // meantime is untouched -- the queue snapshots before it answers anything.
-      final int stamp = _generation;
-      final int stampTurn = _turnToken;
-      await clearPendingPermissions(AgyText.permissionCancelledNotice, tellAgent: true);
-      // An await later: an answer meant for the next turn must never remove its approvals, and a
-      // stop accepted for the previous turn must never settle the one now on screen.
-      if (_generation != stamp || _turnToken != stampTurn) return;
-      // The host's own word about the turn *after* the instruction. `idle` means there was nothing
-      // left to stop and no answer is coming: the turn is over, nobody has to wait for an event.
+      // Where the turn stood when the stop was accepted. Read here, not after the approvals clear:
+      // it is the host's word about *this* turn, and nothing later can change what it said.
       final String? turn = result.turn;
-      if (turn == 'idle' && !_turnInFlight) {
+      // The stop was **accepted**, so the approvals that were waiting when the key was pressed are
+      // dead — they belonged to the turn that stop was for, and the agent must be told, one wire
+      // cancellation each. That is true even if the page has moved on meanwhile (a card of the turn
+      // on screen now is not on [approvals] and is never touched); the row, though, is only added
+      // when this stop still belongs to the turn the person is looking at.
+      final bool stillMine = mine();
+      await clearPendingPermissions(
+        stillMine ? AgyText.permissionCancelledNotice : '',
+        tellAgent: true,
+        only: approvals,
+      );
+      // An await later: settling and escalating are about the turn this stop was accepted for, so
+      // they happen only while that turn is still the one on screen.
+      if (!mine()) return;
+      if (turn == 'idle') {
+        if (_turnInFlight) {
+          // **Too early**: the host had no turn to stop because the prompt had not reached the
+          // agent yet, so nothing was cancelled and nothing will be settled by an answer. The stop
+          // stays asked for, and the one instruction this turn still owes is sent when the turn
+          // really starts (see `_applyTurnState('prompting')`).
+          _cancelSent = false;
+          notifyListeners();
+          return;
+        }
+        // Nothing was left to stop and no answer is coming: the turn is over, nobody waits an event.
         _settleTurn(stopReason: 'cancelled');
       } else if (turn == 'stuck') {
         _escalateStop();
@@ -1363,39 +1398,12 @@ class AgyController extends ChangeNotifier {
       notifyListeners();
     } on PlatformException catch (exception) {
       // Not acknowledged as stopped: the approvals are untouched, and the failure says why.
-      if (!_turnOpen) return;
+      if (!mine()) return;
       transcript.addNotice(
         'error',
         _failureText(AgyFailure(code: exception.code, message: exception.message), AgyText.failedTitle),
       );
       notifyListeners();
-    }
-  }
-
-  /// The acked spelling, for a caller that names the act rather than the outcome.
-  Future<List<AgyPermissionEvent>> cancelPendingPermissions(String notice) =>
-      clearPendingPermissions(notice, tellAgent: true);
-
-  /// True when this request is gone: cancelled with an acknowledgment, or already let go by the
-  /// agent. False means the card stays — the person may still answer it.
-  Future<bool> _cancelOne(AgyPermissionEvent request) async {
-    try {
-      final AgyCallResult result = AgyCallResult.from(
-        await transport.call('answer', <String, Object?>{
-          'requestId': request.requestId,
-          'optionId': null,
-          'generation': request.generation ?? _generation,
-        }),
-      );
-      if (result.ok || _permissionTerminal(result.error?.code ?? '')) {
-        _permissions.remove(request.requestId);
-        _rearmPermissionTimer();
-        return true;
-      }
-      return false;
-    } on PlatformException {
-      // The channel is gone or refused: nothing was cancelled, so nothing is hidden.
-      return false;
     }
   }
 
@@ -1436,9 +1444,33 @@ class AgyController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Answers exactly one request with exactly one option id. `allow_always`
-  /// never reaches this page: only [AgyPermissionEvent.allowOnce] and
-  /// [AgyPermissionEvent.rejectOnce] are offered.
+  /// The acked spelling, for a caller that names the act rather than the outcome.
+  Future<List<AgyPermissionEvent>> cancelPendingPermissions(String notice) =>
+      clearPendingPermissions(notice, tellAgent: true);
+
+  /// True when this request is gone: cancelled with an acknowledgment, or already let go by the
+  /// agent. False means the card stays — the person may still answer it.
+  Future<bool> _cancelOne(AgyPermissionEvent request) async {
+    try {
+      final AgyCallResult result = AgyCallResult.from(
+        await transport.call('answer', <String, Object?>{
+          'requestId': request.requestId,
+          'optionId': null,
+          'generation': request.generation ?? _generation,
+        }),
+      );
+      if (result.ok || _permissionTerminal(result.error?.code ?? '')) {
+        _permissions.remove(request.requestId);
+        _rearmPermissionTimer();
+        return true;
+      }
+      return false;
+    } on PlatformException {
+      // The channel is gone or refused: nothing was cancelled, so nothing is hidden.
+      return false;
+    }
+  }
+
   /// Answers exactly one request — the one the person clicked — with exactly one
   /// option id.
   ///
@@ -1630,6 +1662,12 @@ class AgyController extends ChangeNotifier {
           _adoptHostTurn(state, turnId);
         } else {
           if (turnId != null) _hostTurnId ??= turnId;
+          if (state == 'prompting' && _stopping && !_cancelSent) {
+            // The stop was asked for before this turn's prompt reached the agent (the host answered
+            // `idle` and wrote nothing on the wire). Now that it is really running, the one
+            // instruction this turn owes goes out — and `cancelSent` keeps it to exactly one.
+            unawaited(_requestStop());
+          }
           if (state == 'cancelling' && !_stopping) {
             // A stop is already on the wire (from this page or the host's own window): the page
             // must not look ready for another turn meanwhile.
@@ -1763,7 +1801,11 @@ class AgyController extends ChangeNotifier {
   ///
   /// The snapshot is taken once, so a request that arrives during the loop is never touched: a
   /// fresh prompt cannot be killed by a cancellation that started before it existed.
-  Future<List<AgyPermissionEvent>> clearPendingPermissions(String notice, {bool tellAgent = false}) async {
+  Future<List<AgyPermissionEvent>> clearPendingPermissions(
+    String notice, {
+    bool tellAgent = false,
+    Set<String>? only,
+  }) async {
     if (!tellAgent) {
       final List<AgyPendingPermission> gone = _permissions.clear();
       _rearmPermissionTimer();
@@ -1772,7 +1814,11 @@ class AgyController extends ChangeNotifier {
       notifyListeners();
       return gone.map((AgyPendingPermission entry) => entry.request).toList(growable: false);
     }
-    final List<AgyPermissionEvent> snapshot = _permissions.pending;
+    final List<AgyPermissionEvent> snapshot = only == null
+        ? _permissions.pending
+        : _permissions.pending
+              .where((AgyPermissionEvent request) => only.contains(request.requestId))
+              .toList(growable: false);
     if (snapshot.isEmpty) return const <AgyPermissionEvent>[];
     final List<AgyPermissionEvent> gone = <AgyPermissionEvent>[];
     for (final AgyPermissionEvent request in snapshot) {
@@ -1804,11 +1850,18 @@ class AgyController extends ChangeNotifier {
     unawaited(clearPendingPermissions(AgyText.permissionDropped, tellAgent: true));
   }
 
+  /// Codes that prove a request is gone, so the card may leave and the answer may be forgotten.
+  ///
+  /// `agy_not_foreground` is deliberately **not** one of them: the host refuses that answer with
+  /// its foreground gate without writing anything to the agent, so the request is neither answered
+  /// nor cancelled — the agent may still be waiting on it. Dropping the card on that code would let
+  /// the page claim 「未处理的授权请求已取消」 about a prompt the agent is still blocked on. The card
+  /// therefore stays; the host's own expiry is what finally retires it, and a tap after coming back
+  /// to the foreground reaches the real terminal answer (`agy_permission_unknown_option`).
   static bool _permissionTerminal(String code) =>
       code == 'agy_permission_stale' ||
       code == 'agy_permission_unknown_option' ||
-      code == 'agy_permission_always_refused' ||
-      code == 'agy_not_foreground';
+      code == 'agy_permission_always_refused';
 
   void _onStreamError(Object error) {
     if (_disposed) return;
