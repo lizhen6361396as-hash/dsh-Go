@@ -2975,6 +2975,153 @@
       }
     }
   },
+  "retired": {
+    "0.2.2-rc.5": {
+      "input-trigger-source-recovery.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-client-ui-input-trigger/lib/client.js": "8e70bf8380ac3940c6c78adea164d54b921f24ae8237be5f761a2a6ce461b296"
+        },
+        "reason": "Re-admit trigger sources dropped by an earlier failure. rc.5 ships this plugin's client bundle minified into single 40-200 KB lines (the target sits inside a 67 KB line), so a whole-line strict hunk cannot anchor there; porting needs a substring-anchor patch form or a re-implementation in the dsh-go bridge client row. rc.5 has no equivalent, so this is a feature gap, not an adaptation."
+      },
+      "office-converter-lazy.diff": {
+        "absent": [
+          "node_modules/@deepseek-ai/dsh-office-to-pdf/lib/index.js"
+        ],
+        "files": {},
+        "reason": "rc.5 removed @deepseek-ai/dsh-office-to-pdf; dsh-office-kit now loads the libreoffice converter through a lazy dynamic import itself, so the lazy-converter fix is upstream-provided."
+      },
+      "provider-discovery-headers.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js": "6a81888db9a95237e2ec87f148c8db24ff4fc6eee1daef9918cbda2172395ef7",
+          "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": "e956da3d7300e1426e13e14f47e6f981dd1ca345633a406568ee5058ad93e9d8",
+          "node_modules/@deepseek-ai/dsh-llm/lib/index.js": "1ed664800193b1ee9906fdb6fb79971a5a2817c20b939d151bc0ec596c5827d2",
+          "node_modules/@deepseek-ai/dsh-llm/lib/typert.host.js": "c4fa1dd96a60367b1c65d2f639fcf77ad4a0483f1159e46fc00768a1d665aee2",
+          "node_modules/@deepseek-ai/dsh-llm/lib/typert.remote-client.d.ts": "d6deeb10ab6d7edb5ba6857efd28614df7ea69986ade836ba6d7dd23b8d92fe9",
+          "node_modules/@deepseek-ai/dsh-llm/lib/typert.remote-client.js": "cfe47dec917e6b36b6b49278fb42cbc8d99448079d1bd69b15719051505cb592",
+          "node_modules/@deepseek-ai/dsh-llm/lib/types/index.d.ts": "3e610cc7e379e95f557a312e511bf69d1499242c3a34951b1df0fa9381adbd7d",
+          "node_modules/@deepseek-ai/dsh-llm/lib/types/index.js": "8f3aafd49fc2a82d9bc3c51fa38ae63bab0b8c88ec94b2aaf26dd7b83cbde26c",
+          "node_modules/@deepseek-ai/dsh-llm/lib/types/types.d.ts": "456d2f417065b73ea3308437c0c23cb12c895d371a6e669ec8610d032a5ff6e3"
+        },
+        "reason": "rc.5 regenerated the typert model-discovery contract tables (llm/lib/index.js, typert.host.js, typert.remote-client.js) and dsh-api-remotes' client schema, so the per-request `headers` field this patch adds must be re-added to the new generated tables by hand. Content drift, not a rename: not adapted."
+      },
+      "tool-schema-intrinsic-source.diff": {
+        "absent": [
+          "node_modules/@deepseek-ai/dsh-tools/lib/shared-DTdn5dXO.js"
+        ],
+        "files": {},
+        "reason": "rc.5 renamed dsh-tools' internal chunk shared-DTdn5dXO.js to shared-DGx6D7zk.js. Two of these four hunks still match the new chunk byte-for-byte and two need re-anchoring, so the fix is a per-version path map rather than a content change; until pins can record that map, the renamed chunk stays exactly as shipped."
+      },
+      "tool-schema-keyword-types.diff": {
+        "absent": [
+          "node_modules/@deepseek-ai/dsh-tools/lib/shared-DTdn5dXO.js"
+        ],
+        "files": {},
+        "reason": "rc.5 renamed dsh-tools' internal chunk shared-DTdn5dXO.js to shared-DGx6D7zk.js. Two of these four hunks still match the new chunk byte-for-byte and two need re-anchoring, so the fix is a per-version path map rather than a content change; until pins can record that map, the renamed chunk stays exactly as shipped."
+      },
+      "tool-schema-local-intrinsic-identity.diff": {
+        "absent": [
+          "node_modules/@deepseek-ai/dsh-tools/lib/shared-DTdn5dXO.js"
+        ],
+        "files": {},
+        "reason": "rc.5 renamed dsh-tools' internal chunk shared-DTdn5dXO.js to shared-DGx6D7zk.js. Two of these four hunks still match the new chunk byte-for-byte and two need re-anchoring, so the fix is a per-version path map rather than a content change; until pins can record that map, the renamed chunk stays exactly as shipped."
+      },
+      "tool-schema-rule-pair-fields.diff": {
+        "absent": [
+          "node_modules/@deepseek-ai/dsh-tools/lib/shared-DTdn5dXO.js"
+        ],
+        "files": {},
+        "reason": "rc.5 renamed dsh-tools' internal chunk shared-DTdn5dXO.js to shared-DGx6D7zk.js. Two of these four hunks still match the new chunk byte-for-byte and two need re-anchoring, so the fix is a per-version path map rather than a content change; until pins can record that map, the renamed chunk stays exactly as shipped."
+      },
+      "web-composer-mobile-newline.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js": "3d166eab312749bf8c528dd7d26d95340df75a27fec668b3510e4558fe9b343b"
+        },
+        "reason": "Mobile Enter must insert a newline instead of sending. rc.5 ships this plugin's client bundle minified into single 40-200 KB lines (the target sits inside a 67 KB line), so a whole-line strict hunk cannot anchor there; porting needs a substring-anchor patch form or a re-implementation in the dsh-go bridge client row. rc.5 has no equivalent, so this is a feature gap, not an adaptation."
+      },
+      "web-empty-reply-notice.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js": "eef53e82b8cd584d2f0e543a4a93395f9d90df3bba1218891bd99d07d788de5c"
+        },
+        "reason": "Completed-turn-without-reply notice plus its two zh/en i18n strings. rc.5 ships this plugin's client bundle minified into single 40-200 KB lines (the target sits inside a 67 KB line), so a whole-line strict hunk cannot anchor there; porting needs a substring-anchor patch form or a re-implementation in the dsh-go bridge client row. rc.5 has no equivalent, so this is a feature gap, not an adaptation."
+      },
+      "web-search-key-write-result.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-client-ui-settings-web-search/lib/client.js": "ec02a8103f81a027dff31623be04bdc130a33395f3e25cc993b2d43b567d3d15"
+        },
+        "reason": "Only an acknowledged credentials.set counts as a written web-search key. rc.5 ships this plugin's client bundle minified into single 40-200 KB lines (the target sits inside a 67 KB line), so a whole-line strict hunk cannot anchor there; porting needs a substring-anchor patch form or a re-implementation in the dsh-go bridge client row. rc.5 has no equivalent, so this is a feature gap, not an adaptation."
+      },
+      "zzzzzzzzzz-agent-team-input-recovery.diff": {
+        "absent": [
+          "node_modules/@deepseek-ai/dsh-experimental-agent-team/lib/index.js"
+        ],
+        "files": {},
+        "reason": "rc.5 removed @deepseek-ai/dsh-experimental-agent-team and its pendingInboxMessages fold: teammates are now ordinary subagents, so the standard inbox (patched by zzzzzzz-input-recovery.diff) carries the recovery. Rewriting this diff onto the new dsh-agent-team task board would be a different feature, not a port."
+      },
+      "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-fs-parent-kind.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-fs-local/lib/index.js": "610a3ba3658e55adaa3d8d21e017eb6787860adf317e889fb361e8802c8f5a13"
+        },
+        "reason": "rc.5 routes every stat/errno failure through fsErrorFromErrno, which already maps ENOTDIR (with ENOENT) to FS_NOT_FOUND in @deepseek-ai/dsh-fs, so the extra isENOTDIR branch has no site; the file stays exactly as shipped"
+      },
+      "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-phone-caller-bundle.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-tools/lib/pipeline.js": "679072e59502fc211ac2336f5b3146a96c98636b30846ec70433db42d82a7abb"
+        },
+        "reason": "dsh-go phone-caller identity in the MCP tool _meta: rc.5 rewrote dsh-mcp-client tool wiring (async call wrapper with its own try/catch, no module-level opts object, StdioConfigInput extended), so this plumbing has no site; re-adding it is a design task against the new callTool path. Not adapted."
+      },
+      "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-phone-caller.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js": "879b2364e28563626697dd5e3dcf64dcae61dd215dc8f21b283cb7616a672bde",
+          "node_modules/@deepseek-ai/dsh-mcp-client/lib/types/index.d.ts": "653f5a0511f31e78cbdef9e71aa40ea55ec890029b3c1a2ccd811962b976a172",
+          "node_modules/@deepseek-ai/dsh-mcp-client/lib/types/tools.d.ts": "03adc463bb365dc4cd3617f751508a6729bd4d42eb498e012a5a2444e2ddf4bf",
+          "node_modules/@deepseek-ai/dsh-tool-executor-ptc/lib/index.js": "ce5425f21f6da7eaf5d660979d4e69159f47446f612ccf9553d4e2636a30d86a",
+          "node_modules/@deepseek-ai/dsh-tools/lib/types/batch.js": "fc31ae28425535a39eb2fa0b17d14294b186cea0e3a7951333cccbc6e6f07c3b",
+          "node_modules/@deepseek-ai/dsh-tools/lib/types/contracts.d.ts": "1fd69b43c0062cfaf46bbdb76c11cdff26bfc03361ad6922923e509c8448deb7",
+          "node_modules/@deepseek-ai/dsh-tools/lib/types/pipeline.js": "7124b0e658b0719d84dde773883fbb44675c11f39176936f0c75c3ecf66e8301"
+        },
+        "reason": "dsh-go phone-caller identity in the MCP tool _meta: rc.5 rewrote dsh-mcp-client tool wiring (async call wrapper with its own try/catch, no module-level opts object, StdioConfigInput extended), so this plumbing has no site; re-adding it is a design task against the new callTool path. Not adapted."
+      },
+      "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-phone-run-end.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js": "879b2364e28563626697dd5e3dcf64dcae61dd215dc8f21b283cb7616a672bde",
+          "node_modules/@deepseek-ai/dsh-mcp-client/lib/types/tools.d.ts": "03adc463bb365dc4cd3617f751508a6729bd4d42eb498e012a5a2444e2ddf4bf",
+          "node_modules/@deepseek-ai/dsh-tools/lib/types/batch.js": "fc31ae28425535a39eb2fa0b17d14294b186cea0e3a7951333cccbc6e6f07c3b",
+          "node_modules/@deepseek-ai/dsh-tools/lib/types/events.d.ts": "d9b88e373fb94f038c2ee76a30c45fdcd34bd8cca39cef7cd09a8d56de352ac9"
+        },
+        "reason": "dsh-go phone run-end facts for the App: rc.5 rewrote dsh-mcp-client tool wiring (async call wrapper, no module-level opts, StdioConfigInput extended), so the collector this patch extends no longer exists in that shape; re-adding it is a design task against the new callTool path. Not adapted."
+      },
+      "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-phone-run-end-schema.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js": "879b2364e28563626697dd5e3dcf64dcae61dd215dc8f21b283cb7616a672bde"
+        },
+        "reason": "dsh-go phone run-end facts for the App: rc.5 rewrote dsh-mcp-client tool wiring (async call wrapper, no module-level opts, StdioConfigInput extended), so the collector this patch extends no longer exists in that shape; re-adding it is a design task against the new callTool path. Not adapted."
+      },
+      "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-phone-run-end-retry.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js": "879b2364e28563626697dd5e3dcf64dcae61dd215dc8f21b283cb7616a672bde"
+        },
+        "reason": "dsh-go phone run-end facts for the App: rc.5 rewrote dsh-mcp-client tool wiring (async call wrapper, no module-level opts, StdioConfigInput extended), so the collector this patch extends no longer exists in that shape; re-adding it is a design task against the new callTool path. Not adapted."
+      },
+      "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-phone-run-end-live-retry.diff": {
+        "files": {
+          "node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js": "879b2364e28563626697dd5e3dcf64dcae61dd215dc8f21b283cb7616a672bde"
+        },
+        "reason": "dsh-go phone run-end facts for the App: rc.5 rewrote dsh-mcp-client tool wiring (async call wrapper, no module-level opts, StdioConfigInput extended), so the collector this patch extends no longer exists in that shape; re-adding it is a design task against the new callTool path. Not adapted."
+      }
+    }
+  },
+  "retiredFiles": {
+    "0.2.2-rc.5": {
+      "zzzzzzz-input-recovery.diff": {
+        "node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js": {
+          "files": {
+            "node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js": "c6ce8f8014d943c8f2dceaf7a9b184a56b2de757de6097938646549d2d2a9087"
+          },
+          "reason": "rc.5 rewrote hasPromptRequest as a receipt-offset scan of the session log that already counts spliced (claimed) messages, so the added agent.inbox.claimed probe has no site; the file stays exactly as shipped"
+        }
+      }
+    }
+  },
   "schema": 2,
   "targetSets": {
     "android": [

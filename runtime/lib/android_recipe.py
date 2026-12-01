@@ -38,8 +38,16 @@ def recipe_inputs(runtime, version):
 
     # What Android takes from pins.json and series: its active-version pins and its
     # application order. OHOS entries and lines, other versions and JSON layout don't count.
-    pins_digest = canonical({"version": version, "patches": {
-        name: pins["patches"][name][version] for name in names}})
+    # A version may also retire patches or single files (upstream shipped the behaviour, or
+    # the file no longer admits a whole-line hunk); those records are part of its identity.
+    retired, retired_files = rtbuild.dsh_retirements(pins, str(runtime / "patches"), names, version)
+    active = {name: pins["patches"][name][version] for name in names if name not in retired}
+    pins_payload = {"version": version, "patches": active}
+    if retired:
+        pins_payload["retired"] = retired
+    if retired_files:
+        pins_payload["retiredFiles"] = retired_files
+    pins_digest = canonical(pins_payload)
     if pins_digest == compatibility["pinsCanonicalSha256"]:
         pins_digest = compatibility["pinsLegacySha256"]
     series_digest = canonical(names)

@@ -62,6 +62,37 @@ Android 不接受 OHOS 最终摘要。对被排除的 OHOS diff，如果它触�
 
 原 `--out` 仍输出补丁名 JSON 数组，以兼容 runtime manifest。新的 `--target-report` 记录目标、选中/排除集合，以及只由选中 patch 字节、该版本 pins 和对应 companion 形成的 `inputSha256`。Android 构建 recipe 使用这个字段代替对整个 patches 目录取摘要；单独修改未选 OHOS 补丁不会改变这一段 Android 输入指纹。构建脚本和 patcher 自身仍保留原有的 recipe 哈希，不能因此推断整个旧 runtime 归档相同。
 
+## 按版本退役（0.2.2-rc.5 起）
+
+上游版本可能自己实现了某个补丁的行为，或把文件改到整行 hunk 无法锚定（例如 rc.5 把
+`dsh-client-ui-*` 的 `lib/client.js` 压成 40–200 KB 的单行）。这类情况用 pins 里的**退役
+记录**表达，不做静默跳过：
+
+```json
+{
+  "retired": {
+    "0.2.2-rc.5": {"<name>.diff": {"reason": "为什么本版本不需要它", "files": {"<rel>": "<上游原样 sha256>"}, "absent": ["<上游已删除的 rel>"]}}
+  },
+  "retiredFiles": {
+    "0.2.2-rc.5": {"<name>.diff": {"<rel>": {"reason": "…", "files": {"<rel>": "<上游原样 sha256>"}}}}
+  }
+}
+```
+
+* `retired`：整个补丁在本版本不应用；`files` 必须恰好是这条 diff 触及的文件，并记录它们
+  在本版本上游的 sha256；`absent` 用于上游已删除的文件。`retiredFiles` 用于只退役某一条
+  diff 里的某一个文件。
+* 记录必须有非空 `reason`；缺 pin、pin 与 diff 文件列表不一致、退役与 pin 同时存在、退役
+  名不在目标集合里，都是 `patch-dsh` 的硬错误。
+* 应用时会逐个打印退役项与理由，并核对被退役文件在该前缀里的 sha256 仍是上游原样（或确实
+  不存在）。
+* 退役记录进入该版本的 pins 身份串（`android_recipe.py`），因此影响 `runtimeVersion`；
+  没有退役的版本其身份串保持逐字节不变。
+* `--record` 不会给退役补丁记 pin；要恢复必须先删掉退役记录。
+
+当前 rc.5 的移植进度与阻塞项见 `RC5-PORT-STATUS.md`（`DSH_VERSION` 默认值仍是
+`0.2.2-rc.1`，未完成前切换会让 `patch-dsh` 在缺失 pin 处安全失败）。
+
 ## 命令与维护
 
 以下示例使用 `runtime/locks/dsh-0.2.2-rc.1/` 中的 `package.json` 和 `package-lock.json` 准备的干净前缀，安装的 DSH 版本与 `--dsh-version` 一致。

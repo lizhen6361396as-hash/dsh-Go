@@ -13,6 +13,7 @@ import json
 import lzma
 import os
 import posixpath
+import re
 import shutil
 import stat
 import struct
@@ -419,15 +420,105 @@ def select_dsh_patches(pins, directory, target):
 
 def dsh_patch_inputs(pins, directory, names, target, version):
     inputs = {"schema": 1, "target": target, "dshVersion": version, "patches": []}
+    retired, retired_files = dsh_retirements(pins, directory, names, version)
     for name in names:
+        if name in retired:
+            inputs["patches"].append({"name": name,
+                "sha256": hashlib.sha256(open(os.path.join(directory, name), "rb").read()).hexdigest(),
+                "retired": retired[name]})
+            continue
         inputs["patches"].append({"name": name,
             "sha256": hashlib.sha256(open(os.path.join(directory, name), "rb").read()).hexdigest(),
             "pins": pins["patches"][name][version]})
+        if name in retired_files:
+            inputs["patches"][-1]["retiredFiles"] = retired_files[name]
     if "zzzzzz-session-deletion.diff" in names:
         source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "session-deletion", "core.mjs")
         inputs["companionSha256"] = hashlib.sha256(open(source, "rb").read()).hexdigest()
     encoded = json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()
     return inputs, hashlib.sha256(encoded).hexdigest()
+
+
+def _retirement_reason(entry, where):
+    """A retirement is a reviewed record; it must say why and name what it leaves untouched."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("reason"), str) or not entry["reason"].strip():
+        sys.exit("%s: a retirement needs a non-empty reason" % where)
+    files = entry.get("files")
+    absent = entry.get("absent", [])
+    if not isinstance(files, dict) or (not files and not absent):
+        sys.exit("%s: a retirement needs the files it leaves untouched, or the files upstream removed" % where)
+    if not isinstance(absent, list) or any(not isinstance(rel, str) or rel.startswith("/") or ".." in rel.split("/")
+                                          for rel in absent):
+        sys.exit("%s: retired absent paths must be relative rootfs paths" % where)
+    for rel, digest in files.items():
+        if not isinstance(rel, str) or rel.startswith("/") or ".." in rel.split("/"):
+            sys.exit("%s: unsafe retired file path %r" % (where, rel))
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            sys.exit("%s: retired file %s needs the sha256 of the file it leaves as shipped" % (where, rel))
+    return entry
+
+
+def dsh_retirements(pins, directory, names, version):
+    """Patches (or single files of a patch) this DSH version must not receive.
+
+    Upstream can ship the behaviour first, or change a file past what a whole-line hunk can
+    address. Such a case is retired for that version only: the diff keeps its other versions,
+    the skipped files are named with the exact upstream sha256 they must still have, and every
+    run prints the retirement. It is never inferred from a missing pin."""
+    retired, retired_files = {}, {}
+    table = pins.get("retired", {})
+    if not isinstance(table, dict):
+        sys.exit("pins.json retired must map DSH version -> patch -> record")
+    per_file = pins.get("retiredFiles", {})
+    if not isinstance(per_file, dict):
+        sys.exit("pins.json retiredFiles must map DSH version -> patch -> file -> record")
+    parsed = None
+    for name in names:
+        entry = (table.get(version) or {}).get(name)
+        if entry is not None:
+            entry = _retirement_reason(entry, "retired %s %s" % (version, name))
+            if parsed is None:
+                parsed = {}
+            paths = parsed.get(name)
+            if paths is None:
+                paths = sorted(rel for rel, _ in parse_unified_diff(open(os.path.join(directory, name), encoding="utf-8").read()))
+                parsed[name] = paths
+            if sorted(list(entry["files"]) + list(entry.get("absent", []))) != paths:
+                sys.exit("retired %s %s: the record must name exactly the files this diff touches (%s)"
+                         % (version, name, ", ".join(paths)))
+            if version in pins["patches"].get(name, {}):
+                sys.exit("retired %s %s: it still has pins for this version; remove them first" % (version, name))
+            retired[name] = entry
+            continue
+        files = (per_file.get(version) or {}).get(name)
+        if files is None:
+            continue
+        if not isinstance(files, dict) or not files:
+            sys.exit("retiredFiles %s %s must map file -> record" % (version, name))
+        if parsed is None:
+            parsed = {}
+        paths = parsed.get(name)
+        if paths is None:
+            paths = sorted(rel for rel, _ in parse_unified_diff(open(os.path.join(directory, name), encoding="utf-8").read()))
+            parsed[name] = paths
+        cleaned = {}
+        for rel, entry in files.items():
+            entry = _retirement_reason(entry, "retiredFiles %s %s %s" % (version, name, rel))
+            if rel not in paths:
+                sys.exit("retiredFiles %s %s: %s is not a file this diff touches" % (version, name, rel))
+            if len(entry["files"]) != 1 or rel not in entry["files"]:
+                sys.exit("retiredFiles %s %s %s: the record must name only that file" % (version, name, rel))
+            cleaned[rel] = {"reason": entry["reason"], "sha256": entry["files"][rel]}
+        pinned = pins["patches"].get(name, {}).get(version, {})
+        for rel in cleaned:
+            if rel in pinned:
+                sys.exit("retiredFiles %s %s %s: it still has a pin for this version; remove it first" % (version, name, rel))
+        retired_files[name] = cleaned
+    for name in set(table.get(version) or {}) - set(names):
+        sys.exit("retired %s names %s, which is not a selected patch of this target" % (version, name))
+    for name in set(per_file.get(version) or {}) - set(names):
+        sys.exit("retiredFiles %s names %s, which is not a selected patch of this target" % (version, name))
+    return retired, retired_files
 
 
 def cmd_patch_dsh(args):
@@ -441,7 +532,14 @@ def cmd_patch_dsh(args):
     pins = json.load(open(pins_path)) if os.path.isfile(pins_path) else {}
     names, all_names = select_dsh_patches(pins, args.patches, args.target)
     print("DSH patch target: %s; selected %d of %d declared patches" % (args.target, len(names), len(all_names)))
-    parsed = {name: parse_unified_diff(open(os.path.join(args.patches, name), encoding="utf-8").read()) for name in names}
+    retired, retired_files = dsh_retirements(pins, args.patches, names, args.dsh_version)
+    for name, entry in sorted(retired.items()):
+        print("%s: retired for DSH %s (%s)" % (name, args.dsh_version, entry["reason"]))
+    for name, files in sorted(retired_files.items()):
+        for rel, entry in sorted(files.items()):
+            print("%s: %s retired for DSH %s (%s)" % (name, rel, args.dsh_version, entry["reason"]))
+    parsed = {name: parse_unified_diff(open(os.path.join(args.patches, name), encoding="utf-8").read())
+              for name in names if name not in retired}
     # Several independently reviewed patches may touch the same file. Their
     # pins must form one ordered chain, and a fully patched tree is a valid
     # idempotent input. Never accept an arbitrary intermediate/custom hash.
@@ -449,12 +547,29 @@ def cmd_patch_dsh(args):
     later = {}
     if not args.record:
         for name in names:
+            if name in retired:
+                for rel, entry in sorted(retired[name]["files"].items()):
+                    actual = hashlib.sha256(open(os.path.join(args.prefix, rel), "rb").read()).hexdigest()
+                    if actual != entry:
+                        sys.exit("target %s: %s is retired for DSH %s but its sha256 %s is not the recorded upstream %s"
+                                 % (args.target, rel, args.dsh_version, actual, entry))
+                for rel in retired[name].get("absent", []):
+                    if os.path.lexists(os.path.join(args.prefix, rel)):
+                        sys.exit("target %s: %s is retired for DSH %s as removed upstream, but the prefix still has it"
+                                 % (args.target, rel, args.dsh_version))
+                continue
             want = pins["patches"].get(name, {}).get(args.dsh_version)
             if want is None:
                 sys.exit("patch %s has no pin for DSH %s and target %s: review the upstream files, then record the declared target set" %
                          (name, args.dsh_version, args.target))
-            if sorted(want) != sorted(rel for rel, _ in parsed[name]):
-                sys.exit("%s: diff file paths do not match its version pins" % name)
+            skipped = retired_files.get(name, {})
+            if sorted(set(want) | set(skipped)) != sorted(rel for rel, _ in parsed[name]):
+                sys.exit("%s: diff file paths do not match its version pins and retirements" % name)
+            for rel, entry in sorted(skipped.items()):
+                actual = hashlib.sha256(open(os.path.join(args.prefix, rel), "rb").read()).hexdigest()
+                if actual != entry["sha256"]:
+                    sys.exit("%s: %s is retired for DSH %s but its sha256 %s is not the recorded upstream %s"
+                             % (name, rel, args.dsh_version, actual, entry["sha256"]))
             for rel, pin in want.items():
                 if rel in chain and chain[rel][-1] != pin["before"]:
                     sys.exit("%s: broken patch hash chain for %s" % (name, rel))
@@ -462,6 +577,8 @@ def cmd_patch_dsh(args):
         seen = {}
         for name in reversed(names):
             later[name] = {}
+            if name in retired:
+                continue
             for rel, pin in pins["patches"][name][args.dsh_version].items():
                 seen.setdefault(rel, set()).add(pin["after"])
                 later[name][rel] = set(seen[rel])
@@ -494,7 +611,9 @@ def cmd_patch_dsh(args):
                      (args.target, rel, actual, expected))
     applied = []
     for name in names:
-        diff = parsed[name]
+        if name in retired:
+            continue
+        diff = [pair for pair in parsed[name] if pair[0] not in retired_files.get(name, {})]
         want = pins["patches"].get(name, {}).get(args.dsh_version)
         if want is None and not args.record:
             sys.exit("patch %s has no pin for DSH %s: review the upstream files it touches, then run\n"

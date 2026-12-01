@@ -4,9 +4,9 @@
  			}));
 -			const installTarget = () => settled("install", spec, this.installBundle(spec, {
 +			const installTarget = (preserveSelection = false) => settled("install", spec, this.installBundle(spec, {
- 				saveExact: true,
+ 				saveExact,
 @@ -2698,2 +2698,3 @@
- 				enabled,
+ 				...registry === void 0 ? {} : { registry },
 +				...preserveSelection ? { preserveSelection: true } : {},
  				...requestId === void 0 ? {} : { requestId }
 @@ -2706,3 +2707,3 @@

@@ -17,10 +17,14 @@
  	closing = false;
  	closePromise;
  	transportFailure;
-@@ -521,7 +522,7 @@
- 		if (this.statusValue.kind === "exited") throw new Error("PTY session has exited");
+@@ -521,11 +522,11 @@
+ 		if (this.statusValue.kind === "exited") throw new TerminalError("PTY session has exited", "SESSION_EXITED");
  		if (this.active !== void 0) throw new TerminalError(`PTY session already has an active send${this.activeWrite !== void 0 ? " or draining provider write" : this.interrupting !== void 0 ? " or draining foreground interrupt" : ""}`, "SEND_ACTIVE");
- 		if (request.signal?.aborted === true) throw new Error("PTY send aborted before write");
+ 		if (request.signal?.aborted === true) {
+ 			const aborted = /* @__PURE__ */ new Error("PTY send aborted before write");
+ 			aborted.name = "AbortError";
+ 			throw aborted;
+ 		}
 -		const operation = new LocalSendOperation(this.config.maxReadBytes, Date.now(), () => {
 +		const operation = new LocalSendOperation(this.config.maxReadBytes, performance.now(), () => {
  			this.interrupt(operation);

@@ -19,12 +19,9 @@
      const isNonStandard = isNvidia ||
          isCerebras ||
          provider === "xai" ||
-@@ -1256,7 +1268,7 @@
-     const isOpenRouterDeveloperRoleModel = isOpenRouter && (model.id.startsWith("anthropic/") || model.id.startsWith("openai/"));
+@@ -1256,4 +1268,4 @@
      const cacheControlFormat = provider === "openrouter" && model.id.startsWith("anthropic/") ? "anthropic" : undefined;
      return {
 -        supportsStore: !isNonStandard,
 +        supportsStore: !isNonStandard && !isGoogleOpenAI,
-         supportsDeveloperRole: isOpenRouterDeveloperRoleModel || (!isNonStandard && !isOpenRouter),
-         supportsReasoningEffort: !isGrok && !isZai && !isMoonshot && !isTogether && !isCloudflareAiGateway && !isNvidia && !isAntLing,
-         supportsUsageInStreaming: true,
+         supportsDeveloperRole: isOpenAI,

@@ -1,10 +1,12 @@
 --- a/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js
-@@ -2686,3 +2686,3 @@
- 			});
+@@ -2686,5 +2686,5 @@
+ 			if ("code" in planned) return refusedBefore(planned);
+ 			const { spec, registry, saveExact } = planned;
 -			const { enabled } = bundle;
 +			let { enabled } = bundle;
  			const settled = (stage, target, operation) => operation.catch((error) => ({
+ 				changed: false,
 @@ -2711,3 +2711,5 @@
  			announce("removing");
 -			const removal = await settled("remove", name, this.removeBundle(name));
