@@ -1463,6 +1463,9 @@ class AgyController extends ChangeNotifier {
     _rearmPermissionTimer();
     if (request.toolCallId != null) transcript.markToolRunning(request.toolCallId!);
     notifyListeners();
+    // The answer is on the wire; an epoch change below means this card belongs to a conversation
+    // nobody is looking at any more, so a failure must not put it back into the new turn's queue.
+    final int stamp = _generation;
     try {
       final AgyCallResult result = AgyCallResult.from(
         await transport.call('answer', <String, Object?>{
@@ -1472,11 +1475,13 @@ class AgyController extends ChangeNotifier {
         }),
       );
       if (!result.ok) {
+        if (_generation != stamp) return false;
         _settleFailedAnswer(entry, result.error);
         return false;
       }
       return true;
     } on PlatformException catch (exception) {
+      if (_generation != stamp) return false;
       _settleFailedAnswer(entry, AgyFailure(code: exception.code, message: exception.message));
       return false;
     }

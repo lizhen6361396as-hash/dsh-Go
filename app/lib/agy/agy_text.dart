@@ -185,9 +185,12 @@ abstract final class AgyText {
   static String get permissionNoPending => _en ? 'Nothing is waiting any more.' : '当前没有待处理的授权。';
   static String permissionLeft(String clock) => _en ? '$clock left' : '剩 $clock';
   static String get permissionOverdue => _en ? 'expired' : '已过期';
+  /// The stop was accepted, so the approvals are gone. It says nothing about the **turn**: an
+  /// accepted cancel is not a settle, and the agent may still be generating. Never claim a stop the
+  /// host has not confirmed.
   static String get permissionCancelledNotice => _en
-      ? 'The turn was stopped, so its pending approvals were cancelled.'
-      : '本轮已停止，未处理的授权请求已取消。';
+      ? 'The pending approvals were cancelled; the turn itself may still be running.'
+      : '未处理的授权请求已取消（本轮可能仍在生成，尚未确认结束）。';
   static String get permissionSessionChangedNotice => _en
       ? 'The session changed, so its pending approvals were cleared.'
       : '会话已切换，未处理的授权请求已清空。';
