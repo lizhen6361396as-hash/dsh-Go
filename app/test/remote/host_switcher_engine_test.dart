@@ -27,6 +27,8 @@ import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/android_features.dart' show operatingSystemProvider;
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/agy/agy_mode.dart';
+import 'package:dsh_app/agy/agy_text.dart';
 import 'package:dsh_app/ui/agy/agy_chat_page.dart';
 import 'package:dsh_app/ui/remote/host_switcher.dart';
 import 'package:dsh_app/ui/settings/settings_widgets.dart';
@@ -40,6 +42,39 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../safe_mode/support.dart';
 import '../shell/golden_harness.dart';
+
+/// The test shell: the open button, and the chat page's agy branch when agy is
+/// the selected mode.
+class _Home extends ConsumerWidget {
+  const _Home();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool active = ref.watch(agyModeProvider);
+    return Stack(
+      children: <Widget>[
+        if (active)
+          AgyChatPage(
+            controller: ref.read(agyModeProvider.notifier).controller,
+            embedded: true,
+          )
+        else
+          const Scaffold(body: SizedBox.expand()),
+        Align(
+          alignment: Alignment.topRight,
+          child: SafeArea(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => HostSheet(onManage: () {})),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 /// The mocked `dsh/pi` channel: records `setEngine`, and refuses when asked.
 class _Channel {
@@ -176,18 +211,7 @@ void main() {
     final _Engine controller = _Engine(engine, failCode: failCode, failDetail: failDetail);
     usePhoneSurface(tester);
     await tester.pumpWidget(goldenApp(
-      home: Builder(
-        builder: (BuildContext context) => Scaffold(
-          body: Center(
-            child: TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => HostSheet(onManage: () {})),
-              ),
-              child: const Text('open'),
-            ),
-          ),
-        ),
-      ),
+      home: const _Home(),
       brightness: Brightness.light,
       overrides: <Override>[
         operatingSystemProvider.overrideWithValue(os),
@@ -308,29 +332,54 @@ void main() {
     expect(find.text('本机 · Pi'), findsNothing);
   });
 
-  testWidgets('本机 · agy opens its own page and back leaves DSH/Pi where it was', (WidgetTester tester) async {
+  testWidgets('本机 · agy becomes the shell mode, and choosing Pi leaves it', (WidgetTester tester) async {
     final ({ProviderContainer container, _Engine engine}) h = await openSheet(
       tester,
-      engine: const PiEngineState(shown: ChatEngine.pi, dshOn: true, piOn: true),
+      engine: const PiEngineState(shown: ChatEngine.dsh, dshOn: true, piOn: true),
     );
     final ProviderContainer container = h.container;
 
     await tester.tap(find.text('本机 · agy'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(AgyChatPage), findsOneWidget, reason: 'the row opens agy');
-    expect(find.text('agy'), findsWidgets);
-    // Not a DSH/Pi switch: the engine the chat page shows is untouched.
-    expect(container.read(piEngineProvider).shown, ChatEngine.pi);
-    expect(h.engine.calls, isEmpty, reason: 'opening agy is not an engine switch');
-    expect(find.byType(HostSheet), findsNothing, reason: 'the sheet closes before the page');
+    expect(container.read(agyModeProvider), isTrue, reason: 'the row selects the mode, not a route');
+    expect(find.byType(AgyChatPage), findsOneWidget);
+    expect(find.byType(HostSheet), findsNothing);
+    expect(container.read(piEngineProvider).shown, ChatEngine.dsh, reason: 'agy is not an engine switch');
+    expect(h.engine.calls, isEmpty);
 
-    await tester.pageBack();
+    // Leave through the same place: 切换主机 → 本机 · Pi.
+    await tester.tap(find.text('open').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('本机 · Pi'));
     await tester.pumpAndSettle();
 
+    expect(container.read(agyModeProvider), isFalse);
+    expect(container.read(piEngineProvider).shown, ChatEngine.pi);
     expect(find.byType(AgyChatPage), findsNothing);
-    expect(container.read(piEngineProvider).shown, ChatEngine.pi, reason: 'back lands on the same engine');
+    expect(find.byType(HostSheet), findsNothing);
     expect(container.read(activeHostProvider).isLocal, isTrue);
+  });
+
+  testWidgets('leaving agy keeps the session and says so when the sheet reopens', (WidgetTester tester) async {
+    final ({ProviderContainer container, _Engine engine}) h = await openSheet(
+      tester,
+      engine: const PiEngineState(shown: ChatEngine.dsh, dshOn: true),
+    );
+    final ProviderContainer container = h.container;
+
+    await tester.tap(find.text('本机 · agy'));
+    await tester.pumpAndSettle();
+    container.read(agyModeProvider.notifier).leave();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('open').first);
+    await tester.pumpAndSettle();
+    expect(find.text(AgyText.continued), findsOneWidget);
+    // Selecting agy again reuses the same controller/session; no second start.
+    await tester.tap(find.text('本机 · agy'));
+    await tester.pumpAndSettle();
+    expect(container.read(agyModeProvider), isTrue);
   });
 
   testWidgets('SSH rows are untouched: no sub-rows, and entering an engine leaves them alone', (WidgetTester tester) async {

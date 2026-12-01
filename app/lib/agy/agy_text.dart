@@ -16,6 +16,7 @@ abstract final class AgyText {
   static String get entryTitle => _en ? 'Antigravity' : 'Antigravity';
   static String get entrySubtitle => _en ? 'Local Antigravity CLI' : '本机 Antigravity CLI';
   static String get entryNote => _en ? 'ACP session' : 'ACP 会话';
+  static String get continued => _en ? 'Session kept' : '会话保留';
   static String get featureSummary => _en
       ? 'Talk to the Antigravity CLI installed on this phone, in its own session.'
       : '和这台手机上的 Antigravity CLI 对话，使用它自己的会话。';

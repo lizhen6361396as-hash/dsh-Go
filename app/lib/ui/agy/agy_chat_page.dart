@@ -35,10 +35,25 @@ import '../theme/shapes.dart';
 import '../theme/theme.dart';
 
 class AgyChatPage extends StatefulWidget {
-  const AgyChatPage({super.key, this.transport});
+  const AgyChatPage({
+    super.key,
+    this.transport,
+    this.controller,
+    this.embedded = false,
+    this.onOpenDrawer,
+  });
 
   /// Test seam. Null uses the real `dsh/agy_acp` channels.
   final AgyTransport? transport;
+
+  /// The shell's controller when agy is the selected mode. Null: this page owns
+  /// a controller (the 全部功能 route).
+  final AgyController? controller;
+
+  /// Drawn as the chat page's body (no backdrop/scaffold, drawer key instead of
+  /// back).
+  final bool embedded;
+  final VoidCallback? onOpenDrawer;
 
   @override
   State<AgyChatPage> createState() => _AgyChatPageState();
@@ -46,6 +61,7 @@ class AgyChatPage extends StatefulWidget {
 
 class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
   late final AgyController _agy;
+  late final bool _owned;
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
   int _count = 0;
@@ -54,23 +70,27 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _agy = AgyController(transport: widget.transport ?? AgyChannelTransport())..addListener(_changed);
+    _owned = widget.controller == null;
+    _agy = (widget.controller ?? AgyController(transport: widget.transport ?? AgyChannelTransport()))
+      ..addListener(_changed);
     WidgetsBinding.instance.addObserver(this);
     unawaited(_loadSessions());
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_agy.open().then((_) {
-        if (mounted) unawaited(_rememberCurrent());
-      }));
-    });
+    if (_owned) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_agy.open().then((_) {
+          if (mounted) unawaited(_rememberCurrent());
+        }));
+      });
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _agy.removeListener(_changed);
-    // close() stops the host while this page still owns the subscription,
-    // then unsubscribes and disposes; the page itself is gone by then.
-    unawaited(_agy.close());
+    // Only a page that created the controller may close it; the shell's
+    // controller outlives this widget on purpose.
+    if (_owned) unawaited(_agy.close());
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -90,6 +110,10 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     _count = next;
     setState(() {});
     if (follow) _scrollToEnd();
+    final String? id = _agy.sessionId;
+    if (!_owned && id != null && _sessions.every((_AgySessionRef ref) => ref.id != id)) {
+      unawaited(_rememberCurrent());
+    }
   }
 
   bool get _atBottom {
@@ -256,42 +280,46 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final _AgyStatus status = _status;
+    final Widget content = Column(
+      children: <Widget>[
+        SizedBox(height: MediaQuery.paddingOf(context).top),
+        _Header(
+          status: status,
+          embedded: widget.embedded,
+          onBack: () => Navigator.of(context).maybePop(),
+          onDrawer: widget.onOpenDrawer,
+          onSession: _showSessionSheet,
+          onNewSession: () => unawaited(_newSession()),
+        ),
+        Expanded(child: _body()),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.floatInset, 4, AppSpace.floatInset, 8),
+            child: Composer(
+              controller: _input,
+              // The page's own state line and cards say why a send is
+              // refused; the composer keeps its normal look and only locks.
+              connected: true,
+              running: _agy.streaming,
+              busy: _agy.phase != AgyPhase.ready && _agy.phase != AgyPhase.busy,
+              sessionReady: true,
+              placeholder: AgyText.placeholder,
+              maxLines: 6,
+              keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+              onSend: _send,
+              onStop: () => unawaited(_agy.cancel()),
+            ),
+          ),
+        ),
+      ],
+    );
+    if (widget.embedded) return content;
     return AppBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         resizeToAvoidBottomInset: true,
-        body: Column(
-          children: <Widget>[
-            SizedBox(height: MediaQuery.paddingOf(context).top),
-            _Header(
-              status: status,
-              onBack: () => Navigator.of(context).maybePop(),
-              onSession: _showSessionSheet,
-              onNewSession: () => unawaited(_newSession()),
-            ),
-            Expanded(child: _body()),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(AppSpace.floatInset, 4, AppSpace.floatInset, 8),
-                child: Composer(
-                  controller: _input,
-                  // The page's own state line and cards say why a send is
-                  // refused; the composer keeps its normal look and only locks.
-                  connected: true,
-                  running: _agy.streaming,
-                  busy: _agy.phase != AgyPhase.ready && _agy.phase != AgyPhase.busy,
-                  sessionReady: true,
-                  placeholder: AgyText.placeholder,
-                  maxLines: 6,
-                  keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
-                  onSend: _send,
-                  onStop: () => unawaited(_agy.cancel()),
-                ),
-              ),
-            ),
-          ],
-        ),
+        body: content,
       ),
     );
   }
@@ -395,10 +423,19 @@ class _AgyStatus {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.status, required this.onBack, required this.onSession, required this.onNewSession});
+  const _Header({
+    required this.status,
+    required this.embedded,
+    required this.onBack,
+    required this.onDrawer,
+    required this.onSession,
+    required this.onNewSession,
+  });
 
   final _AgyStatus status;
+  final bool embedded;
   final VoidCallback onBack;
+  final VoidCallback? onDrawer;
   final VoidCallback onSession;
   final VoidCallback onNewSession;
 
@@ -410,7 +447,13 @@ class _Header extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(AppSpace.floatInset, 6, AppSpace.floatInset, 6),
       child: Row(
         children: <Widget>[
-          _RoundKey(icon: AppIcons.back, onTap: onBack, label: MaterialLocalizations.of(context).backButtonTooltip),
+          _RoundKey(
+            icon: embedded ? AppIcons.menu : AppIcons.back,
+            onTap: embedded ? (onDrawer ?? () {}) : onBack,
+            label: embedded
+                ? MaterialLocalizations.of(context).openAppDrawerTooltip
+                : MaterialLocalizations.of(context).backButtonTooltip,
+          ),
           const SizedBox(width: AppSpace.sm),
           Expanded(
             child: GlassSurface(

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agy/agy_mode.dart';
 import '../../agy/agy_text.dart';
 import '../../l10n/l10n.dart';
 import '../../pi_mode/engine_mode.dart';
@@ -13,7 +14,6 @@ import '../../runtime/runtime_state.dart';
 import '../../state/android_features.dart' show operatingSystemProvider;
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
-import '../agy/agy_chat_page.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
@@ -137,6 +137,7 @@ class _HostSheetState extends ConsumerState<HostSheet> {
     // the switches are the phone's own state, never a policy.
     final bool android = ref.watch(operatingSystemProvider) == 'android';
     final PiEngineState engine = ref.watch(piEngineProvider);
+    final bool agyActive = ref.watch(agyModeProvider);
     final bool localOpen = _localOpen ?? active.isLocal;
     final PiEngineController controller = ref.read(piEngineProvider.notifier);
 
@@ -149,6 +150,9 @@ class _HostSheetState extends ConsumerState<HostSheet> {
     Future<void> enterEngine(ChatEngine which) async {
       final NavigatorState navigator = Navigator.of(context);
       if (_engineError != null) setState(() => _engineError = null);
+      // Leaving agy is a view switch, not a stop: the session is kept, and a
+      // pending permission never travels into the DSH/Pi page.
+      ref.read(agyModeProvider.notifier).leave();
       if (!active.isLocal) {
         final bool ok = await activateHost(context, ref, HostRef.local);
         if (!ok || !mounted) return; // the reason is already on screen
@@ -169,6 +173,16 @@ class _HostSheetState extends ConsumerState<HostSheet> {
         }
       }
       await controller.show(which);
+      if (navigator.mounted) navigator.pop();
+    }
+
+    Future<void> enterAgy() async {
+      final NavigatorState navigator = Navigator.of(context);
+      if (!active.isLocal) {
+        final bool ok = await activateHost(context, ref, HostRef.local);
+        if (!ok || !mounted) return;
+      }
+      await ref.read(agyModeProvider.notifier).enter();
       if (navigator.mounted) navigator.pop();
     }
 
@@ -220,17 +234,12 @@ class _HostSheetState extends ConsumerState<HostSheet> {
                         _EngineRow(
                           icon: AppIcons.bot,
                           title: '${l10n.commonThisPhone} · ${AgyText.title}',
-                          current: false,
+                          current: agyActive,
                           off: false,
-                          onTap: () {
-                            final NavigatorState navigator = Navigator.of(context);
-                            navigator.pop();
-                            unawaited(
-                              navigator.push(
-                                MaterialPageRoute<void>(builder: (_) => const AgyChatPage()),
-                              ),
-                            );
-                          },
+                          note: !agyActive && ref.read(agyModeProvider.notifier).hasSession
+                              ? AgyText.continued
+                              : null,
+                          onTap: () => unawaited(enterAgy()),
                         ),
                       if (_engineError case final String error)
                         Padding(
@@ -321,12 +330,14 @@ class _EngineRow extends StatelessWidget {
     required this.current,
     required this.off,
     required this.onTap,
+    this.note,
   });
 
   final IconData icon;
   final String title;
   final bool current;
   final bool off;
+  final String? note;
   final VoidCallback onTap;
 
   @override
@@ -347,7 +358,12 @@ class _EngineRow extends StatelessWidget {
                   PiText.engineNotOn,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(color: DshColors.of(context).textTertiary),
                 )
-              : null,
+              : note == null
+              ? null
+              : Text(
+                  note!,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(color: DshColors.of(context).textTertiary),
+                ),
           trailing: current
               ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
               : const SizedBox(width: 20),

@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agy/agy_mode.dart';
 import '../../l10n/l10n.dart';
 import '../../notify/chat_alerts.dart' show approvalText, questionText;
 import '../../pi_core/attachments/pi_attachment.dart';
@@ -99,6 +100,7 @@ import '../workspace/workspace_switcher.dart' show showWorkspaceSheet;
 import '../workspace/workspaces_page.dart';
 import 'balance_widgets.dart';
 import 'chat_header.dart';
+import '../agy/agy_chat_page.dart';
 import 'chat_list.dart';
 import 'composer.dart';
 import 'composer_toast.dart';
@@ -1942,6 +1944,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   @override
   Widget build(BuildContext context) {
+    // agy is a UI-level selection, not an engine: when it is the selected
+    // mode the chat page draws agy's own conversation, and the DSH/Pi state
+    // below is left exactly as it was.
+    final bool agyActive = ref.watch(agyModeProvider);
+    if (agyActive) {
+      return AgyChatPage(
+        controller: ref.read(agyModeProvider.notifier).controller,
+        embedded: true,
+        onOpenDrawer: widget.onOpenDrawer,
+      );
+    }
     final l10n = context.l10n;
     final sessionId = ref.watch(currentSessionProvider);
     // Pi 模式 (lib/pi_mode): the page shows Pi's conversation instead of a DSH
