@@ -1,0 +1,571 @@
+package io.github.ccch1mneyyy.dsh_app.agy.acp
+
+import io.github.ccch1mneyyy.dsh_app.agy.AgyAcpCodes
+import io.github.ccch1mneyyy.dsh_app.agy.AgyAcpPolicy
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.IOException
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import org.json.JSONObject
+
+/**
+ * The ACP v1 client for one `agy acp` child.
+ *
+ * The constructor takes the [Process] the launcher already started
+ * ([io.github.ccch1mneyyy.dsh_app.agy.AgyAcpProcess]) and nothing else about the machine: no
+ * `Context`, no rootfs, no path, no environment, and above all no credential. Everything that
+ * decides *what* is started (argv, `env -i`, the agent's own `HOME=/root`) stays with the
+ * launcher; this class only speaks to the pipes it is handed.
+ *
+ * What this client is allowed to do, and what it therefore never does:
+ *
+ *  - **No capability for the agent to use this app.** `initialize` advertises `fs` and `terminal`
+ *    as false; a request for `fs/*` or `terminal/*` is answered with `-32601` and only reported.
+ *  - **No automatic answer.** A `session/request_permission` is surfaced to [Listener] and left
+ *    unanswered until a person calls [answerPermission]. Nothing answers it on its own: not a
+ *    timer, not a "default allow", not a retry.
+ *  - **No automatic turn.** [sendPrompt] is the only way text reaches the agent; it refuses blank
+ *    text and refuses to run while another turn is in flight. A failed or timed-out prompt is
+ *    reported, never re-sent, and nothing here schedules a message.
+ *  - **No raw payload anywhere.** There is no logging in this package. A fault carries a generic
+ *    detail; an agent error carries the agent's own message; a record is never echoed.
+ *  - **Fail closed.** EOF, a broken record, an oversized record, a failed write, or a queue that
+ *    overflowed because the consumer is gone all end the client: outstanding permissions are
+ *    cancelled, pending calls fail, the phase becomes [Phase.DEAD] and the child is reaped.
+ *
+ * Sessions are single-use per client and generation-stamped: [generation] increments each time a
+ * session is opened or resumed, and a permission request remembers the generation it was minted
+ * for. An answer for an older generation, or an update for a session this client no longer owns,
+ * never reaches the new one.
+ */
+class AgyAcpClient(
+    private val process: Process,
+    private val listener: Listener,
+    private val config: Config = Config(),
+) {
+    interface Listener {
+        /** One rendered step of the current turn, with the session and generation it belongs to. */
+        fun onUpdate(update: AgyUpdate, sessionId: String, generation: Long)
+
+        /** A person-facing permission prompt. It stays unanswered until [answerPermission]. */
+        fun onPermissionRequest(request: AgyPermissionRequest)
+
+        /** Nobody answered in time; the client has already told the agent "cancelled". */
+        fun onPermissionExpired(requestId: String)
+
+        /** The agent asked for a method this client does not serve (for example `fs/*`). */
+        fun onUnsupportedRequest(method: String)
+
+        /** Terminal: the client is dead and will not speak again. Reported once. */
+        fun onFault(fault: AgyFault)
+    }
+
+    data class Config(
+        val clientName: String = "dsh-go",
+        val clientVersion: String = "1",
+        val maxRecordChars: Int = AgyAcpPolicy.MAX_RECORD_CHARS,
+        /** Above this many undelivered events the consumer is gone: the client fails closed. */
+        val maxQueuedEvents: Int = 4096,
+        val startTimeoutMs: Long = AgyAcpPolicy.START_TIMEOUT_MS,
+        val sessionTimeoutMs: Long = AgyAcpPolicy.NEW_SESSION_TIMEOUT_MS,
+        val turnTimeoutMs: Long = AgyAcpPolicy.PROMPT_TIMEOUT_MS,
+        /** How long a permission sheet may sit unanswered before the agent is told "cancelled". */
+        val permissionTimeoutMs: Long = AgyAcpPolicy.PERMISSION_DEADLINE_MS,
+    )
+
+    enum class Phase { NEW, INITIALIZED, READY, PROMPTING, DEAD }
+
+    private data class PendingPermission(
+        val requestId: String,
+        val recordId: AcpId,
+        val prompt: AcpPermissionPrompt,
+        val generation: Long,
+    )
+
+    private sealed class Event {
+        class Update(val params: JSONObject?) : Event()
+        class Request(val record: AcpRecord.Request) : Event()
+    }
+
+    private sealed class RecordRead {
+        class Line(val text: String) : RecordRead()
+        object End : RecordRead()
+        object TooLong : RecordRead()
+    }
+
+    private class TransportClosed(message: String) : Exception(message)
+
+    private data class Reply(val result: JSONObject?, val failure: AgyFailure?) {
+        companion object {
+            fun ok(result: JSONObject): Reply = Reply(result, null)
+            fun err(failure: AgyFailure): Reply = Reply(null, failure)
+        }
+    }
+
+    @Volatile
+    var phase: Phase = Phase.NEW
+        private set
+
+    @Volatile
+    var sessionId: String? = null
+        private set
+
+    /** Bumped by every opened or resumed session: the stamp a permission answer must match. */
+    @Volatile
+    var generation: Long = 0L
+        private set
+
+    @Volatile
+    private var lastFault: AgyFault? = null
+
+    @Volatile
+    private var loadSessionAdvertised = false
+
+    @Volatile
+    private var readerThread: Thread? = null
+
+    @Volatile
+    private var dispatchThread: Thread? = null
+
+    @Volatile
+    private var scheduler: ScheduledExecutorService? = null
+
+    private val writeLock = Any()
+    private val schedulerLock = Any()
+    private val writer = BufferedWriter(OutputStreamWriter(process.outputStream, Charsets.UTF_8))
+    private val nextId = AtomicLong(0)
+    private val permissionTokens = AtomicLong(0)
+    private val dead = AtomicBoolean(false)
+    private val threadsStarted = AtomicBoolean(false)
+    private val pending = ConcurrentHashMap<Long, CompletableFuture<AcpRecord.Response>>()
+    private val pendingPermissions = ConcurrentHashMap<String, PendingPermission>()
+    private val events = LinkedBlockingQueue<Event>(config.maxQueuedEvents)
+
+    // ---- the public seam ------------------------------------------------------
+
+    /**
+     * `initialize`, and a version check: an agent that answers a version other than 1 is not
+     * guessed at. A `-32000 Authentication required` here or at the next call is reported as
+     * [AgyFailure.Rejected]; logging in is the person's business in their own terminal, never this
+     * client's.
+     */
+    fun start(): AgyCall<AgyAgentInfo> {
+        if (phase != Phase.NEW) return AgyCall.Err(AgyFailure.State("start() in phase $phase"))
+        phase = Phase.INITIALIZED
+        ensureThreads()
+        val reply = request({ id -> AcpMessages.initialize(id, config.clientName, config.clientVersion) }, config.startTimeoutMs)
+        val failure = reply.failure
+        if (failure != null) {
+            if (phase != Phase.DEAD) phase = Phase.NEW
+            return AgyCall.Err(failure)
+        }
+        val result = reply.result ?: return protocolFailure("initialize returned no result object")
+        val info = AcpMessages.readInitialize(result)
+            ?: return protocolFailure("initialize returned no protocolVersion")
+        if (info.protocolVersion != AcpMessages.PROTOCOL_VERSION) {
+            return protocolFailure("the agent speaks ACP ${info.protocolVersion}, not ${AcpMessages.PROTOCOL_VERSION}")
+        }
+        loadSessionAdvertised = info.loadSession
+        return AgyCall.Ok(info)
+    }
+
+    fun newSession(cwd: String): AgyCall<String> {
+        if (cwd.isBlank()) return AgyCall.Err(AgyFailure.State("a session needs a cwd"))
+        val refusal = sessionOpenRefusal()
+        if (refusal != null) return AgyCall.Err(refusal)
+        val reply = request({ id -> AcpMessages.newSession(id, cwd) }, config.sessionTimeoutMs)
+        val failure = reply.failure
+        if (failure != null) return AgyCall.Err(failure)
+        val result = reply.result ?: return protocolFailure("session/new returned no result object")
+        val opened = result.optString("sessionId", "").takeIf { it.isNotEmpty() }
+            ?: return protocolFailure("session/new returned no sessionId")
+        openSession(opened)
+        return AgyCall.Ok(opened)
+    }
+
+    /**
+     * `session/load`, and only when the agent's own `initialize` answer said `loadSession: true`.
+     *
+     * Without that claim the call is refused with [AgyFailure.State] and **nothing is written** —
+     * the method is not probed hopefully, and this build never resumes on its own. Resuming is not
+     * a turn: no prompt follows it, here or anywhere else.
+     */
+    fun resumeSession(sessionId: String, cwd: String = "."): AgyCall<String> {
+        if (!loadSessionAdvertised) {
+            return AgyCall.Err(AgyFailure.State("the agent did not advertise session/load; it is not attempted"))
+        }
+        if (sessionId.isBlank()) return AgyCall.Err(AgyFailure.State("a session id is required"))
+        if (cwd.isBlank()) return AgyCall.Err(AgyFailure.State("a session needs a cwd"))
+        val refusal = sessionOpenRefusal()
+        if (refusal != null) return AgyCall.Err(refusal)
+        val reply = request({ id -> AcpMessages.loadSession(id, sessionId, cwd) }, config.sessionTimeoutMs)
+        val failure = reply.failure
+        if (failure != null) return AgyCall.Err(failure)
+        openSession(sessionId)
+        return AgyCall.Ok(sessionId)
+    }
+
+    /**
+     * One turn, one prompt.
+     *
+     * [text] is what the person typed and sent in the foreground; this method has no other source
+     * of text and never calls itself. Blocks until the agent answers with a `stopReason`, so call
+     * it from a worker thread. Nothing is retried: a failure is returned and the turn is over.
+     */
+    fun sendPrompt(text: String): AgyCall<AgyTurn> {
+        if (text.isBlank()) return AgyCall.Err(AgyFailure.State("an empty prompt is not a turn and is not sent"))
+        val open = sessionId
+        if (phase == Phase.DEAD) return AgyCall.Err(AgyFailure.Transport(closedDetail()))
+        if (phase != Phase.READY || open == null) {
+            return AgyCall.Err(AgyFailure.State("no session is ready for a turn (phase $phase)"))
+        }
+        phase = Phase.PROMPTING
+        val reply = request({ id -> AcpMessages.prompt(id, open, text) }, config.turnTimeoutMs)
+        val failure = reply.failure
+        if (failure != null) {
+            // A rejected or transport-failed prompt is over; a timed-out one is still running, so
+            // the phase stays PROMPTING and the person can cancel it explicitly.
+            if (phase != Phase.DEAD && failure != AgyFailure.Timeout) phase = Phase.READY
+            return AgyCall.Err(failure)
+        }
+        val result = reply.result ?: return protocolFailure("session/prompt returned no result object")
+        val stopReason = result.optString("stopReason", "").takeIf { it.isNotEmpty() }
+            ?: return protocolFailure("session/prompt returned no stopReason")
+        if (phase == Phase.PROMPTING) phase = Phase.READY
+        return AgyCall.Ok(AgyTurn(stopReason))
+    }
+
+    /** Stops the running turn with `session/cancel`; false when no turn is running. */
+    fun cancelTurn(): Boolean {
+        if (phase != Phase.PROMPTING) return false
+        val open = sessionId ?: return false
+        return send(AcpMessages.cancel(open))
+    }
+
+    /**
+     * The person's answer, and the only path to one.
+     *
+     * `optionId` must be an option of this request's [AgyPermissionRequest.options] — one-shot only,
+     * so `allow_always` / `reject_always` can never be selected even if the agent offered them.
+     * `null` means the sheet was dismissed: the agent is told `cancelled`. A stale request
+     * ([generation] no longer current, or already answered) is refused with a code and nothing is
+     * written.
+     */
+    fun answerPermission(requestId: String, optionId: String?, generation: Long): AgyPermissionReply {
+        AgyAcpPolicy.answerReason(requestId, generation, this.generation)?.let {
+            return AgyPermissionReply.Refused(it)
+        }
+        val permission = pendingPermissions.remove(requestId)
+            ?: return AgyPermissionReply.Refused(AgyAcpCodes.PERMISSION_STALE)
+        if (optionId == null) {
+            send(AcpMessages.permissionCancelled(permission.recordId))
+            return AgyPermissionReply.Rejected
+        }
+        val choice = permission.prompt.options.firstOrNull { it.optionId == optionId }
+        val refusal = AgyAcpPolicy.optionRefusal(choice?.kind ?: permission.prompt.durable[optionId])
+        if (refusal != null) {
+            // Fail closed: the agent must not keep waiting on a choice this client will not make.
+            send(AcpMessages.permissionCancelled(permission.recordId))
+            return AgyPermissionReply.Refused(refusal)
+        }
+        send(AcpMessages.permissionSelected(permission.recordId, optionId))
+        return AgyPermissionReply.Selected
+    }
+
+    /**
+     * Ends this client: no message is written, the child is reaped, nothing is left to answer.
+     * Closing is process-level on purpose — `session/close` is not sent, because this build cannot
+     * confirm the stock agent accepts it.
+     */
+    fun close() {
+        if (!dead.compareAndSet(false, true)) return
+        lastFault = AgyFault(AgyFaultKind.DISCONNECTED, "closed by the app")
+        phase = Phase.DEAD
+        pendingPermissions.clear()
+        failPending("closed by the app")
+        synchronized(writeLock) { runCatching { writer.close() } }
+        scheduler?.shutdownNow()
+        runCatching { process.destroy() }
+        readerThread?.interrupt()
+        dispatchThread?.interrupt()
+    }
+
+    // ---- phases and sessions --------------------------------------------------
+
+    private fun sessionOpenRefusal(): AgyFailure? {
+        if (phase == Phase.NEW) return AgyFailure.State("the client is not initialized")
+        if (phase == Phase.DEAD) return AgyFailure.Transport(closedDetail())
+        if (sessionId != null) return AgyFailure.State("this client already owns a session")
+        if (phase != Phase.INITIALIZED) return AgyFailure.State("a session cannot be opened in phase $phase")
+        return null
+    }
+
+    private fun openSession(id: String) {
+        sessionId = id
+        generation += 1
+        phase = Phase.READY
+    }
+
+    private fun closedDetail(): String = lastFault?.detail ?: "the agent connection is closed"
+
+    private fun protocolFailure(detail: String): AgyCall.Err {
+        terminate(AgyFault(AgyFaultKind.PROTOCOL, detail))
+        return AgyCall.Err(AgyFailure.Protocol(detail))
+    }
+
+    // ---- requests -------------------------------------------------------------
+
+    private fun request(build: (Long) -> String, timeoutMs: Long): Reply {
+        val id = nextId.incrementAndGet()
+        val future = CompletableFuture<AcpRecord.Response>()
+        pending[id] = future
+        if (!send(build(id))) {
+            pending.remove(id)
+            return Reply.err(AgyFailure.Transport(closedDetail()))
+        }
+        val response = try {
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            pending.remove(id)
+            return Reply.err(AgyFailure.Timeout)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            pending.remove(id)
+            return Reply.err(AgyFailure.Transport("interrupted while waiting for the agent"))
+        } catch (error: ExecutionException) {
+            pending.remove(id)
+            return Reply.err(AgyFailure.Transport(error.cause?.message ?: "the agent connection closed"))
+        }
+        val rpcError = response.error
+        if (rpcError != null) return Reply.err(AgyFailure.Rejected(rpcError.code, rpcError.message))
+        val result = response.result
+            ?: return Reply.err(AgyFailure.Protocol("a response carried neither result nor error"))
+        return Reply.ok(result)
+    }
+
+    private fun send(record: String): Boolean {
+        synchronized(writeLock) {
+            if (dead.get()) return false
+            return try {
+                writer.write(record)
+                writer.write("\n")
+                writer.flush()
+                true
+            } catch (error: IOException) {
+                terminate(AgyFault(AgyFaultKind.DISCONNECTED, "writing to the agent failed: ${error.javaClass.simpleName}"))
+                false
+            }
+        }
+    }
+
+    // ---- the reader -----------------------------------------------------------
+
+    private fun ensureThreads() {
+        if (!threadsStarted.compareAndSet(false, true)) return
+        val reader = Thread(Runnable { readLoop() }, "agy-acp-reader").apply { isDaemon = true }
+        readerThread = reader
+        reader.start()
+        val dispatch = Thread(Runnable { dispatchLoop() }, "agy-acp-dispatch").apply { isDaemon = true }
+        dispatchThread = dispatch
+        dispatch.start()
+    }
+
+    private fun readLoop() {
+        val reader = BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8))
+        try {
+            while (!dead.get()) {
+                when (val read = readRecord(reader)) {
+                    RecordRead.End -> {
+                        terminate(AgyFault(AgyFaultKind.DISCONNECTED, "the agent closed its output"))
+                        return
+                    }
+                    RecordRead.TooLong -> {
+                        terminate(AgyFault(AgyFaultKind.PROTOCOL, "a record above ${config.maxRecordChars} chars"))
+                        return
+                    }
+                    is RecordRead.Line -> {
+                        val line = read.text.trimEnd('\r')
+                        if (line.isNotBlank()) accept(line)
+                    }
+                }
+            }
+        } catch (error: IOException) {
+            terminate(AgyFault(AgyFaultKind.DISCONNECTED, "reading from the agent failed: ${error.javaClass.simpleName}"))
+        } catch (error: Exception) {
+            terminate(AgyFault(AgyFaultKind.PROTOCOL, "reading from the agent failed: ${error.javaClass.simpleName}"))
+        } finally {
+            runCatching { reader.close() }
+        }
+    }
+
+    private fun readRecord(reader: BufferedReader): RecordRead {
+        val builder = StringBuilder()
+        while (true) {
+            val code = reader.read()
+            if (code < 0) return RecordRead.End
+            if (code == '\n'.code) return RecordRead.Line(builder.toString())
+            if (builder.length >= config.maxRecordChars) return RecordRead.TooLong
+            builder.append(code.toChar())
+        }
+    }
+
+    private fun accept(line: String) {
+        when (val record = AcpCodec.parse(line)) {
+            is AcpRecord.Response -> {
+                val key = (record.id as? AcpId.Num)?.value ?: return
+                // A response to something already timed out or cancelled is dropped: nothing retries.
+                pending.remove(key)?.complete(record)
+            }
+            is AcpRecord.Request -> offer(Event.Request(record))
+            is AcpRecord.Notification -> if (record.method == AcpMessages.METHOD_UPDATE) {
+                offer(Event.Update(record.params))
+            }
+            is AcpRecord.Invalid -> terminate(AgyFault(AgyFaultKind.PROTOCOL, record.detail))
+        }
+    }
+
+    private fun offer(event: Event) {
+        if (dead.get()) return
+        if (!events.offer(event)) {
+            terminate(AgyFault(AgyFaultKind.BACKLOG, "the client queue is full at ${config.maxQueuedEvents} events"))
+        }
+    }
+
+    // ---- the dispatcher -------------------------------------------------------
+
+    private fun dispatchLoop() {
+        while (!dead.get()) {
+            val event = try {
+                events.poll(200, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                return
+            }
+            when (event) {
+                null -> continue
+                is Event.Update -> deliver(event.params)
+                is Event.Request -> serve(event.record)
+            }
+        }
+    }
+
+    private fun deliver(params: JSONObject?) {
+        val open = sessionId ?: return
+        val from = AcpMessages.sessionIdOf(params)
+        // An update for a session this client no longer owns is not shown in the current one.
+        if (from != null && from != open) return
+        val update = AcpMessages.parseUpdate(params) ?: return
+        val stamp = generation
+        report { listener.onUpdate(update, open, stamp) }
+    }
+
+    private fun serve(record: AcpRecord.Request) {
+        if (record.method != AcpMessages.METHOD_REQUEST_PERMISSION) {
+            // Never a service: this client has no fs and no terminal to lend.
+            send(AcpMessages.methodNotFound(record.id, record.method))
+            report { listener.onUnsupportedRequest(record.method) }
+            return
+        }
+        servePermission(record)
+    }
+
+    private fun servePermission(record: AcpRecord.Request) {
+        val prompt = AcpMessages.parsePermission(record.params)
+        val open = sessionId
+        if (prompt == null || open == null || (prompt.sessionId != null && prompt.sessionId != open)) {
+            send(AcpMessages.permissionCancelled(record.id))
+            return
+        }
+        val stamp = generation
+        val requestId = "perm-$stamp-${permissionTokens.incrementAndGet()}"
+        val request = AgyPermissionRequest(
+            requestId = requestId,
+            sessionId = open,
+            generation = stamp,
+            toolCallId = prompt.toolCallId,
+            title = prompt.title,
+            kind = prompt.kind,
+            options = prompt.options,
+            durableOptions = prompt.durable.size,
+        )
+        pendingPermissions[requestId] = PendingPermission(requestId, record.id, prompt, stamp)
+        schedulerOrCreate().schedule(
+            Runnable { expirePermission(requestId) },
+            config.permissionTimeoutMs,
+            TimeUnit.MILLISECONDS,
+        )
+        // A listener that fails is not allowed to leave the agent waiting: cancel immediately.
+        if (!report { listener.onPermissionRequest(request) }) expirePermission(requestId)
+    }
+
+    private fun expirePermission(requestId: String) {
+        val permission = pendingPermissions.remove(requestId) ?: return
+        send(AcpMessages.permissionCancelled(permission.recordId))
+        report { listener.onPermissionExpired(requestId) }
+    }
+
+    private fun schedulerOrCreate(): ScheduledExecutorService {
+        synchronized(schedulerLock) {
+            scheduler?.let { return it }
+            val created = Executors.newSingleThreadScheduledExecutor { runnable ->
+                Thread(runnable, "agy-acp-permission").apply { isDaemon = true }
+            }
+            scheduler = created
+            return created
+        }
+    }
+
+    private inline fun report(block: () -> Unit): Boolean = try {
+        block()
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    // ---- terminal faults ------------------------------------------------------
+
+    private fun terminate(fault: AgyFault) {
+        if (!dead.compareAndSet(false, true)) return
+        lastFault = fault
+        phase = Phase.DEAD
+        cancelAllPermissions()
+        failPending(fault.detail)
+        synchronized(writeLock) { runCatching { writer.close() } }
+        scheduler?.shutdownNow()
+        report { listener.onFault(fault) }
+        runCatching { process.destroy() }
+        readerThread?.interrupt()
+        dispatchThread?.interrupt()
+    }
+
+    private fun cancelAllPermissions() {
+        if (pendingPermissions.isEmpty()) return
+        synchronized(writeLock) {
+            for ((requestId, permission) in pendingPermissions) {
+                if (pendingPermissions.remove(requestId) != null) {
+                    runCatching {
+                        writer.write(AcpMessages.permissionCancelled(permission.recordId))
+                        writer.write("\n")
+                        writer.flush()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun failPending(detail: String) {
+        if (pending.isEmpty()) return
+        for ((_, future) in pending) future.completeExceptionally(TransportClosed(detail))
+        pending.clear()
+    }
+}
