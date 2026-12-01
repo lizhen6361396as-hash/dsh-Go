@@ -91,8 +91,11 @@ jobs:
           # -- the three inputs are all-or-nothing, and the SHA is a full commit id --
           [ -n "$RUN_ID" ] && [ -n "$EXPECTED_SHA" ] && [ -n "$EXPECTED_DSH_VERSION" ] \
             || { echo "::error::runtime_run_id, runtime_sha and runtime_dsh_version go together"; exit 1; }
+          # Lowercase hex only; the length is checked on the next line. A `?`-glob here cannot
+          # express "longer than 40" — `?`×37 followed by `*` matches everything of length ≥ 37,
+          # which rejected every valid 40-hex SHA before this was fixed.
           case "$EXPECTED_SHA" in
-            *[!0-9a-f]*|?????????????????????????????????????*) echo "::error::runtime_sha must be 40 lowercase hex characters"; exit 1 ;;
+            *[!0-9a-f]*) echo "::error::runtime_sha must be 40 lowercase hex characters"; exit 1 ;;
           esac
           [ "${#EXPECTED_SHA}" -eq 40 ] || { echo "::error::runtime_sha must be 40 hex characters"; exit 1; }
           case "$RUN_ID" in
