@@ -508,6 +508,26 @@ class AgyController extends ChangeNotifier {
   /// Lifecycle: a card nobody can see must not survive into the background.
   void dropPendingPermission() => _terminatePermission(notice: AgyText.permissionDropped);
 
+  /// Withdraws the card **and tells the agent**, for a surface that is going away.
+  ///
+  /// The answer carries a null option id, which the host maps to its local cancel: the request is
+  /// cancelled on the wire and nobody has approved anything. Dropping the card here alone would
+  /// leave the agent waiting on a prompt that is no longer on any screen.
+  void cancelPendingPermission() {
+    final AgyPermissionEvent? request = _permission;
+    _terminatePermission(notice: AgyText.permissionDropped);
+    if (request == null) return;
+    unawaited(
+      transport
+          .call('answer', <String, Object?>{
+            'requestId': request.requestId,
+            'optionId': null,
+            'generation': request.generation ?? _generation,
+          })
+          .catchError((Object _) => <String, Object?>{}),
+    );
+  }
+
   static bool _permissionTerminal(String code) =>
       code == 'agy_permission_stale' ||
       code == 'agy_permission_unknown_option' ||

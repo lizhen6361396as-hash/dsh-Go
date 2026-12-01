@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agy/agy_mode.dart';
 import '../../agy/agy_text.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/native/native_icons.dart';
@@ -17,7 +18,6 @@ import '../../plugins/native/native_state.dart';
 import '../../plugins/seams/seams.dart';
 import '../../state/android_features.dart';
 import '../../state/plugins_state.dart';
-import '../agy/agy_chat_page.dart';
 import '../common/feature_tile.dart';
 import '../agents/team_page.dart';
 import '../bots/bots_page.dart';
@@ -161,6 +161,14 @@ Widget communityPage() =>
 void _backToChat(BuildContext context, WidgetRef ref, String? _) =>
     Navigator.of(context).popUntil((route) => route.isFirst);
 
+/// The one way into agy from 全部功能: select the shell mode and go back to the chat shell, so the
+/// catalog never opens a second page (and a second controller) over the same local agy host.
+Future<void> _enterAgyMode(BuildContext context, WidgetRef ref, String? _) async {
+  final AgyModeController mode = ref.read(agyModeProvider.notifier);
+  Navigator.of(context).popUntil((route) => route.isFirst);
+  await mode.enter();
+}
+
 /// The settings sheet of an official optional bundle, when the host has it.
 Future<void> _bundleSheet(BuildContext context, WidgetRef ref, String name) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -275,14 +283,17 @@ final featureSections = <FeatureSection>[
       icon: AppIcons.mention,
       action: _backToChat,
     ),
-    // agy lives in the phone's local environment: no Android, no entry.
+    // agy lives in the phone's local environment: no Android, no entry. Both entries (this tile
+    // and 切换主机 → 本机 → agy) select the *same* shell mode, so there is exactly one controller
+    // and one ACP session: a second page with a controller of its own would race the first for
+    // the same child.
     if (defaultTargetPlatform == TargetPlatform.android)
       FeatureItem.localized(
         id: 'agy',
         title: (_) => AgyText.entryTitle,
         summary: (_) => AgyText.featureSummary,
         icon: AppIcons.bot,
-        native: (_) => const AgyChatPage(),
+        action: _enterAgyMode,
       ),
   ]),
   FeatureSection.localized((l10n) => l10n.catalogAutomationSection, [

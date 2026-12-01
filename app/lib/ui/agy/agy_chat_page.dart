@@ -89,8 +89,13 @@ class _AgyChatPageState extends State<AgyChatPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _agy.removeListener(_changed);
     // Only a page that created the controller may close it; the shell's
-    // controller outlives this widget on purpose.
-    if (_owned) unawaited(_agy.close());
+    // controller outlives this widget on purpose. Either way the card on it is
+    // cancelled on the wire: a permission prompt must not outlive its screen.
+    if (_owned) {
+      unawaited(_agy.close());
+    } else {
+      _agy.cancelPendingPermission();
+    }
     _input.dispose();
     _scroll.dispose();
     super.dispose();

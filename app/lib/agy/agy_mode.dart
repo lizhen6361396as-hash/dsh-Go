@@ -42,10 +42,12 @@ class AgyModeController extends Notifier<bool> {
   }
 
   /// Leaves the shell view but keeps the session: an explicit continued state.
-  /// A pending permission never survives the switch.
+  ///
+  /// A pending permission never survives the switch — it is cancelled on the wire, not just
+  /// hidden, so the agent stops waiting and no approval can be given from a page nobody sees.
   void leave() {
     if (!state) return;
-    _controller?.dropPendingPermission();
+    _controller?.cancelPendingPermission();
     state = false;
   }
 }
