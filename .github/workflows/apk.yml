@@ -7,6 +7,22 @@ name: APK
 
 on:
   workflow_dispatch:
+    inputs:
+      # Package a runtime that this repo built and someone validated, instead of the engine
+      # inside the upstream release APK. Empty (the default) is exactly the old behaviour: the
+      # 取出官方运行时 step runs and nothing below it changes.
+      runtime_run_id:
+        description: 'Runtime workflow run id in this repo (empty = the upstream release payload, as before).'
+        type: string
+        default: ''
+      runtime_sha:
+        description: 'Full 40-hex SHA that run must have been built from (required with runtime_run_id).'
+        type: string
+        default: ''
+      runtime_dsh_version:
+        description: 'Expected manifest dshVersion of that runtime, e.g. 0.2.2-rc.5 (required with runtime_run_id).'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -59,10 +75,95 @@ jobs:
             "$RUNNER_TEMP/dshgo.keystore" "$STORE_PASS" "$KEY_ALIAS" "$KEY_PASS" > key.properties
           chmod 600 key.properties
 
-      # 本机引擎的 Linux 运行时是 runtime/build-runtime.sh 的产物，不进仓库；
-      # 这里从同版本官方包里取出（assets/runtime + proot/tawcroot 相关 .so），
-      # 否则编出来的 APK 只有 70MB、没有本机引擎。
+      # 本机引擎的 Linux 运行时是 runtime/build-runtime.sh 的产物，不进仓库。默认继续从同版本官方
+      # 包里取出（assets/runtime + proot/tawcroot 相关 .so），否则编出来的 APK 只有 70MB、没有本机
+      # 引擎。给了 runtime_run_id 时，引擎改从本仓库自己跑出来、且通过 SHA + manifest 校验的产物里
+      # 取——这条路径不碰默认值，也不改变任何其他 job。
+      - name: 取出已验证的运行时（Actions run，SHA + manifest 绑定）
+        if: inputs.runtime_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.runtime_run_id }}
+          EXPECTED_SHA: ${{ inputs.runtime_sha }}
+          EXPECTED_DSH_VERSION: ${{ inputs.runtime_dsh_version }}
+        run: |
+          set -euo pipefail
+          # -- the three inputs are all-or-nothing, and the SHA is a full commit id --
+          [ -n "$RUN_ID" ] && [ -n "$EXPECTED_SHA" ] && [ -n "$EXPECTED_DSH_VERSION" ] \
+            || { echo "::error::runtime_run_id, runtime_sha and runtime_dsh_version go together"; exit 1; }
+          case "$EXPECTED_SHA" in
+            *[!0-9a-f]*|?????????????????????????????????????*) echo "::error::runtime_sha must be 40 lowercase hex characters"; exit 1 ;;
+          esac
+          [ "${#EXPECTED_SHA}" -eq 40 ] || { echo "::error::runtime_sha must be 40 hex characters"; exit 1; }
+          case "$RUN_ID" in
+            *[!0-9]*) echo "::error::runtime_run_id must be a number"; exit 1 ;;
+          esac
+
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          auth="Authorization: Bearer $GH_TOKEN"
+
+          # -- the run must be this repo's Runtime workflow, finished green, on exactly that SHA --
+          curl -fsSL -H "$auth" "$api/actions/runs/$RUN_ID" -o /tmp/run.json
+          python3 -I - /tmp/run.json "$EXPECTED_SHA" <<'PY'
+          import json, sys
+          run = json.load(open(sys.argv[1]))
+          want = sys.argv[2]
+          name = (run.get("name") or run.get("path") or "")
+          if "Runtime" not in name:
+              sys.exit("::error::run is not a Runtime workflow run: %r" % name)
+          if run.get("head_sha") != want:
+              sys.exit("::error::run head_sha %s is not the pinned %s" % (run.get("head_sha"), want))
+          if run.get("status") != "completed" or run.get("conclusion") != "success":
+              sys.exit("::error::run is %s/%s, not a finished success" % (run.get("status"), run.get("conclusion")))
+          print("run %s: %s @ %s OK" % (run.get("id"), name, want))
+          PY
+
+          # -- its runtime artifact, downloaded and unpacked where the Android build reads it --
+          curl -fsSL -H "$auth" "$api/actions/runs/$RUN_ID/artifacts" -o /tmp/artifacts.json
+          artifact_id=$(python3 -I - /tmp/artifacts.json <<'PY'
+          import json, sys
+          arts = json.load(open(sys.argv[1])).get("artifacts") or []
+          for a in arts:
+              if a.get("name") == "runtime-arm64-v8a" and not a.get("expired"):
+                  print(a["id"]); break
+          else:
+              sys.exit("::error::no unexpired runtime-arm64-v8a artifact on that run")
+          PY
+          )
+          curl -fsSL -H "$auth" "$api/actions/artifacts/$artifact_id/zip" -o /tmp/runtime.zip
+          rm -rf runtime/out/arm64-v8a
+          mkdir -p runtime/out/arm64-v8a
+          unzip -q /tmp/runtime.zip -d runtime/out/arm64-v8a
+
+          # -- layout + manifest: the ABI and the engine version we expect, and the repo's own bite check --
+          test -f runtime/out/arm64-v8a/assets/runtime/manifest.json \
+            || { echo "::error::the artifact carries no assets/runtime/manifest.json"; exit 1; }
+          python3 -I - runtime/out/arm64-v8a/assets/runtime/manifest.json "$EXPECTED_DSH_VERSION" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1]))
+          want = sys.argv[2]
+          if m.get("abi") != "arm64-v8a":
+              sys.exit("::error::manifest abi is %r" % m.get("abi"))
+          if m.get("dshVersion") != want:
+              sys.exit("::error::manifest dshVersion is %r, expected %r" % (m.get("dshVersion"), want))
+          print("manifest: %s / dsh %s / runtime %s" % (m.get("abi"), m.get("dshVersion"), m.get("runtimeVersion")))
+          PY
+          python3 -I tooling/check_runtime_bundle.py arm64
+          du -sh runtime/out/arm64-v8a/assets/runtime runtime/out/arm64-v8a/jniLibs
+
+          # -- tawcroot is the one piece the runtime build does not produce: take only that .so
+          #    from the official package, never its engine --
+          mkdir -p runtime/out-tawcroot/jniLibs/arm64-v8a
+          curl -fL --retry 3 -o /tmp/official.apk "$OFFICIAL_APK_URL"
+          if unzip -q -o /tmp/official.apk 'lib/arm64-v8a/libtawcroot.so' -d /tmp/tawcroot 2>/dev/null \
+             && [ -f /tmp/tawcroot/lib/arm64-v8a/libtawcroot.so ]; then
+            cp -a /tmp/tawcroot/lib/arm64-v8a/libtawcroot.so runtime/out-tawcroot/jniLibs/arm64-v8a/
+          else
+            echo "::warning::官方包里没有 libtawcroot.so，tawcroot 启动方式将显示为不可用"
+          fi
+
       - name: 取出官方运行时
+        if: inputs.runtime_run_id == ''
         run: |
           set -euo pipefail
           curl -fL --retry 3 -o /tmp/official.apk "$OFFICIAL_APK_URL"
