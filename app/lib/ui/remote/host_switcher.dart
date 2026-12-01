@@ -4,14 +4,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../pi_mode/engine_mode.dart';
+import '../../pi_mode/pi_engine.dart';
+import '../../pi_mode/pi_mode_strings.dart';
 import '../../runtime/local_footprint.dart';
 import '../../runtime/runtime_state.dart';
+import '../../state/android_features.dart' show operatingSystemProvider;
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
 import '../companion/companion_page.dart';
+import '../engine/pi_engine_section.dart' show piEngineSet;
 import '../onboarding/local_install.dart';
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
@@ -74,13 +79,31 @@ Future<void> showHostSheet(BuildContext context, {required VoidCallback onManage
   return showAppSheet<void>(context, isScrollControlled: true, builder: (sheet) => HostSheet(onManage: onManage));
 }
 
-class HostSheet extends ConsumerWidget {
+class HostSheet extends ConsumerStatefulWidget {
   const HostSheet({super.key, required this.onManage});
 
   final VoidCallback onManage;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HostSheet> createState() => _HostSheetState();
+}
+
+class _HostSheetState extends ConsumerState<HostSheet> {
+  /// 本机's two engines, folded under the row. `null` follows the host: on a
+  /// phone that is already the active host they start open, so entering an
+  /// engine is one tap, not a trip through the engine page.
+  bool? _localOpen;
+
+  /// Why the last 本机 · DSH / 本机 · Pi tap did not enter the engine.
+  ///
+  /// Shown in the sheet, under the two rows: a SnackBar would slide away before
+  /// anyone read it, and the sheet is exactly where the person still is. Only a
+  /// real reason is ever put here (v31's rule: the phone's own words, nothing at
+  /// all when it gave none).
+  String? _engineError;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final active = ref.watch(activeHostProvider);
     final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
@@ -108,6 +131,45 @@ class HostSheet extends ConsumerWidget {
       unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const LocalInstallPage(useWhenDone: true))));
     }
 
+    // The two engines 本机 can show. Pi exists only where the phone can run it;
+    // the switches are the phone's own state, never a policy.
+    final bool android = ref.watch(operatingSystemProvider) == 'android';
+    final PiEngineState engine = ref.watch(piEngineProvider);
+    final bool localOpen = _localOpen ?? active.isLocal;
+    final PiEngineController controller = ref.read(piEngineProvider.notifier);
+
+    /// 本机 + one engine, in one tap: activate the host, switch the engine on if
+    /// it is off, then make it the conversation the chat page shows.
+    ///
+    /// The alternative — sending the person to the engine page — is exactly the
+    /// detour this replaces. A switch that fails says why (v31's rule: the
+    /// phone's own words, and nothing at all when it gave none).
+    Future<void> enterEngine(ChatEngine which) async {
+      final NavigatorState navigator = Navigator.of(context);
+      if (_engineError != null) setState(() => _engineError = null);
+      if (!active.isLocal) {
+        final bool ok = await activateHost(context, ref, HostRef.local);
+        if (!ok || !mounted) return; // the reason is already on screen
+      }
+      final PiEngineState now = ref.read(piEngineProvider);
+      final bool on = which == ChatEngine.pi ? now.piOn : now.dshOn;
+      if (!on) {
+        final EngineSetResult result = await piEngineSet(
+          context,
+          controller,
+          which == ChatEngine.pi ? EngineChoice.pi : EngineChoice.dsh,
+          true,
+        );
+        if (!result.ok) {
+          final String? reason = ref.read(piEngineProvider).switchError;
+          if (reason != null && mounted) setState(() => _engineError = reason);
+          return;
+        }
+      }
+      await controller.show(which);
+      if (navigator.mounted) navigator.pop();
+    }
+
     return SafeArea(
       top: false,
       child: ConstrainedBox(
@@ -121,14 +183,47 @@ class HostSheet extends ConsumerWidget {
               SheetGroup(
                 margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
                 children: [
-                  if (localAvailable)
+                  if (localAvailable) ...[
                     _HostRow(
                       host: HostRef.local,
                       title: l10n.commonThisPhone,
                       subtitle: l10n.remoteThisPhoneDsh,
                       active: active.isLocal,
-                      onTap: localMissing ? installLocal : () => pick(HostRef.local),
+                      // 本机 opens into its two engines instead of only switching
+                      // host: which engine's conversation to show is the choice
+                      // the person actually came here to make.
+                      onTap: localMissing ? installLocal : () => setState(() => _localOpen = !localOpen),
+                      expanded: localMissing ? null : localOpen,
                     ),
+                    if (!localMissing && localOpen) ...[
+                      _EngineRow(
+                        icon: AppIcons.terminal,
+                        title: '${l10n.commonThisPhone} · DSH',
+                        current: active.isLocal && engine.shown == ChatEngine.dsh,
+                        off: !engine.dshOn,
+                        onTap: () => unawaited(enterEngine(ChatEngine.dsh)),
+                      ),
+                      if (android)
+                        _EngineRow(
+                          icon: AppIcons.chat,
+                          title: '${l10n.commonThisPhone} · Pi',
+                          current: active.isLocal && engine.shown == ChatEngine.pi,
+                          off: !engine.piOn,
+                          onTap: () => unawaited(enterEngine(ChatEngine.pi)),
+                        ),
+                      if (_engineError case final String error)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(44, 2, 16, 8),
+                          child: Text(
+                            error,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: DshColors.of(context).danger),
+                          ),
+                        ),
+                    ],
+                  ],
                   for (final h in ssh)
                     _HostRow(
                       host: HostRef.ssh(h.id),
@@ -179,7 +274,7 @@ class HostSheet extends ConsumerWidget {
                     subtitle: ssh.isEmpty && relayHosts.isEmpty ? l10n.remoteConnectionMethods : null,
                     onTap: () {
                       Navigator.of(context).pop();
-                      onManage();
+                      widget.onManage();
                     },
                   ),
                 ],
@@ -187,6 +282,54 @@ class HostSheet extends ConsumerWidget {
               const SizedBox(height: 4),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 本机 · DSH / 本机 · Pi: one tap enters that engine's conversation.
+///
+/// The check mark means "this is what the chat page is showing, on this host" —
+/// the same mark [_HostRow] uses for the active host. A switch that is off says
+/// so, and tapping it turns it on before entering.
+class _EngineRow extends StatelessWidget {
+  const _EngineRow({
+    required this.icon,
+    required this.title,
+    required this.current,
+    required this.off,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final bool current;
+  final bool off;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(left: 28),
+      child: Semantics(
+        selected: current,
+        inMutuallyExclusiveGroup: true,
+        child: SettingsTile(
+          icon: icon,
+          tinted: false,
+          title: title,
+          onTap: onTap,
+          value: off
+              ? Text(
+                  PiText.engineNotOn,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(color: DshColors.of(context).textTertiary),
+                )
+              : null,
+          trailing: current
+              ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
+              : const SizedBox(width: 20),
         ),
       ),
     );
@@ -201,6 +344,7 @@ class _HostRow extends ConsumerWidget {
     required this.active,
     required this.onTap,
     this.relay,
+    this.expanded,
   });
 
   final HostRef host;
@@ -209,6 +353,9 @@ class _HostRow extends ConsumerWidget {
   final bool active;
   final VoidCallback onTap;
   final RelayHost? relay;
+
+  /// Non-null on 本机: it opens into its engines, so it shows a chevron.
+  final bool? expanded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -241,7 +388,21 @@ class _HostRow extends ConsumerWidget {
                   Text(view.label),
                 ],
               ),
-        trailing: active ? Icon(AppIcons.selected, size: 20, color: scheme.primary) : const SizedBox(width: 20),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (active) Icon(AppIcons.selected, size: 20, color: scheme.primary) else const SizedBox(width: 20),
+            if (expanded case final bool open?) ...[
+              const SizedBox(width: 4),
+              // One glyph, turned: there is no separate "up" caret.
+              AnimatedRotation(
+                turns: open ? 0.5 : 0,
+                duration: AppMotion.of(context, AppMotion.standard),
+                child: Icon(AppIcons.dropdown, size: 16, color: DshColors.of(context).textTertiary),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

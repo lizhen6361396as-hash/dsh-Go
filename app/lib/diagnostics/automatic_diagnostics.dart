@@ -3,6 +3,9 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:dsh_client/dsh_client.dart';
+
+import '../state/dsh_owned_creation.dart';
+import '../state/dsh_scope_ownership.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -366,19 +369,32 @@ Future<void> sendDiagnosticAnalysis(
   bool Function() current,
   Future<void> Function(String, Future<void> Function()) created, {
   Duration rpcWait = const Duration(seconds: 10),
+  DshOwnedCreator? creator,
 }) async {
   void guard() {
     if (!current()) throw StateError('diagnostics_revoked');
   }
 
   guard();
+  // A diagnostic run still creates a real session, so it goes through the owned
+  // path like any other: no creator means no authority for "whose space", and
+  // this refuses before the wire instead of leaving an untagged conversation.
+  if (creator == null) throw StateError('diagnostics_scope_unavailable');
   const preset = 'dsh-go-diagnostics';
-  final session = await client.createSession(cwd: '/root/workspace', agentPreset: preset).timeout(rpcWait);
+  SessionCreated? session;
+  final String id = await creator.create(
+    (String? requestedId) async {
+      session = await client
+          .createSession(cwd: '/root/workspace', agentPreset: preset, sessionId: requestedId)
+          .timeout(rpcWait);
+      return session!.sessionId;
+    },
+    checkCurrent: guard,
+  );
   guard();
-  if (session.sessionId.isEmpty || session.agentPreset != preset) {
+  if (session == null || session!.sessionId.isEmpty || session!.agentPreset != preset) {
     throw StateError('diagnostics_analysis_preset_unavailable');
   }
-  final id = session.sessionId;
   StreamSubscription<DshEvent>? subscription;
   Future<String>? rawSubmission;
   Future<void>? stopping;
@@ -501,7 +517,20 @@ final automaticDiagnosticsProvider = Provider<AutomaticDiagnostics>((ref) {
     owner = next;
     coordinator.configure(
       next,
-      next == null ? null : (prompt, current, created) => sendDiagnosticAnalysis(next, prompt, current, created),
+      next == null
+          ? null
+          : (prompt, current, created) => sendDiagnosticAnalysis(
+                next,
+                prompt,
+                current,
+                created,
+                creator: DshOwnedCreator(
+                  index: ref.read(dshScopeIndexProvider.notifier),
+                  intents: ref.read(dshIntentStoreProvider),
+                  policyWire: ref.read(dshPolicyWireProvider),
+                  hostKey: ref.read(activeHostKeyProvider),
+                ),
+              ),
     );
     poll?.cancel();
     poll = next == null ? null : Timer.periodic(const Duration(minutes: 1), (_) => unawaited(coordinator.check()));

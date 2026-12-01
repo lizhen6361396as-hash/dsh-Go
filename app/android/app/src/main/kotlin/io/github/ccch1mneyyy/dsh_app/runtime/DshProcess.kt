@@ -6,6 +6,8 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneGuest
+import io.github.ccch1mneyyy.dsh_app.pi.AppModeController
+import io.github.ccch1mneyyy.dsh_app.pi.DelegationMount
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
@@ -144,6 +146,13 @@ class DshProcess(
         var authPending = !safe && authOverlay && AppAuthGuest.file(rootfs).isFile
         // On-device voice input: the recognizer's phone settings, same rule.
         var speechPending = !safe && speechOverlay && SpeechGuest.file(rootfs).isFile
+        // dsh-app: the delegation tool's overlay. Only while delegation is available (both engine
+        // switches on — otherwise the mounts are taken away), never in safe mode, and only when the
+        // files really landed: a `--patch` pointing at a missing file stops DSH.
+        val delegateOverlay = !safe && runCatching {
+            DelegationMount.writeFiles(context, rootfs, AppModeController.delegationAllowed(context))
+        }.getOrDefault(false)
+        var delegatePending = delegateOverlay && DelegationMount.file(rootfs).isFile
         for (arg in launchArgv) {
             if (!bindsPlaced && arg == "/usr/bin/env") {
                 allBinds.forEach { argv += "-b"; argv += it }
@@ -164,7 +173,11 @@ class DshProcess(
                 if (withAuth != null) authPending = false
                 val withSpeech = if (speechPending) SpeechGuest.launchArg(withAuth ?: withSearch ?: withPhone ?: selected ?: arg) else null
                 if (withSpeech != null) speechPending = false
-                argv += expand(withSpeech ?: withAuth ?: withSearch ?: withPhone ?: selected ?: arg)
+                val withDelegate = if (delegatePending) DelegationMount.launchArg(
+                    withSpeech ?: withAuth ?: withSearch ?: withPhone ?: selected ?: arg,
+                ) else null
+                if (withDelegate != null) delegatePending = false
+                argv += expand(withDelegate ?: withSpeech ?: withAuth ?: withSearch ?: withPhone ?: selected ?: arg)
             }
         }
         check(!safe || profileSelected) { "safe mode: this runtime's launch command has no `dsh web` to replace" }
@@ -455,7 +468,10 @@ class DshProcess(
     }
 
     /** Reap a captured process tree before releasing #17 ownership to another launch. */
-    @Synchronized fun killStrays(): Boolean = reapStrays().complete
+    /** An incomplete /proc observation is not evidence of a survivor: on devices where
+     * some /proc entries cannot be inspected at all, requiring a perfect sweep made
+     * every guarded write (start, recovery, upgrade) fail forever. */
+    @Synchronized fun killStrays(): Boolean = !reapStrays().ownedRemaining
 
     internal data class CleanupResult(val complete: Boolean, val ownedRemaining: Boolean, val canPruneTemp: Boolean = false)
 
@@ -469,6 +485,11 @@ class DshProcess(
     private fun reapStraysLocked(allowObservationGap: Boolean): CleanupResult {
         val myPid = AndroidProcess.myPid()
         val roots = setOf(rootfs.absolutePath, rootfs.canonicalPath)
+        // A registered independent Pi host inside this same rootfs is not the engine's to reap.
+        // Read-only, identity-checked and fingerprint-checked; empty (the old behaviour) whenever
+        // there is no valid record — see CooperativeExemptions.
+        val exempt = runCatching { CooperativeExemptions.exemptions(context, manifest, rootfs) }
+            .getOrDefault(emptyMap())
         val deadline = System.nanoTime() + 2_000_000_000L
         var first = true
         while (true) {
@@ -476,7 +497,13 @@ class DshProcess(
             // Only captured identities supplement the current /proc enumeration.
             val snapshot = processSnapshot(cleanupKnown.keys)
             remember(snapshot)
-            val owned = RuntimeProcessOwnership.owned(snapshot.records, roots, myPid, cleanupKnown)
+            val owned = RuntimeProcessOwnership.owned(snapshot.records, roots, myPid, cleanupKnown, exempt)
+            // A captured identity only means something while the very same process is still
+            // ours to reap. Once it exits, its PID is reused, or it is exempt, keeping it
+            // makes ownedRemaining true with nothing left to kill — every later start is then
+            // refused as "cleanup incomplete" until the app process itself is killed.
+            val ownedPids = owned.mapTo(mutableSetOf()) { it.pid }
+            cleanupKnown.keys.retainAll { pid -> pid in snapshot.uncertain || pid in ownedPids }
             owned.forEach { cleanupKnown[it.pid] = it.started }
             val ownedRemaining = owned.isNotEmpty() || cleanupKnown.isNotEmpty()
             if (!ownedRemaining && snapshot.observed) {
@@ -489,9 +516,13 @@ class DshProcess(
             owned.filterNot { it.proot }.forEach { signalOwned(it, OsConstants.SIGKILL) }
             first = false
             if ((!ownedRemaining && allowObservationGap) || System.nanoTime() >= deadline) {
-                listener.onLog("[dsh-app] cleanup incomplete: ${owned.size} owned process(es) remain; " +
-                    "${snapshot.uncertain.size} process observation(s) unavailable" +
-                    if (snapshot.enumerationFailed) "; /proc enumeration unavailable" else "", "system")
+                val detail = buildString {
+                    append("[dsh-app] cleanup incomplete: ${owned.size} owned process(es) remain; ")
+                    append("${snapshot.uncertain.size} process observation(s) unavailable")
+                    if (snapshot.enumerationFailed) append("; /proc enumeration unavailable")
+                    if (cleanupKnown.isNotEmpty()) append("; captured identities: ${cleanupKnown.keys.sorted().joinToString(",")}")
+                }
+                listener.onLog(detail, "system")
                 return CleanupResult(false, ownedRemaining)
             }
             Thread.sleep(25)

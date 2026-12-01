@@ -11,6 +11,9 @@ import '../usage/usage_stats.dart';
 import 'attachments.dart';
 import 'chat_error_text.dart';
 import 'connection_state.dart';
+import '../pi_mode/engine_mode.dart';
+import '../pi_mode/turn_tokens.dart';
+import 'dsh_scope_ownership.dart';
 import 'hosts_state.dart';
 import 'models_state.dart';
 import 'notify_state.dart' show appForegroundProvider;
@@ -611,6 +614,7 @@ class ChatController extends Notifier<ChatState> {
     ref.onCancel(releaseLater);
     ref.onResume(() => release?.cancel());
     final client = ref.watch(activeConnectionProvider.select((c) => c.value?.client));
+    ref.onDispose(_disposeTurn);
     ref.onDispose(() {
       // Invalidation runs before a lazy rebuild replaces the still-mounted Ref.
       _modelChange = null;
@@ -892,6 +896,13 @@ class ChatController extends Notifier<ChatState> {
             };
             for (final end in endings) {
               _settleClaims(end);
+            }
+            if (endings.isNotEmpty) {
+              // Checked local snapshot: the field can be cleared by a newer send
+              // between the endings loop and this line. Claim settlement above is
+              // untouched — only the turn close reads the token.
+              final String? turn = _turns.open;
+              if (turn != null) unawaited(endDshTurn(turn));
             }
             if (event is UserMessageEvent) {
               _dropEchoed([event]);
@@ -1635,6 +1646,56 @@ class ChatController extends Notifier<ChatState> {
   /// with them staged as files, so the message still lands and tools can
   /// open them, and the returned notice says so. Remote workspace uploads
   /// supply paths instead of receipt IDs.
+  /// The public, trusted **normal turn** token for a DSH chat turn.
+  ///
+  /// The native side refuses a cooperative delegation outside a turn, so a turn
+  /// is opened before the first delivery and closed when it ends. One turn has
+  /// **one** token: a steer that joins a turn already in progress reuses it
+  /// instead of opening a second one — the native side counts open turns, and a
+  /// second open per delivery would leave a count that never comes back down,
+  /// after which every engine switch would be refused as `engine_busy`.
+  ///
+  /// Tokens are per turn (`dsh:chat:<n>`), the same shape Pi uses
+  /// (`pi:turn:<n>`), so a replayed request id never re-opens a token the native
+  /// side already saw.
+  static const String dshTurnPrefix = 'dsh:chat:';
+
+  /// The open turns, in open order. Never more than one: see [_openDshTurn].
+  final TurnTokens _turns = TurnTokens(prefix: dshTurnPrefix);
+
+  /// How many normal turns are open. A leak shows up here, so a test can pin it.
+  int get openTurnCount => _turns.openCount;
+
+  /// Opens the normal DSH turn, or reuses the one already open.
+  Future<void> _openDshTurn() async {
+    if (_turns.open != null) return;
+    final String token = _turns.openTurn();
+    try {
+      await const EngineModeClient().turn(active: true, turn: token, engine: EngineChoice.dsh);
+    } catch (_) {
+      // No mode channel: the turn is a delegation gate, not a transport.
+    }
+  }
+
+  /// Closes the open turn on dispose: a page that goes away must not leave a turn
+  /// open, or the next delegation would be refused as "outside a turn".
+  void _disposeTurn() {
+    final String? token = _turns.open;
+    if (token != null) unawaited(endDshTurn(token));
+  }
+
+  /// Closes [token] — the current turn — and nothing else.
+  ///
+  /// A token this controller no longer holds closes nothing on the wire: a late
+  /// completion from a superseded send must not end the live turn. There is
+  /// never a second open token to leak, because [_openDshTurn] reuses it.
+  Future<void> endDshTurn(String token) async {
+    if (_turns.close(token, TurnClose.settled) == null) return;
+    try {
+      await const EngineModeClient().turn(active: false, turn: token, engine: EngineChoice.dsh);
+    } catch (_) {}
+  }
+
   Future<String?> _deliver(
     _ChatOperation operation,
     String text,
@@ -1651,6 +1712,12 @@ class ChatController extends Notifier<ChatState> {
     ];
     Future<void> prompt(List<PromptImage> images, ({List<String> receipts, List<String> paths}) files) {
       _requireCurrent(operation);
+      // The last gate before the wire: a session whose ownership this app cannot
+      // establish — an unresolved readback, an unreadable index, a pending or
+      // conflicting tag — cannot receive this prompt, however it was opened
+      // (list, deep link, restored selection). A v29 `cooperative` tag is not a
+      // refusal: v30 has one space.
+      dshScopeGate(ref, hostKey: ref.read(activeHostKeyProvider)).requirePrompt(sessionId);
       if (deliveryAllowed != null && !deliveryAllowed()) {
         throw const DshClosedException('Prepared phone route source changed');
       }
@@ -1670,8 +1737,17 @@ class ChatController extends Notifier<ChatState> {
       );
     }
 
+    // Whether *this* delivery owns the turn: a steer joins the turn already in
+    // progress, so a rejected steer must not close the answer being written.
+    final bool ownsTurn = _turns.open == null;
+    await _openDshTurn();
+    final String turnToken = _turns.open!;
+    bool delivered = false;
     try {
+      // Returning here means *admitted*, not settled: the turn stays open until a
+      // TurnEndedEvent, a cancellation, a disposal or a rejected delivery.
       await prompt(images, staged);
+      delivered = true;
       return null;
     } on DshRemoteException catch (e) {
       if (images.isEmpty || !_imagesRefused(e) || !client.supportsFileUpload) {
@@ -1683,7 +1759,12 @@ class ChatController extends Notifier<ChatState> {
         receipts: [...staged.receipts, ...uploaded.receipts],
         paths: [...staged.paths, ...uploaded.paths],
       ));
+      delivered = true;
       return appL10n.stateChatTextOnlyModel;
+    } finally {
+      // A rejected delivery is not a turn: close the one this delivery opened —
+      // never the turn a first message is still streaming in.
+      if (!delivered && ownsTurn) await endDshTurn(turnToken);
     }
   }
 

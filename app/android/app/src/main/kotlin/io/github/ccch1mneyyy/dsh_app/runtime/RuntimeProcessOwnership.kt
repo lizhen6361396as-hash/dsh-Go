@@ -65,7 +65,13 @@ object RuntimeProcessOwnership {
         val uncertain = mutableSetOf<Int>()
         val retired = mutableSetOf<Int>()
         for (pid in (enumeration.getOrDefault(emptyList()) + known).toSet()) {
-            if (pid == appPid) continue
+            if (pid == appPid) {
+                // Our own launcher is never a stray. A captured identity that now names
+                // this process can never be signalled or reaped, so keeping it would pin
+                // every later launch to "cleanup incomplete" with nothing left to kill.
+                if (pid in known) retired += pid
+                continue
+            }
             val owner = runCatching { reader.uid(pid) }
             if (owner.isFailure) { uncertain += pid; continue }
             if (owner.getOrNull() != uid) { retired += pid; continue }
@@ -91,7 +97,22 @@ object RuntimeProcessOwnership {
         return RuntimeProcessSnapshot(records, uncertain, retired, enumeration.isFailure)
     }
 
-    fun owned(records: List<RuntimeProcessRecord>, roots: Set<String>, appPid: Int, known: Map<Int, String> = emptyMap()): List<RuntimeProcessRecord> {
+    /**
+     * The engine's own processes: anything matching the rootfs rule, plus its descendants.
+     *
+     * [exempt] is the cooperative exception for a host this app deliberately runs inside the same
+     * rootfs (`pi.lifecycle.CooperativeOwnership`): pid → kernel start time. It is empty by
+     * default, and an empty map makes this function behave exactly as it did before exemptions
+     * existed. A pid is only ever skipped when its recorded start time still matches, so a reused
+     * PID is owned normally; the exempt process's own descendants are skipped with it.
+     */
+    fun owned(
+        records: List<RuntimeProcessRecord>,
+        roots: Set<String>,
+        appPid: Int,
+        known: Map<Int, String> = emptyMap(),
+        exempt: Map<Int, String> = emptyMap(),
+    ): List<RuntimeProcessRecord> {
         val owned = records.filter { record ->
             record.pid != appPid && (known[record.pid] == record.started || roots.any { root ->
                 record.marker == root || within(record.cwd, root) || record.argv.any { arg ->
@@ -105,7 +126,30 @@ object RuntimeProcessOwnership {
             changed = false
             for (record in records) if (record.pid != appPid && record.parent in owned && owned.add(record.pid)) changed = true
         } while (changed)
+        val skipped = exempted(records, appPid, exempt)
+        if (skipped.isNotEmpty()) owned.removeAll(skipped)
         return records.filter { it.pid in owned }
+    }
+
+    /** The exempt identities, plus every descendant of one, all matched by pid *and* start time. */
+    fun exempted(records: List<RuntimeProcessRecord>, appPid: Int, exempt: Map<Int, String>): Set<Int> {
+        if (exempt.isEmpty()) return emptySet()
+        val skipped = mutableSetOf<Int>()
+        for (record in records) {
+            if (record.pid == appPid) continue
+            val started = exempt[record.pid] ?: continue
+            if (started == record.started) skipped += record.pid
+        }
+        if (skipped.isEmpty()) return skipped
+        var changed: Boolean
+        do {
+            changed = false
+            for (record in records) {
+                if (record.pid == appPid) continue
+                if (record.parent in skipped && skipped.add(record.pid)) changed = true
+            }
+        } while (changed)
+        return skipped
     }
 
     /** /proc/PID/stat: comm can contain spaces and parentheses. */

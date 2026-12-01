@@ -22,6 +22,7 @@ import '../../../state/connection_state.dart';
 import '../../../state/features_state.dart';
 import '../../../state/hosts_state.dart';
 import '../../../state/models_state.dart';
+import '../../../state/dsh_scope_ownership.dart';
 import '../../../state/schedule_editor_state.dart';
 import '../../../state/sessions_state.dart';
 import '../../chat/model_sheet.dart';
@@ -360,6 +361,14 @@ class _ScheduleEditorPageState extends ConsumerState<ScheduleEditorPage> {
       sessionId ??= await startConversation(ref, ConversationPlan(workspaceId: _workspaceId, model: _model));
       if (!_currentSave(authorization)) return;
       authorization.setSession(sessionId);
+      // A schedule keeps prompting the conversation it was created with: if
+      // that one belongs to the other policy (or the policy is unknown), the
+      // request stops here instead of being written into the wrong space.
+      DshScopeGate(
+        policyWire: ref.read(dshPolicyWireProvider),
+        index: ref.read(dshScopeIndexProvider),
+        hostKey: ref.read(activeHostKeyProvider),
+      ).requirePrompt(sessionId);
       final title = _title.text.trim();
       final created = await requestSchedule(
         client,

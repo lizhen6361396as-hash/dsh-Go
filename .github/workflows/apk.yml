@@ -85,6 +85,10 @@ jobs:
           fi
           du -sh runtime/out/arm64-v8a/assets/runtime runtime/out/arm64-v8a/jniLibs/arm64-v8a runtime/out-tawcroot
 
+      # Pi 模式：pi-dsh-go-pi-modes 补丁要求把 pi-coding-agent 打成本机资产
+      - name: 生成 Pi 运行时资产
+        run: node runtime/pi/build-pi-asset.mjs --abi arm64-v8a
+
       - name: 编译
         working-directory: app
         env:

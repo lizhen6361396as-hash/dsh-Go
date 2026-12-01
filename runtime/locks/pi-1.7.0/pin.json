@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "_comment": "Pins for the Pi Coding Agent payload that `runtime/pi/build-pi-asset.mjs` turns into an APK asset. Every digest here was measured on 2026-11-28 against the official registry metadata and the tree that the v4 APK already ran on the device. Changing any value here changes the payload identity the app records when it stages the tree.",
+  "package": {
+    "name": "@earendil-works/pi-coding-agent",
+    "version": "1.7.0",
+    "license": "MIT",
+    "licenseHolder": "Copyright (c) 2026 Earendil Inc.",
+    "upstream": "https://github.com/earendil-works/pi",
+    "upstreamTag": "v1.7.0",
+    "nodeEngine": ">=22.19.0",
+    "bin": "dist/bundle/cli.js"
+  },
+  "tarball": {
+    "url": "https://registry.npmmirror.com/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.7.0.tgz",
+    "registryUrl": "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.7.0.tgz",
+    "bytes": 8016090,
+    "sha512": "opRelA1oqV/o+cByICMYU87oiHuICeCkghHMqsZsDwDz9F6qo8HFhoH4J/wZkr6tBeFor7ryOSwEmpZsusYrbA==",
+    "sha1": "c7eacb2e8f8a187587fb60cf340d9edf26a6565e",
+    "unpackedBytes": 25006804,
+    "fileCount": 1337
+  },
+  "lock": {
+    "packageJsonSha256": "6c4ea241a4f9e8b10d099e652266f8951d4aa0e91cd1d60e5991aa4d4fefbac6",
+    "lockfileSha256": "7edb605aca848d93897f90b0e8295c5e09280f0422ee454ec010bb107069188b",
+    "lockfileVersion": 3,
+    "packages": 123
+  },
+  "tree": {
+    "guestPath": "opt/dsh-go/pi",
+    "entry": "node_modules/.bin/pi",
+    "entryTarget": "../@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+    "files": 16148,
+    "dirs": 1482,
+    "symlinks": 8,
+    "unpackedFileBytes": 124146226,
+    "maxPathLength": 125,
+    "manifestSha256": "169ee44d6366f64f30864fc76117152a34f9c0957023b208e9194616cf9ead30",
+    "contentSha256": "d2e24ad13674cae70d1076f80ba5bb4d4df7e39bb18eaa69b9bf142ee381f6a7",
+    "modePolicy": {
+      "dir": "0700",
+      "file": "0600",
+      "executable": "0700"
+    },
+    "_comment": "Counts cover node_modules/ only and exclude node_modules/ itself; the payload adds package.json and package-lock.json at its root (16150 regular files and 1483 directories in the archive). Identical to the tree already installed in the v4 guest: `npm ci --omit=dev --ignore-scripts` from this lockfile reproduced all 16156 paths byte for byte (content and mode), and packing both trees gave the same sha256. manifestSha256 and contentSha256 pin the per-entry manifest that `runtime/pi/pi-pack.mjs` derives from the packed tree: one line per entry, `<kind> <mode> <file sha256 | -> <path>` (symlinks: `<kind> <mode> <target> <path>`), sorted by path bytes. contentSha256 is the same lines without the mode column. Counts, byte totals and path lengths are NOT a content identity — a tree-wide umask difference keeps all of them and still changes the archive (see payload._comment). modePolicy is what the packer forces, so the archive does not inherit the builder's umask; it reproduces the modes this payload was recorded with, which is why payload.sha256 did not move."
+  },
+  "payload": {
+    "asset": "pi-1.7.0-arm64.tgz",
+    "format": "tar.gz",
+    "pack": "tar --sort=name --format=gnu --owner=0 --group=0 --numeric-owner --mtime=@0 --use-compress-program='gzip -9n' -cf",
+    "bytes": 26282567,
+    "sha256": "33ef32247a92a2c71fa0dbf132d682b7b293502ebd96aa4b05a83ab56171e92d",
+    "_comment": "Measured 2026-11-28 by runtime/pi/build-pi-asset.mjs from the pinned lockfile; the packed tree is byte-identical to the payload packed from the /opt/dsh-go/pi install that the v4 APK already ran. A mismatch fails the build unless PI_PAYLOAD_DIGEST_ALLOW carries the new digest. This digest covers tar headers, so it also covers file modes: the same tree packed under umask 0022 instead of 0077 is 26284110 bytes / f0bb0b84d4ea91b7b9099cf71d3e2ea6d17fb0abe932a47865ae88a1431ae7a8 with every entry's content unchanged (17633 of 17641 entries differing only in mode). That is why the packer now normalizes modes and pins the manifest: a byte-digest mismatch alone cannot say which of the two changed. The name is `.tgz`, not `.tar.gz`: AAPT2 treats an asset whose name ends in `.gz` as gzip and packs it DECOMPRESSED with the suffix stripped (v27b shipped `assets/pi/pi-1.7.0-arm64.tar`, 138455040 bytes, plain tar), so the runtime could not find the payload it had pinned. `.tgz` is left untouched; the archive bytes and this digest are unchanged by the rename."
+  },
+  "licenses": {
+    "texts": {
+      "earendil-mit.txt": {
+        "sha256": "4780a6e9d4b2213784027092b8f305d49059728495fab1ddb93f3c6fb8b283c7",
+        "spdx": "MIT",
+        "source": "https://raw.githubusercontent.com/earendil-works/pi/v1.7.0/LICENSE",
+        "covers": [
+          "@earendil-works/pi-coding-agent",
+          "@earendil-works/pi-agent-core",
+          "@earendil-works/pi-ai",
+          "@earendil-works/pi-codemode",
+          "@earendil-works/pi-mcp",
+          "@earendil-works/pi-schema",
+          "@earendil-works/pi-telemetry",
+          "@earendil-works/pi-tui"
+        ],
+        "why": "The published tarballs of the @earendil-works/* packages carry no LICENSE file; MIT requires the notice to travel with the copy, so the text comes from the pinned upstream tag."
+      },
+      "aws-apache-2.0.txt": {
+        "sha256": "edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d",
+        "spdx": "Apache-2.0",
+        "source": "https://raw.githubusercontent.com/aws/aws-sdk-js-v3/main/LICENSE",
+        "covers": [
+          "@aws-sdk/credential-provider-http",
+          "@aws-sdk/credential-provider-login",
+          "@aws-sdk/nested-clients"
+        ],
+        "why": "These three @aws-sdk packages ship no LICENSE file of their own."
+      },
+      "standard-webhooks-apache-2.0.txt": {
+        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "spdx": "Apache-2.0",
+        "source": "https://raw.githubusercontent.com/standard-webhooks/standard-webhooks/main/LICENSE",
+        "covers": [
+          "standardwebhooks"
+        ],
+        "why": "Repository-root LICENSE of standard-webhooks/standard-webhooks (Apache-2.0). It covers the specification repository as a whole, not the JavaScript library: the npm package is built from libraries/javascript, whose governing text is libraries/LICENSE (MIT, Copyright (c) 2023 Svix), pinned in standard-webhooks-mit.txt. Both are reproduced because the repository publishes both."
+      },
+      "standard-webhooks-mit.txt": {
+        "sha256": "5ec8c7b26b64d881a6706617bed25c049f97f2f35de034c756de8546fd6dbe27",
+        "spdx": "MIT",
+        "source": "https://raw.githubusercontent.com/standard-webhooks/standard-webhooks/4a8ee40c5bcb6157f856905cc8871040d41a78ce/libraries/LICENSE",
+        "covers": [
+          "standardwebhooks"
+        ],
+        "why": "standardwebhooks@1.3.0 declares MIT and ships no LICENSE file; this is the MIT text that governs libraries/* in the declared repository (the directory the package is published from), so the declared identifier and the published text agree."
+      },
+      "data-uri-to-buffer-mit.txt": {
+        "sha256": "29308c08926e2139ce2c6dc389fc7d6ac801927df4941c19fa92de4a8b18da12",
+        "spdx": "MIT",
+        "source": "https://raw.githubusercontent.com/TooTallNate/proxy-agents/890a2080267b35f5accfa3ee0edd165f158a3c4d/packages/data-uri-to-buffer/LICENSE",
+        "covers": [
+          "data-uri-to-buffer"
+        ],
+        "why": "data-uri-to-buffer@4.0.1 declares MIT and ships no LICENSE file. Its original repository (TooTallNate/node-data-uri-to-buffer) is now a stub that points at TooTallNate/proxy-agents/packages/data-uri-to-buffer, which publishes this text for the same package."
+      },
+      "proxy-agents-mit.txt": {
+        "sha256": "71368fd0f5b4129191e9afcd1e1ef2dc89a9090d3e4d80bbab92dafd032b3bef",
+        "spdx": "MIT",
+        "source": "https://raw.githubusercontent.com/TooTallNate/proxy-agents/890a2080267b35f5accfa3ee0edd165f158a3c4d/packages/http-proxy-agent/LICENSE",
+        "covers": [
+          "proxy-agent-negotiate"
+        ],
+        "why": "proxy-agent-negotiate@1.1.0 (packages/negotiate) declares MIT and ships no LICENSE file; it is the only package in that monorepo without one. Every sibling package publishes this identical MIT text, and the byte-identical file already ships in this payload as node_modules/http-proxy-agent/LICENSE, so the text is verified twice: by the pinned sha256 and by the payload itself."
+      }
+    },
+    "declaredOnly": {}
+  }
+}

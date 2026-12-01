@@ -5,8 +5,11 @@ import 'package:dsh_app/diagnostics/automatic_diagnostics.dart';
 import 'package:dsh_app/diagnostics/diagnostics_bundle.dart';
 import 'package:dsh_app/diagnostics/diagnostics_channel.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
+import 'package:dsh_app/state/dsh_owned_creation.dart';
+import 'package:dsh_app/state/dsh_scope_ownership.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 DiagnosticsSnapshot sample({
@@ -453,7 +456,7 @@ void main() {
   test('sender rejects missing or substituted no-tools preset without fallback', () async {
     for (final returned in [null, 'standard']) {
       final client = AnalysisClient()..returnedPreset = returned;
-      await expectLater(sendDiagnosticAnalysis(client, 'facts', () => true, (_, _) async {}), throwsStateError);
+      await expectLater(sendDiagnosticAnalysis(client, 'facts', () => true, (_, _) async {}, creator: _ownedCreator()), throwsStateError);
       expect(client.calls, ['create:dsh-go-diagnostics']);
       await client.close();
     }
@@ -463,7 +466,7 @@ void main() {
     final client = AnalysisClient();
     await sendDiagnosticAnalysis(client, 'facts', () => true, (id, _) async {
       expect(id, 'analysis');
-    });
+    }, creator: _ownedCreator());
     expect(client.calls, ['create:dsh-go-diagnostics', 'projections', 'rename', 'watch', 'prompt:facts']);
     expect(client.cancels, 0);
     await client.close();
@@ -471,7 +474,7 @@ void main() {
 
   test('sender refuses a substituted projection without sending facts', () async {
     final client = AnalysisClient()..projectionPreset = 'standard';
-    await expectLater(sendDiagnosticAnalysis(client, 'facts', () => true, (_, _) async {}), throwsStateError);
+    await expectLater(sendDiagnosticAnalysis(client, 'facts', () => true, (_, _) async {}, creator: _ownedCreator()), throwsStateError);
     expect(client.calls, ['create:dsh-go-diagnostics', 'projections']);
     await client.close();
   });
@@ -490,7 +493,7 @@ void main() {
     // preparation, cancellation cleanup and late acceptance share one clock.
     final work = sendDiagnosticAnalysis(client, 'facts', () => allowed, (_, stop) async {
       cancel = stop;
-    }, rpcWait: const Duration(milliseconds: 25));
+    }, rpcWait: const Duration(milliseconds: 25), creator: _ownedCreator());
     final failed = expectLater(work, throwsA(isA<TimeoutException>()));
     await prompted.future.timeout(const Duration(seconds: 5));
     allowed = false;
@@ -511,7 +514,7 @@ void main() {
     late Future<void> Function() cancel;
     final work = sendDiagnosticAnalysis(client, 'facts', () => allowed, (_, stop) async {
       cancel = stop;
-    });
+    }, creator: _ownedCreator());
     final failure = expectLater(work, throwsStateError);
     await prompted.future;
     allowed = false;
@@ -603,5 +606,47 @@ class AnalysisClient extends DshClient {
   Future<void> close() async {
     await events.close();
     await super.close();
+  }
+}
+
+/// The owned creation path the diagnostic sender now requires, over a store that
+/// always works: these tests are about the sender, not about persistence.
+DshOwnedCreator _ownedCreator({String policy = 'independent'}) {
+  final ProviderContainer container = ProviderContainer(overrides: [
+    dshPolicyWireProvider.overrideWithValue(policy),
+    dshScopeStoreProvider.overrideWithValue(_MemoryScopeStore()),
+  ]);
+  addTearDown(container.dispose);
+  return DshOwnedCreator(
+    index: container.read(dshScopeIndexProvider.notifier),
+    intents: _MemoryIntents(),
+    policyWire: policy,
+    hostKey: 'local:local',
+  );
+}
+
+class _MemoryScopeStore implements DshScopeStore {
+  String? value;
+
+  @override
+  Future<String?> read() async => value;
+
+  @override
+  Future<bool> write(String raw) async {
+    value = raw;
+    return true;
+  }
+}
+
+class _MemoryIntents implements DshIntentStore {
+  String? value;
+
+  @override
+  Future<String?> read() async => value;
+
+  @override
+  Future<bool> write(String raw) async {
+    value = raw.isEmpty ? null : raw;
+    return true;
   }
 }

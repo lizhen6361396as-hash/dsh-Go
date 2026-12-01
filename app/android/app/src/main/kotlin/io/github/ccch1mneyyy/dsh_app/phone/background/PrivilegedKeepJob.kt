@@ -12,6 +12,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
+import io.github.ccch1mneyyy.dsh_app.pi.PiLifecycle
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.A11yKeeper
 
 /**
@@ -40,7 +41,13 @@ class PrivilegedKeepJob : JobService() {
 
     class Receiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) schedule(context)
+            if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                schedule(context)
+                // A reboot or an APK upgrade ends the independent Pi host's build: reclaim it by
+                // identity (never by argv) and start nothing. The keep-alive rescheduling above is
+                // unchanged; this only answers "what happened to the old child".
+                PiLifecycle.onProcessReplaced(context)
+            }
         }
     }
 

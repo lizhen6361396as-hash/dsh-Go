@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'pi_mode/engine_policy_watch.dart';
+
 import 'companion/companion_initiative_owner.dart' show companionInitiativeProvider;
 import 'companion/companion_always_on.dart' show companionAlwaysOnOwnerProvider;
 import 'companion/companion_residency.dart' show companionResidencyProvider;
@@ -77,6 +79,10 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    // The one native mode readback starts here, at the app root: `mode` once and
+    // then `dsh/pi/mode` events, for the whole life of the app. A FutureProvider,
+    // so a second build cannot start it again, and nothing polls.
+    ref.read(enginePolicyBootstrapProvider);
     // Start loading the stored tile style now, so 全部功能 opens in it rather
     // than flashing the default first.
     ref.read(tileStyleProvider);

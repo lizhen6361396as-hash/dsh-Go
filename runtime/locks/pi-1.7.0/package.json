@@ -1,0 +1,10 @@
+{
+  "name": "pi-local",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Local, non-global install of the Pi coding agent",
+  "type": "module",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.7.0"
+  }
+}

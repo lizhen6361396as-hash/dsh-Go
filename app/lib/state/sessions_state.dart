@@ -10,6 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../companion/companion_state.dart';
 import '../runtime/runtime_state.dart';
 import 'connection_state.dart';
+import 'dsh_owned_creation.dart';
+import 'dsh_scope_ownership.dart';
 import 'hosts_state.dart';
 import '../runtime/local_paths.dart';
 import 'read_list_cache.dart';
@@ -290,7 +292,13 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
     if (seq == _loadSeq) {
       // A list already in flight when deletion completed may still contain
       // the old row. Only a server-confirmed deletion adds this host's fence.
-      _all = sessions.where((s) => !_deleted.contains(s.sessionId)).toList();
+      // Only conversations whose ownership this app can establish are listed:
+      // an unresolved readback or an unreadable index hides everything. A v29
+      // `cooperative` tag no longer hides anything — v30 has one space.
+      final DshScopeGate gate = dshScopeGate(r, hostKey: r.read(activeHostKeyProvider));
+      _all = sessions
+          .where((s) => !_deleted.contains(s.sessionId) && gate.visible(s.sessionId))
+          .toList();
       final cache = r.read(readListCacheProvider);
       cache.stamp(sessions, identity, client);
       _origin = cache.origin(sessions);
@@ -601,10 +609,21 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
     return createForConnection(conn, autoApprove: autoApprove, isCurrent: () => true);
   }
 
+  /// Creates a conversation in a named workspace, through the owned path.
+  ///
+  /// The schedule editor used to call `createSession` itself, which skipped both
+  /// the scope gate and the tag; this is the only way it may create now.
+  Future<String> createInWorkspace(String workspaceId) async {
+    final conn = ref.read(activeConnectionProvider).value;
+    if (conn == null) throw StateError('not connected');
+    return createForConnection(conn, workspaceOverride: workspaceId, isCurrent: () => true);
+  }
+
   /// Creates for a captured connection. The caller retires its intent through
   /// [isCurrent]; waits and workspace fallback must not start a later write.
   Future<String> createForConnection(
     HostConnection conn, {
+    String? workspaceOverride,
     required bool Function() isCurrent,
     bool autoApprove = true,
   }) async {
@@ -617,7 +636,7 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
     // Remote hosts: the working directory configured for that host, else the
     // workspace used last (as the official client does), else the remote DSH's
     // own default.
-    var workspaceId = await workspaceForNewSession(ref);
+    var workspaceId = workspaceOverride ?? await workspaceForNewSession(ref);
     checkCurrent();
     if (workspaceId == null && _hostPicksNewChatDirectory(conn)) {
       await _listsForNewChat();
@@ -625,26 +644,47 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
       final sameHost = identical(ref.read(activeConnectionProvider).value?.client, conn.client);
       if (sameHost) workspaceId = _recentForNewChat(conn, ref.read(workspacesProvider), state.value)?.workspaceId;
     }
-    final created = await createSessionInWorkspace(
-      conn.client,
-      workspaceId,
-      cwd: conn.isLocal ? localWorkspaceDir : conn.workingDirectory,
+    // One owned creation path for the UI, the schedule editor and diagnostics:
+    // the policy is snapshotted here, the index must be usable, a durable intent
+    // is written *before* the wire, and the id the engine actually returns is
+    // tagged — it may have rewritten the one that was requested.
+    final String hostKey = ref.read(activeHostKeyProvider);
+    final DshOwnedCreator creator = DshOwnedCreator(
+      index: ref.read(dshScopeIndexProvider.notifier),
+      intents: ref.read(dshIntentStoreProvider),
+      policyWire: ref.read(dshPolicyWireProvider),
+      hostKey: hostKey,
+    );
+    SessionCreated? created;
+    final String createdId = await creator.create(
+      (String? requestedId) async {
+        created = await createSessionInWorkspace(
+          conn.client,
+          workspaceId,
+          cwd: conn.isLocal ? localWorkspaceDir : conn.workingDirectory,
+          sessionId: requestedId,
+          checkCurrent: checkCurrent,
+        );
+        return created!.sessionId;
+      },
       checkCurrent: checkCurrent,
     );
-    checkCurrent();
+    if (created == null || created!.sessionId != createdId) {
+      throw const DshScopeDenied('新对话的结果和记录不一致，先别打开');
+    }
     // Safe mode keeps the default preset: the agent there repairs the engine
     // with a full shell already, and every command should still be asked.
     final safeMode = ref.read(localRuntimeProvider).status.inSafeMode;
     if (autoApprove && conn.isLocal && !safeMode && ref.read(settingsProvider).autoApproveCommands) {
       try {
-        await conn.client.setPermissionPreset(created.sessionId, 'danger-full-access');
+        await conn.client.setPermissionPreset(created!.sessionId, 'danger-full-access');
       } catch (_) {
         // Keep the default preset if the command is unavailable.
       }
     }
     checkCurrent();
     unawaited(refresh());
-    return created.sessionId;
+    return created!.sessionId;
   }
 
   /// Hides [sessionIds] now and archives them (archive(stopActivity: true))
@@ -825,6 +865,9 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
   /// Called only for a matching successful Host response, never optimistically.
   void confirmDeleted(String sessionId) {
     _deleted.add(sessionId);
+    // The conversation is gone on the host, so its tag has nothing left to
+    // protect; dropping it keeps the tag map bounded and honest.
+    unawaited(ref.read(dshScopeIndexProvider.notifier).forget(ref.read(activeHostKeyProvider), sessionId));
     _deleting.remove(sessionId);
     _all = _all.where((s) => s.sessionId != sessionId).toList();
     _archived = {..._archived}..remove(sessionId);
@@ -963,12 +1006,23 @@ class CurrentSessionController extends Notifier<String?> {
         final saved = jsonDecode(raw);
         if (saved is! Map || saved['host'] != _hostKey(host)) return;
         final id = saved['sessionId'];
-        if (id is String) state = id;
+        // A restored selection is checked like any other entry point: an id
+        // this app cannot vouch for is not reopened.
+        if (id is String &&
+            dshScopeGate(owner, hostKey: owner.read(activeHostKeyProvider)).visible(id)) {
+          state = id;
+        }
       } else {
         // Old IDs have no host binding. Keep their existing compatibility
         // only when startup actually chose the saved host; a skipped remote
         // must not turn its unbound ID into a local conversation.
-        if (HostRef.decode(prefs.getString(ActiveHostController.prefsKey)) == host) state = legacy;
+        // An unbound id belongs to the one space like any other; only an
+        // unresolved readback or an unreadable index refuses it.
+        if (legacy != null &&
+            HostRef.decode(prefs.getString(ActiveHostController.prefsKey)) == host &&
+            dshScopeGate(owner, hostKey: owner.read(activeHostKeyProvider)).visible(legacy)) {
+          state = legacy;
+        }
       }
     } catch (_) {
       // No preferences backend (tests) or unreadable store: start with a new chat.
@@ -976,6 +1030,13 @@ class CurrentSessionController extends Notifier<String?> {
   }
 
   void select(String? sessionId) {
+    // The list already hides what this app cannot vouch for, but a deep link, a
+    // notification or an older widget can still name one: it is refused here
+    // rather than opened over an ownership nobody established.
+    if (sessionId != null &&
+        !dshScopeGate(ref, hostKey: ref.read(activeHostKeyProvider)).visible(sessionId)) {
+      return;
+    }
     _selectionRevision++;
     _touched = true;
     final host = ref.read(activeHostProvider);

@@ -30,6 +30,7 @@ class SessionSearchBar extends ConsumerWidget {
     required this.onClose,
     this.padding = const EdgeInsets.fromLTRB(10, 2, 10, 6),
     this.trailing,
+    this.onTap,
   });
 
   /// Closes the drawer.
@@ -39,6 +40,10 @@ class SessionSearchBar extends ConsumerWidget {
   /// A key beside the bar, outside it (the list's options when nothing else
   /// in the drawer has room for them).
   final Widget? trailing;
+
+  /// What the bar searches. Null opens the DSH session search; the drawer
+  /// passes its own while Pi is the engine, because the list under it is Pi's.
+  final VoidCallback? onTap;
 
   Future<void> _open(BuildContext context, WidgetRef ref) async {
     final sessionId = await showSessionSearch(context);
@@ -55,12 +60,12 @@ class SessionSearchBar extends ConsumerWidget {
     final bar = Semantics(
       button: true,
       label: l10n.shellSearchChats,
-      onTap: () => _open(context, ref),
+      onTap: onTap ?? () => _open(context, ref),
       excludeSemantics: true,
       child: GlassSurface(
         tier: GlassTier.pill,
         stadium: true,
-        onTap: () => _open(context, ref),
+        onTap: onTap ?? () => _open(context, ref),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 40),

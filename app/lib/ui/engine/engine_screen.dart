@@ -8,13 +8,11 @@ import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../runtime/local_footprint.dart';
 import '../../state/android_features.dart';
-import '../../state/engine_control.dart';
 import '../../state/runtime_capabilities_state.dart';
 import '../../state/safe_mode_state.dart';
 import '../../state/settings_state.dart';
 import '../common/app_dialog.dart';
 import '../common/page_hero.dart';
-import '../onboarding/local_install.dart';
 import '../safe_mode/engine_failure_card.dart';
 import '../safe_mode/safe_mode_card.dart';
 import '../safe_mode/safe_mode_settings.dart';
@@ -25,10 +23,11 @@ import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../web/local_web_screen.dart';
-import 'engine_status.dart';
 import 'engine_capabilities.dart';
+import 'engine_status.dart';
 import 'linux_section.dart';
 import 'local_uninstall.dart';
+import 'pi_engine_section.dart';
 import 'reset_outcome.dart';
 import 'log_view.dart';
 import 'workspace_recovery_settings.dart';
@@ -88,7 +87,6 @@ class EngineScreen extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final colors = DshColors.of(context);
     final logHeight = (MediaQuery.sizeOf(context).height * 0.42).clamp(260.0, 520.0);
-    final failureCard = EngineFailureCard.visibleFor(status);
     final error = status.phase == RuntimePhase.error;
     // Nothing on this phone yet: no log to show, nothing to reset.
     final missing = status.runtimeMissing;
@@ -127,11 +125,14 @@ class EngineScreen extends ConsumerWidget {
       slivers: [
         SliverList.list(
           children: [
-            if (!failureCard)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                child: EngineActions(phase: status.phase),
-              ),
+            // The two engines, each with its own switch, its own 启动 · 停止 ·
+            // 重启 and its own 「进入对话」: v31 moved the DSH capsules into the
+            // DSH row, so there is no page-level action row any more. The
+            // section keeps its own failure guard for those capsules (a DSH
+            // engine that failed to start must still let the person switch to
+            // Pi, and the failure card stays the way back for DSH).
+            const PiEngineSection(),
+            const SizedBox(height: 24),
             // iOS gives each run a new Environment, so only HarmonyOS has this limit.
             if (ref.watch(operatingSystemProvider) == 'ohos' && !missing)
               Padding(
@@ -218,170 +219,6 @@ class EngineScreen extends ConsumerWidget {
   }
 }
 
-/// 「启动 · 停止 · 重启」: three equal-width capsules. Starting is the one
-/// primary action when the engine is down; while it runs all three are quiet.
-class EngineActions extends ConsumerWidget {
-  const EngineActions({super.key, required this.phase});
-
-  final RuntimePhase phase;
-
-  /// Capsule height.
-  static const height = 44.0;
-  static const gap = 10.0;
-
-  Future<void> _confirmStop(BuildContext context, WidgetRef ref) async {
-    final ok = await showAppDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(context.l10n.phoneEngineStopTitle),
-        content: Text(context.l10n.phoneEngineStopBody),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(context.l10n.commonCancel)),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: DshColors.of(dialog).danger,
-              foregroundColor: DshColors.of(dialog).onDanger,
-            ),
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(context.l10n.commonStop),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) await ref.read(localRuntimeProvider.notifier).stop();
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    final container = ProviderScope.containerOf(context, listen: false);
-    // iOS can retain a native/reset error after the installed runtime is gone.
-    // Keep the error visible, but offer installation instead of another start.
-    final iosNeedsInstall =
-        phase == RuntimePhase.error &&
-        ref.watch(operatingSystemProvider) == 'ios' &&
-        ref.watch(localRuntimeProvider.select((s) => s.status.installedVersion)) == null;
-    if (phase == RuntimePhase.notInstalled || iosNeedsInstall) {
-      final available = ref.watch(localRuntimeProvider.select((s) => s.available));
-      return _Capsule(
-        icon: available ? AppIcons.download : AppIcons.computer,
-        label: localMissingCopy(l10n, available: available).action,
-        primary: true,
-        onTap: () => unawaited(openLocalInstall(context)),
-      );
-    }
-    final running = phase == RuntimePhase.running;
-    final down = phase == RuntimePhase.installed || phase == RuntimePhase.error;
-    return Row(
-      children: [
-        Expanded(
-          child: _Capsule(
-            icon: AppIcons.play,
-            label: phase == RuntimePhase.error ? l10n.phoneEngineStartAgain : l10n.phoneEngineStart,
-            busy: phase == RuntimePhase.starting || phase == RuntimePhase.installing,
-            primary: down,
-            onTap: down ? () => unawaited(EngineControl.restart(container)) : null,
-          ),
-        ),
-        const SizedBox(width: gap),
-        Expanded(
-          child: _Capsule(
-            icon: AppIcons.stop,
-            label: l10n.commonStop,
-            busy: phase == RuntimePhase.stopping,
-            onTap: running ? () => _confirmStop(context, ref) : null,
-          ),
-        ),
-        const SizedBox(width: gap),
-        Expanded(
-          child: _Capsule(
-            icon: AppIcons.restart,
-            label: l10n.phoneEngineRestart,
-            onTap: running ? () => unawaited(EngineControl.restart(container)) : null,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// One engine action: a stadium with an icon and a short label. Quiet (a soft
-/// neutral fill) unless [primary]; dims when disabled; [busy] swaps the icon
-/// for a small ring.
-class _Capsule extends StatelessWidget {
-  const _Capsule({required this.icon, required this.label, this.onTap, this.primary = false, this.busy = false});
-
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  final bool primary;
-  final bool busy;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    final enabled = onTap != null;
-    final bg = primary && enabled
-        ? scheme.primary
-        : (dark ? Colors.white.withValues(alpha: 0.08) : scheme.onSurface.withValues(alpha: 0.06));
-    final fg = primary && enabled ? scheme.onPrimary : scheme.onSurface;
-    final duration = AppMotion.of(context, AppMotion.standard);
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: label,
-      excludeSemantics: true,
-      child: AnimatedOpacity(
-        opacity: enabled || busy ? 1 : 0.42,
-        duration: duration,
-        child: Material(
-          color: Colors.transparent,
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: AnimatedContainer(
-            duration: duration,
-            curve: AppMotion.std,
-            constraints: const BoxConstraints(minHeight: EngineActions.height),
-            decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()),
-            child: InkWell(
-              onTap: onTap,
-              splashFactory: rowSplash(context),
-              highlightColor: fg.withValues(alpha: 0.08),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox.square(
-                      dimension: 20,
-                      child: busy
-                          ? Padding(
-                              padding: const EdgeInsets.all(2.5),
-                              child: CircularProgressIndicator(strokeWidth: 2, color: fg),
-                            )
-                          : Icon(icon, size: 20, color: fg),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge?.copyWith(color: fg),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 /// 「重置运行环境」: the dialog says what goes and offers to keep the parts
 /// the user wrote (界面配置和技能, on by default) or installed (插件和设置).

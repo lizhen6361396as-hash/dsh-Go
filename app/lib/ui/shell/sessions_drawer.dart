@@ -12,6 +12,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../pi_mode/pi_engine.dart';
+import '../../pi_mode/pi_mode_controller.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../runtime/local_footprint.dart';
@@ -57,6 +59,7 @@ import 'drawer/archive_notice.dart';
 import 'drawer/drawer_filter_bar.dart';
 import 'drawer/drawer_list.dart';
 import 'drawer/selection_bars.dart';
+import 'drawer/pi_conversation_list.dart';
 import 'drawer/session_deletion.dart';
 import 'session_search_page.dart';
 
@@ -116,6 +119,15 @@ class SessionsDrawer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     void newChat() {
+      // 新对话 belongs to whichever engine the page shows: while it shows Pi,
+      // this starts a new Pi conversation instead of selecting a DSH session
+      // (which would move the page off Pi). Nothing is stopped either way — the
+      // two engines are independent switches now.
+      if (ref.read(piEngineActiveProvider)) {
+        unawaited(piMode.newConversation());
+        onClose();
+        return;
+      }
       ref.read(currentSessionProvider.notifier).select(null);
       onClose();
     }
@@ -126,8 +138,16 @@ class SessionsDrawer extends ConsumerWidget {
       Future<void>.delayed(AppMotion.slow, onClose);
     }
 
+    // The page shows Pi: this drawer lists Pi's own conversations in the same
+    // rows, and the DSH-only controls (workspaces, filters, the DSH search)
+    // step aside instead of listing something the page is not showing. The
+    // drawer never lists both engines and offers no way across — which engine
+    // the page shows is chosen on the engine page.
+    final piActive = ref.watch(piEngineActiveProvider);
     final selecting =
-        ref.watch(drawerSelectionProvider.select((s) => s != null)) && ref.watch(drawerScopeProvider)?.readOnly != true;
+        !piActive &&
+        ref.watch(drawerSelectionProvider.select((s) => s != null)) &&
+        ref.watch(drawerScopeProvider)?.readOnly != true;
     // The drawer stays mounted with the shell: it keeps the unread record
     // following what the person opens and leaves.
     ref.listen(drawerSeenProvider, (_, _) {});
@@ -195,7 +215,10 @@ class SessionsDrawer extends ConsumerWidget {
       ),
       SessionSearchBar(
         onClose: onClose,
-        trailing: switcher ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
+        // One bar, one list: while Pi is the engine it searches Pi's
+        // conversations, never the DSH sessions the page is not showing.
+        onTap: piActive ? () => unawaited(showPiConversationSearch(context)) : null,
+        trailing: switcher || piActive ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
       ),
       // 伙伴小屋 has a fixed place here, whatever list or host is showing.
       CompanionDrawerRow(
@@ -209,7 +232,7 @@ class SessionsDrawer extends ConsumerWidget {
       // arrived) and the list's options, then the status filters. With no
       // switcher the options sit beside the search bar instead of alone on an
       // empty row.
-      if (switcher)
+      if (switcher && !piActive)
         SmoothSize(
           duration: AppMotion.of(context, AppMotion.standard),
           curve: AppMotion.std,
@@ -221,15 +244,18 @@ class SessionsDrawer extends ConsumerWidget {
             ],
           ),
         ),
-      SmoothSize(
-        duration: AppMotion.of(context, AppMotion.standard),
-        curve: AppMotion.std,
-        alignment: Alignment.topCenter,
-        child: const DrawerFilterBar(),
-      ),
+      if (!piActive)
+        SmoothSize(
+          duration: AppMotion.of(context, AppMotion.standard),
+          curve: AppMotion.std,
+          alignment: Alignment.topCenter,
+          child: const DrawerFilterBar(),
+        ),
     ];
     final list = _EdgeFade(
-      child: _SessionList(onClose: onClose, now: now),
+      child: piActive
+          ? PiConversationList(onClose: onClose)
+          : _SessionList(onClose: onClose, now: now),
     );
 
     const radius = BorderRadius.only(topRight: Radius.circular(AppShape.xl), bottomRight: Radius.circular(AppShape.xl));

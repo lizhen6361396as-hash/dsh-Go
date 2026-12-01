@@ -378,6 +378,15 @@ class ActiveHostController extends Notifier<HostRef> {
 
 final activeHostProvider = NotifierProvider<ActiveHostController, HostRef>(ActiveHostController.new);
 
+/// `kind:id` for the active host — the key DSH session ownership is scoped by.
+///
+/// Two hosts may both use a session id like `s-1`; the scope index and the gates
+/// must never treat them as the same conversation.
+final activeHostKeyProvider = Provider<String>((Ref ref) {
+  final HostRef host = ref.watch(activeHostProvider);
+  return '${host.kind.name}:${host.id}';
+});
+
 // ── DSH Remote (relay) account ───────────────────────────────────────────────
 
 /// The DSH Remote server: null for the hosted dsh.r2049.cn, else a

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import io.github.ccch1mneyyy.dsh_app.performance.DevicePerformance
+import io.github.ccch1mneyyy.dsh_app.pi.PiLifecycle
 import io.github.ccch1mneyyy.dsh_app.performance.DeviceProfile
 import io.github.ccch1mneyyy.dsh_app.performance.PerformancePolicy
 import kotlin.concurrent.thread
@@ -45,6 +46,10 @@ object LaunchStart {
         if (tried) return
         tried = true
         val app = context.applicationContext
+        // The independent Pi host is decided on the same launch, once per process: it reclaims a
+        // stale record and, when the preference allows it, authorises one automatic start for the
+        // Flutter side to claim. It starts no child by itself and touches no engine state.
+        PiLifecycle.onActivityCreate(app)
         // The first device probe includes sysfs. Start it beside Flutter, never on the UI thread.
         thread(name = "dsh-launch-policy", isDaemon = true) {
             val profile = runCatching { DevicePerformance.read(app) }.getOrDefault(DeviceProfile())

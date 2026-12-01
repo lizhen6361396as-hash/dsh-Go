@@ -58,7 +58,9 @@ Future<String> startConversation(WidgetRef ref, ConversationPlan plan) async {
   if (plan.workspaceId == null) {
     id = await ref.read(sessionsProvider.notifier).create();
   } else {
-    id = (await conn.client.createSession(workspaceId: plan.workspaceId)).sessionId;
+    // The same owned path as the new-chat button: this branch used to call
+    // `createSession` directly, which skipped the scope gate and the tag.
+    id = await ref.read(sessionsProvider.notifier).createInWorkspace(plan.workspaceId!);
     final safeMode = ref.read(localRuntimeProvider).status.inSafeMode;
     if (conn.isLocal && !safeMode && ref.read(settingsProvider).autoApproveCommands) {
       try {

@@ -10,6 +10,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../pi_mode/pi_engine.dart';
 import 'connection_state.dart';
 import 'sessions_state.dart';
 
@@ -86,6 +87,10 @@ class HeaderSchedules {
 
 /// [HeaderSchedules] of the current conversation.
 final headerSchedulesProvider = Provider.autoDispose<HeaderSchedules>((ref) {
+  // Pi 模式: the page shows Pi's conversation, not the DSH session's, so the
+  // DSH session's automations must not put a clock over it (and nothing here
+  // asks the engine about a conversation that is not on screen).
+  if (ref.watch(piEngineActiveProvider)) return const HeaderSchedules();
   final sessionId = ref.watch(currentSessionProvider);
   if (sessionId == null) return const HeaderSchedules();
   final read = ref.watch(sessionSchedulesProvider(sessionId));

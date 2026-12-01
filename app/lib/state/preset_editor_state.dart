@@ -8,7 +8,9 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'connection_state.dart';
+import 'dsh_scope_ownership.dart';
 import 'features_state.dart';
+import 'hosts_state.dart';
 import 'schedule_editor_state.dart';
 import 'sessions_state.dart';
 
@@ -36,6 +38,13 @@ Future<String> startCreator(WidgetRef ref, String request, {required bool Functi
   if (!isCurrent()) throw const DshClosedException('preset creation owner changed');
   await conn.client.selectAgentPreset(id, 'cordis');
   if (!isCurrent()) throw const DshClosedException('preset creation owner changed');
+  // The conversation was created in this policy above; the gate is repeated at
+  // the wire so no path can prompt a session of the other policy.
+  DshScopeGate(
+    policyWire: ref.read(dshPolicyWireProvider),
+    index: ref.read(dshScopeIndexProvider),
+    hostKey: ref.read(activeHostKeyProvider),
+  ).requirePrompt(id);
   await conn.client.prompt(id, request, timeZone: ref.read(deviceTimeZoneProvider).value);
   return id;
 }
