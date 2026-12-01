@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart' show ToolStatus;
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/services.dart';
 
 import 'agy_text.dart';

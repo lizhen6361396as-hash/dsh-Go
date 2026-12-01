@@ -46,12 +46,28 @@ object AgyAcpHost {
         /** requestId → (optionId → kind): the host's own copy of the one-time rule. */
         val optionKinds = ConcurrentHashMap<String, Map<String, String>>()
 
+        /**
+         * requestId → the opaque id published with that permission.
+         *
+         * Expiry must repeat the id the card was created with, not build a new one: the client
+         * generation in it is the one the answer is checked against, and Flutter reconciles the
+         * card by this exact string.
+         */
+        val permissionIds = ConcurrentHashMap<String, String>()
+
         @Volatile
         var closing = false
     }
 
     private val lock = Any()
     private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * The application context of the last `start`: an owner release has to stop the child, and the
+     * release arrives on the channel's `onCancel`, which carries no context of its own.
+     */
+    @Volatile
+    private var appContext: Context? = null
 
     /** Who may act and approve: exactly one Flutter entry, and only while the app is on screen. */
     private val access = AgyAcpOwnership()
@@ -175,19 +191,33 @@ object AgyAcpHost {
         if (owned) {
             sink = listener
             // A new attachment approves nothing that the previous one had pending.
-            live?.optionKinds?.clear()
+            live?.let { forgetPendingApprovals(it) }
         }
         return owned
     }
 
-    /** The owner going away: no owner remains, and no pending approval survives it. */
+    /**
+     * An entry detaching from its events.
+     *
+     * The **owner** is the only entry that may act on the session or approve for it, so its
+     * release ends the session in an orderly way: waking the child up for nobody would leave a
+     * process that no surface can answer. A non-owner detaching proves nothing about the app and
+     * changes nothing.
+     */
     @Synchronized
     fun unsubscribe(token: Any) {
-        if (access.isOwner(token)) {
-            sink = null
-            live?.optionKinds?.clear()
+        if (!access.isOwner(token)) {
+            access.release(token)
+            return
         }
+        sink = null
+        live?.let { forgetPendingApprovals(it) }
         access.release(token)
+        // Stopping is what makes the release orderly: the child is reaped here, by the owner
+        // that started it, instead of being left for a `stop` that is no longer allowed to act.
+        val context = appContext ?: return
+        val session = live ?: return
+        stopSession(context, session, "owner_released")
     }
 
     /**
@@ -211,6 +241,7 @@ object AgyAcpHost {
             if (token != null) access.claim(token)
         }
         val app = context.applicationContext
+        appContext = app
         synchronized(lock) {
             if (live != null) {
                 return status() + linkedMapOf(
@@ -320,13 +351,14 @@ object AgyAcpHost {
     fun newSession(token: Any?, context: Context, cwd: String?): Map<String, Any?> {
         if (!access.canAct(token)) return notOwner()
         val session = live ?: return notRunning()
-        // A different session invalidates every pending approval of the previous one.
-        session.optionKinds.clear()
         val directory = cwd?.takeIf { it.startsWith("/") } ?: AgyAcpPolicy.GUEST_HOME
         val call = runCatching { session.client.newSession(directory) }.getOrNull()
             ?: return failure(AgyAcpCodes.STATE, "agy 会话无法创建")
         val id = (call as? AgyCall.Ok<*>)?.value as? String
             ?: return failureOf(call)
+        // Replaced only now that the agent answered: a failed `session/new` leaves the previous
+        // session, with its pending approvals, exactly as it was.
+        forgetPendingApprovals(session)
         return linkedMapOf("ok" to true, "sessionId" to id, "error" to null)
     }
 
@@ -338,8 +370,6 @@ object AgyAcpHost {
     fun loadSession(token: Any?, context: Context, sessionId: String?, cwd: String?): Map<String, Any?> {
         if (!access.canAct(token)) return notOwner()
         val session = live ?: return notRunning()
-        // Resuming is a different session: approvals of the previous one never apply to it.
-        session.optionKinds.clear()
         val id = sessionId?.takeIf { it.isNotBlank() } ?: return invalid("缺少会话标识")
         if (lastAgent?.loadSession != true) {
             return failure(AgyAcpCodes.UNSUPPORTED_CAPABILITY, "agy 没有声明支持恢复会话")
@@ -349,6 +379,8 @@ object AgyAcpHost {
             ?: return failure(AgyAcpCodes.STATE, "agy 无法恢复这个会话")
         val resumed = (call as? AgyCall.Ok<*>)?.value as? String
             ?: return failureOf(call)
+        // Resuming replaced the session, so its approvals are the only ones that survive.
+        forgetPendingApprovals(session)
         return linkedMapOf("ok" to true, "sessionId" to resumed, "error" to null)
     }
 
@@ -496,6 +528,10 @@ object AgyAcpHost {
                     )
                 }
                 session.optionKinds[request.requestId] = request.options.associate { it.optionId to it.kind }
+                // Opaque to Flutter: host epoch (a restart can never be replayed into) +
+                // client generation (the client's own stamp) + its request id.
+                val publishedId = "${session.generation}:${request.generation}:${request.requestId}"
+                session.permissionIds[request.requestId] = publishedId
                 permissionEvents++
                 publish(
                     linkedMapOf(
@@ -503,9 +539,7 @@ object AgyAcpHost {
                         "generation" to session.generation,
                         "clientGeneration" to request.generation,
                         "sessionId" to request.sessionId,
-                        // Opaque to Flutter: host epoch (a restart can never be replayed into) +
-                        // client generation (the client's own stamp) + its request id.
-                        "requestId" to "${session.generation}:${request.generation}:${request.requestId}",
+                        "requestId" to publishedId,
                         // Title, id and kind are the bounded context a person needs to decide;
                         // nothing is inferred beyond what the agent already said.
                         "toolCall" to linkedMapOf(
@@ -523,11 +557,14 @@ object AgyAcpHost {
             override fun onPermissionExpired(requestId: String) {
                 val session = live ?: return
                 session.optionKinds.remove(requestId)
+                // The id the card was created with, never a rebuilt one: the client generation in
+                // it is what an answer would be checked against, and the card is matched by it.
+                val publishedId = session.permissionIds.remove(requestId) ?: return
                 publish(
                     linkedMapOf(
                         "type" to "permission_expired",
                         "generation" to session.generation,
-                        "requestId" to "${session.generation}:$sessionGeneration:$requestId",
+                        "requestId" to publishedId,
                     ),
                 )
             }
@@ -560,6 +597,12 @@ object AgyAcpHost {
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────
+
+    /** Drops every approval the replaced session had pending: none of them may apply to the next. */
+    private fun forgetPendingApprovals(session: Session) {
+        session.optionKinds.clear()
+        session.permissionIds.clear()
+    }
 
     private fun failureOf(call: AgyCall<*>): Map<String, Any?> = when (call) {
         is AgyCall.Ok<*> -> failure(AgyAcpCodes.PROTOCOL, "agy 的响应无法读取")

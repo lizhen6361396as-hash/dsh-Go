@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.agy.acp
 
+import io.github.ccch1mneyyy.dsh_app.agy.AgyAcpCodes
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.After
@@ -14,9 +15,10 @@ import org.junit.Test
  * The session state machine on a fake child.
  *
  * The claims pinned here are the ones that would be a red line on a phone: one turn at a time, no
- * prompt before a session exists, no blank prompt on the wire, no second session, a resume only
- * after the agent advertises it, and above all **no replay** — a failure is reported, never
- * re-sent, and a resume never turns into a prompt.
+ * prompt before a session exists, no blank prompt on the wire, a replacement that is transactional
+ * and cancels the approvals of the session it replaces, a resume only after the agent advertises
+ * it, and above all **no replay** — a failure is reported, never re-sent, and a resume never turns
+ * into a prompt.
  */
 class AgyAcpClientSessionTest {
     private lateinit var harness: AgyHarness
@@ -67,13 +69,64 @@ class AgyAcpClientSessionTest {
     }
 
     @Test
-    fun aSecondSessionIsRefusedAndNothingIsWritten() {
+    fun aSecondSessionReplacesTheFirstInsteadOfBeingRefused() {
         harness.startAgent()
-        harness.openSession()
-        val again = harness.client.newSession("/tmp/repo")
-        assertTrue(again is AgyCall.Err)
-        assertTrue((again as AgyCall.Err).failure is AgyFailure.State)
-        assertNull("a refused session writes nothing", harness.process.clientRecordOrNull(150))
+        harness.openSession("s1")
+
+        val call = harness.async { harness.client.newSession("/tmp/repo") }
+        val id = harness.expectCall(AcpMessages.METHOD_NEW_SESSION)
+        harness.process.agentSends(Agent.resultRecord(id, Agent.sessionNew("s2")))
+        val reply = call.get(3, TimeUnit.SECONDS)
+
+        assertTrue(reply is AgyCall.Ok<*>)
+        assertEquals("s2", (reply as AgyCall.Ok<String>).value)
+        assertEquals("the client speaks for the new session", "s2", harness.client.sessionId)
+        // A new session is a new stamp: an answer minted for the old one can never apply to it.
+        assertEquals(2L, harness.client.generation)
+        assertEquals(AgyAcpClient.Phase.READY, harness.client.phase)
+    }
+
+    @Test
+    fun aFailedReplacementLeavesThePreviousSessionUsable() {
+        harness.startAgent()
+        harness.openSession("s1")
+
+        val call = harness.async { harness.client.newSession("/tmp/repo") }
+        val id = harness.expectCall(AcpMessages.METHOD_NEW_SESSION)
+        harness.process.agentSends(Agent.errorRecord(id, -32603, "no new session for you"))
+        val reply = call.get(3, TimeUnit.SECONDS)
+
+        assertTrue(reply is AgyCall.Err)
+        assertEquals("the old session survives a refused replacement", "s1", harness.client.sessionId)
+        assertEquals(1L, harness.client.generation)
+        assertEquals(AgyAcpClient.Phase.READY, harness.client.phase)
+    }
+
+    @Test
+    fun replacingASessionCancelsTheApprovalsItHadPending() {
+        harness.startAgent()
+        harness.openSession("s1")
+        harness.process.agentSends(
+            Agent.permissionRecord(100, "s1", listOf(Agent.option("allow-once", "Allow once", "allow_once"))),
+        )
+        assertTrue(harness.waitUntil { harness.listener.permissions.size == 1 })
+        val stale = harness.listener.permissions[0]
+        harness.process.drainClientRecords()
+
+        val call = harness.async { harness.client.newSession("/tmp/repo") }
+        val id = harness.expectCall(AcpMessages.METHOD_NEW_SESSION)
+        harness.process.agentSends(Agent.resultRecord(id, Agent.sessionNew("s2")))
+        assertTrue(call.get(3, TimeUnit.SECONDS) is AgyCall.Ok<*>)
+
+        // The agent is told the old prompt is cancelled instead of being left waiting for it.
+        assertTrue(
+            "the replaced session's prompt is cancelled on the wire",
+            harness.process.drainClientRecords().any { it.contains("cancelled") },
+        )
+        // And the click a person made for the old card can never reach the new session.
+        val answered = harness.client.answerPermission(stale.requestId, "allow-once", stale.generation)
+        assertTrue(answered is AgyPermissionReply.Refused)
+        assertEquals(AgyAcpCodes.PERMISSION_STALE, (answered as AgyPermissionReply.Refused).code)
     }
 
     @Test

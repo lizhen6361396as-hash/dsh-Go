@@ -99,7 +99,7 @@ class _AgyChatPageState extends State<AgyChatPage> {
   void _scrollToEnd() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
-      _scroll.jumpTo(_scroll.maxScrollExtent);
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
     });
   }
 

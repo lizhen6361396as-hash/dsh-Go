@@ -306,12 +306,35 @@ class AgyAcpClient(
     private fun sessionOpenRefusal(): AgyFailure? {
         if (phase == Phase.NEW) return AgyFailure.State("the client is not initialized")
         if (phase == Phase.DEAD) return AgyFailure.Transport(closedDetail())
-        if (sessionId != null) return AgyFailure.State("this client already owns a session")
-        if (phase != Phase.INITIALIZED) return AgyFailure.State("a session cannot be opened in phase $phase")
+        // A turn belongs to the session that started it: replacing the session under a running
+        // turn would leave that turn's updates with nowhere to go, so it is refused instead. A
+        // timed-out turn still counts as running until it is cancelled.
+        if (phase == Phase.PROMPTING) {
+            return AgyFailure.State("a turn is running; the session cannot be replaced")
+        }
+        // A second `session/new` or `session/load` on the same connection replaces the session
+        // rather than being refused: ACP allows several sessions per connection, and
+        // [openSession] stamps the new one with a higher generation, so an answer minted for the
+        // previous one can never apply to it.
+        if (phase != Phase.INITIALIZED && phase != Phase.READY) {
+            return AgyFailure.State("a session cannot be opened in phase $phase")
+        }
         return null
     }
 
+    /**
+     * Adopts [id] as the live session.
+     *
+     * Only ever called after the agent answered the RPC, so a failed `new`/`load` leaves the
+     * previous session — its id, its generation and its pending permissions — exactly as it was.
+     */
     private fun openSession(id: String) {
+        if (sessionId != null) {
+            // The previous session cannot be answered any more: tell the agent each prompt is
+            // cancelled, then forget them, so no answer for the old one reaches the new one.
+            cancelAllPermissions()
+            pendingPermissions.clear()
+        }
         sessionId = id
         generation += 1
         phase = Phase.READY
