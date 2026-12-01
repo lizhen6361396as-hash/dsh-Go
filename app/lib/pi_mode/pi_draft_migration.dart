@@ -13,6 +13,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../state/attachments.dart';
 import '../state/draft_store.dart';
 import 'pi_legacy_draft.dart';
 import 'pi_mode_controller.dart';
