@@ -30,14 +30,12 @@ class AgyConversationsController extends AsyncNotifier<List<AgyConversation>> {
   }
 
   /// Remembers [id] at the front, with the title the person saw first.
+  ///
+  /// Read-modify-write on the store, not on [state]: this surface's copy may be
+  /// older than the last drawer forget, and writing it back would undo that.
   Future<void> remember(String id, {String? title}) async {
-    final List<AgyConversation> rows = AgyConversations.remember(
-      state.value ?? const <AgyConversation>[],
-      id,
-      title: title,
-    );
+    final List<AgyConversation> rows = await AgyConversations.rememberSaved(id, title: title);
     if (ref.mounted) state = AsyncData(rows);
-    await AgyConversations.save(rows);
   }
 
   /// Drops one row from this device — the list entry *and* the transcript copy,

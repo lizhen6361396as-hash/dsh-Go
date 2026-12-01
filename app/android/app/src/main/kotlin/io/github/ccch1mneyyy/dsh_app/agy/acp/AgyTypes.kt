@@ -165,8 +165,8 @@ data class AgyReplay(
     val complete: Boolean get() = received == 0 || dropped == 0
 
     companion object {
-        const val MAX_UPDATES = 400
-        const val MAX_CHARS = 262_144
+        const val MAX_UPDATES = 2_000
+        const val MAX_CHARS = 65_536
 
         val EMPTY = AgyReplay(emptyList(), 0, 0, 0)
 

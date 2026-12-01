@@ -7,6 +7,8 @@ import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyAcpClient
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyAgentInfo
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyCall
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyConfigOption
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyLoadedSession
+import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyReplay
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyFailure
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyFault
 import io.github.ccch1mneyyy.dsh_app.agy.acp.AgyPermissionReply
@@ -593,7 +595,7 @@ object AgyAcpHost {
         val directory = cwd?.takeIf { it.startsWith("/") } ?: AgyAcpPolicy.GUEST_HOME
         val call = runCatching { session.client.resumeSession(id, directory) }.getOrNull()
             ?: return failure(AgyAcpCodes.STATE, "agy 无法恢复这个会话")
-        val resumed = (call as? AgyCall.Ok<*>)?.value as? String
+        val loaded = (call as? AgyCall.Ok<*>)?.value as? AgyLoadedSession
             ?: return failureOf(call)
         // Resuming replaced the session, so its approvals are the only ones that survive.
         forgetPendingApprovals(session)
@@ -601,8 +603,9 @@ object AgyAcpHost {
         // what the client adopted, not anything this page remembered before.
         return linkedMapOf(
             "ok" to true,
-            "sessionId" to resumed,
+            "sessionId" to loaded.sessionId,
             "configOptions" to configOptionsJson(session.client.configOptions()),
+            "replay" to replayJson(loaded.replay),
             "error" to null,
         )
     }
@@ -873,6 +876,49 @@ object AgyAcpHost {
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────
+
+    /**
+     * The history a `session/load` replayed, as the load answer carries it.
+     *
+     * `authority` says exactly what this list is: everything the agent replayed **before it answered
+     * the load** — not a claim that the agent replayed its whole history. `dropped` counts what did
+     * not fit the client's bound, so the page can say "only the recent part came back" instead of
+     * pretending, and `permissionsCancelled` records the prompts a load refused on the person's
+     * behalf (a load never asks anything interactively).
+     */
+    private fun replayJson(replay: AgyReplay): Map<String, Any?> = linkedMapOf(
+        "authority" to AgyReplay.AUTHORITY,
+        "complete" to replay.complete,
+        "received" to replay.received,
+        "dropped" to replay.dropped,
+        "permissionsCancelled" to replay.permissionsCancelled,
+        "items" to replay.updates.map { update -> replayItemJson(update) },
+    )
+
+    /** One replayed step, in the same vocabulary the live `update` event uses. */
+    private fun replayItemJson(update: AgyUpdate): Map<String, Any?> = when (update) {
+        is AgyUpdate.Text -> linkedMapOf(
+            "sessionUpdate" to if (update.from == AgyUpdate.TextFrom.USER) "user_message_chunk" else "agent_message_chunk",
+            "from" to update.from.name.lowercase(),
+            "text" to update.text,
+        )
+        is AgyUpdate.ToolCall -> linkedMapOf(
+            "sessionUpdate" to "tool_call",
+            "toolCallId" to update.toolCallId,
+            "title" to update.title,
+            "kind" to update.kind,
+            "status" to update.status,
+        )
+        is AgyUpdate.Plan -> linkedMapOf(
+            "sessionUpdate" to "plan",
+            "entries" to update.entries,
+        )
+        // A selector the agent changed while replaying is not history: the picker already reads the
+        // session's own catalog, and turning it into a row would put a non-message line in the
+        // middle of the conversation.
+        is AgyUpdate.ConfigOptions -> linkedMapOf("sessionUpdate" to "config_option_update")
+        is AgyUpdate.Other -> linkedMapOf("sessionUpdate" to "other", "kind" to update.kind)
+    }
 
     /**
      * The channel shape of a session's selectors: only what the agent sent, nothing derived.

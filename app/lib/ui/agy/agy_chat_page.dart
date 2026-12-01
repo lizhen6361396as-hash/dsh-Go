@@ -82,7 +82,6 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
 
   /// The conversation kept on this device: reopened pages show it while the agent
   /// catches up (Pi's rule — the rows are the app's, not the agent's).
-  AgyHistory _history = AgyHistory.empty();
   Timer? _saveDebounce;
 
   /// The floating 「回到底端」 key. DSH's own rule (`chat_list.dart`'s `_showJump`):
@@ -155,7 +154,6 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
       // A broken copy is an empty copy; the conversation itself is the agent's.
     }
     if (!mounted) return;
-    setState(() => _history = history);
     final AgyHistorySession? latest = history.latest;
     if (latest == null) return;
     _agy.preferSession(latest.id);
@@ -199,13 +197,11 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
         break;
       }
     }
-    _history.put(id, title: title, rows: rows, atMs: DateTime.now().millisecondsSinceEpoch);
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      await prefs.setString(AgyHistory.storageKey, _history.toJson());
-    } catch (_) {
-      // Storage full or unavailable: the next save tries again.
-    }
+    // One conversation, written through the store: a read-modify-write that
+    // touches only this id. Keeping a copy of the whole document here and writing
+    // it back would resurrect a conversation the drawer forgot while this page was
+    // open — and two read-modify-writes racing would each keep half of it.
+    await AgyConversations.putRows(id, title: title, rows: rows);
   }
 
   void _changed() {

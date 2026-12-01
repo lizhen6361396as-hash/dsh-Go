@@ -235,7 +235,8 @@ class AgyAcpClientSessionTest {
         harness.process.agentSends(Agent.resultRecord(load.getLong("id"), JSONObject()))
         val result = call.get(3, TimeUnit.SECONDS)
         assertTrue(result is AgyCall.Ok<*>)
-        assertEquals("s1", (result as AgyCall.Ok<String>).value)
+        assertEquals("s1", (result as AgyCall.Ok<AgyLoadedSession>).value.sessionId)
+        assertEquals("an empty session replayed nothing", 0, result.value.replay.received)
         assertEquals("a resume is its own generation", 1L, harness.client.generation)
         assertEquals("resuming never sends a prompt", 0, harness.process.drainClientRecords().size)
     }
@@ -475,7 +476,9 @@ class AgyAcpClientSessionTest {
         harness.process.agentSends(
             Agent.resultRecord(rpcId, Agent.sessionNewWithOptions("s2", modelOption("gemini-4-carbon")).put("sessionId", "s2")),
         )
-        assertTrue(call.get(3, TimeUnit.SECONDS) is AgyCall.Ok<*>)
+        val loaded = call.get(3, TimeUnit.SECONDS)
+        assertTrue(loaded is AgyCall.Ok<*>)
+        assertEquals("s2", (loaded as AgyCall.Ok<AgyLoadedSession>).value.sessionId)
         assertEquals("s2", harness.client.sessionId)
         assertEquals(
             "the resumed session's model, not the one the page had before",

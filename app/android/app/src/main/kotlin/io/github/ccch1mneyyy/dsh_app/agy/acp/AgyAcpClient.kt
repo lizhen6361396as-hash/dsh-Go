@@ -161,7 +161,7 @@ class AgyAcpClient(
 
         fun offer(update: AgyUpdate): Boolean {
             received += 1
-            val size = update.charSize()
+            val size = replayCharCost(update)
             if (updates.size >= AgyReplay.MAX_UPDATES || chars + size > AgyReplay.MAX_CHARS) {
                 dropped += 1
                 return false
@@ -175,12 +175,6 @@ class AgyAcpClient(
             AgyReplay(updates.toList(), received, dropped, permissionsCancelled)
     }
 
-    /** How much of the bounded replay budget one update costs. Content-free for tool calls. */
-    private fun AgyUpdate.charSize(): Int = when (this) {
-        is AgyUpdate.Text -> text.length
-        is AgyUpdate.Plan -> entries.sumOf { it.length }
-        else -> 1
-    }
 
     @Volatile
     private var lastFault: AgyFault? = null
@@ -760,6 +754,19 @@ class AgyAcpClient(
     private fun servePermission(record: AcpRecord.Request) {
         val prompt = AcpMessages.parsePermission(record.params)
         val open = sessionId
+        // A `session/load` never asks a person anything: while a load transaction is open, a
+        // permission request is cancelled here and counted, so no sheet can appear over a
+        // conversation that is still being rebuilt.
+        val loading = synchronized(loadLock) {
+            loadInFlight?.let {
+                it.permissionsCancelled += 1
+                true
+            } ?: false
+        }
+        if (loading) {
+            send(AcpMessages.permissionCancelled(record.id))
+            return
+        }
         if (prompt == null || open == null || (prompt.sessionId != null && prompt.sessionId != open)) {
             send(AcpMessages.permissionCancelled(record.id))
             return
@@ -847,4 +854,11 @@ class AgyAcpClient(
         for ((_, future) in pending) future.completeExceptionally(TransportClosed(detail))
         pending.clear()
     }
+}
+
+/** How much of the bounded replay budget one update costs. Content-free for tool calls. */
+private fun replayCharCost(update: AgyUpdate): Int = when (update) {
+    is AgyUpdate.Text -> update.text.length
+    is AgyUpdate.Plan -> update.entries.sumOf { it.length }
+    else -> 1
 }

@@ -98,6 +98,58 @@ void main() {
     expect((await AgyConversations.load()).map((AgyConversation row) => row.id), <String>['b']);
   });
 
+  test('forgetting an inactive conversation then saving another keeps it forgotten', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'agy.sessions': _listDoc(<(String, String)>[('live', 'live one'), ('old', 'inactive one')]),
+      'agy.history.v1': _historyDoc(<String, String>{'live': 'live one', 'old': 'inactive one'}),
+    });
+    // The drawer forgets the conversation nobody is looking at...
+    await AgyConversations.forget('old');
+    // ...and the page then writes the conversation it *is* showing, exactly as
+    // `_saveHistory` does (read-modify-write on the document).
+    await AgyConversations.putRows(
+      'live',
+      title: 'live one',
+      rows: <AgyHistoryRow>[const AgyHistoryRow('u', 'live one, again')],
+    );
+
+    expect((await AgyConversations.load()).map((AgyConversation row) => row.id), <String>['live']);
+    expect(await AgyConversations.rowsOf('old'), isEmpty, reason: 'the forgotten copy must not come back');
+    expect(await AgyConversations.rowsOf('live'), isNotEmpty);
+  });
+
+  test('two read-modify-writes on the same store both land: writers are serialized', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{'agy.history.v1': _historyDoc(<String, String>{})});
+    // Each call reads the document, changes one entry and writes it back. Without
+    // a queue the second write would carry the document it read before the first
+    // landed, and one of the two conversations would be lost.
+    await Future.wait(<Future<void>>[
+      AgyConversations.putRows('x', title: 'x', rows: <AgyHistoryRow>[const AgyHistoryRow('u', 'hi x')]),
+      AgyConversations.putRows('y', title: 'y', rows: <AgyHistoryRow>[const AgyHistoryRow('u', 'hi y')]),
+      AgyConversations.rememberSaved('x', title: 'x'),
+    ]);
+
+    expect(await AgyConversations.rowsOf('x'), isNotEmpty);
+    expect(await AgyConversations.rowsOf('y'), isNotEmpty);
+    expect((await AgyConversations.load()).map((AgyConversation row) => row.id), containsAll(<String>['x', 'y']));
+  });
+
+  test('a queued forget after a save still removes the conversation', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'agy.sessions': _listDoc(<(String, String)>[('a', 'first')]),
+      'agy.history.v1': _historyDoc(<String, String>{'a': 'first'}),
+    });
+    // The page's save and the drawer's forget race; the queue decides the order
+    // they were submitted in, and the forget is last.
+    await Future.wait(<Future<void>>[
+      AgyConversations.rememberSaved('a', title: 'first'),
+      AgyConversations.forget('a'),
+    ]);
+
+    expect(await AgyConversations.load(), isEmpty);
+    expect(await AgyConversations.rowsOf('a'), isEmpty);
+  });
+
   test('remember moves a conversation to the front and keeps its title', () async {
     final List<AgyConversation> rows = <AgyConversation>[
       const AgyConversation('b', 'second'),
