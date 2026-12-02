@@ -140,9 +140,15 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
-      _agy.dropPendingPermission();
-    }
+    // A background trip is **temporary**: the request keeps its id, its card and its deadline, so
+    // coming back to a still-live prompt does not turn it into a withdrawal the agent never heard.
+    // What actually stops a background approval is the host's own gate — `answer()` refuses every
+    // answer while the app is not on screen — so keeping the card here adds no authority.
+    //
+    // `detached` is not temporary: the page is going away, so it withdraws what it was showing, on
+    // the wire and (only) once the host acknowledges it. `resumed` needs nothing: the strip reads
+    // the queue on the next frame.
+    if (state == AppLifecycleState.detached) _agy.cancelPendingPermission();
   }
 
   /// History first, then the session: the page has to know which session it is

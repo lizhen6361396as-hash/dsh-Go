@@ -52,7 +52,14 @@ class AgyAcpOwnership {
 
     fun hasOwner(): Boolean = owner != null
 
-    /** True when the value changed. The caller drops pending approvals when it goes false. */
+    /**
+     * True when the value changed.
+     *
+     * Leaving the foreground retires **nothing** here or in the host: [canApprove] is what refuses a
+     * background approval, and a session's approvals keep their ids and deadlines until the session
+     * itself is retired. Dropping them on a background trip only made a returning person's request
+     * unanswerable while the agent kept waiting for it.
+     */
     @Synchronized
     fun setForeground(value: Boolean): Boolean {
         val changed = foreground != value

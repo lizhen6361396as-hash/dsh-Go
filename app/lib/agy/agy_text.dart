@@ -195,18 +195,23 @@ abstract final class AgyText {
       ? 'The session changed, so its pending approvals were cleared.'
       : '会话已切换，未处理的授权请求已清空。';
   static String get permissionManyExpiredNotice => _en
-      ? 'Those permission requests expired; agy has to ask again.'
-      : '这些权限请求已过期，agy 会重新询问。';
+      ? 'Those permission requests expired. Nothing was approved.'
+      : '这些授权请求已过期，没有授权任何操作。';
   static String permissionFor(String tool) => _en ? 'Allow $tool once?' : '允许运行 $tool？';
   static String get permissionAllowOnce => _en ? 'Allow once' : '允许这一次';
   static String get permissionReject => '拒绝';
-  static String get permissionExpired => _en ? 'This request expired. Ask agy to try again.' : '这条请求已过期，让 agy 重新发起。';
+  static String get permissionExpired =>
+      _en ? 'This request expired. Nothing was approved.' : '这条请求已过期，没有授权任何操作。';
   static String get permissionNoOption =>
       _en ? 'agy offered no one-time option. Nothing was sent.' : 'agy 没有给一次性选项，这里不会代你授权。';
   static String get permissionExpiredNotice =>
-      _en ? 'That permission request expired; agy has to ask again.' : '这次权限请求已过期，agy 会重新询问。';
-  static String get permissionDropped =>
-      _en ? 'The app left the foreground, so the pending request was dropped.' : 'App 离开前台，挂起的权限请求已撤销。';
+      _en ? 'That permission request expired. Nothing was approved.' : '这次授权请求已过期，没有授权任何操作。';
+  /// The page is gone and the cards went with it. It says only that: dropping a card is **not** a
+  /// cancellation, so this sentence never claims one — the wire cancellation has its own notice
+  /// ([permissionCancelledNotice]), added only when the host acknowledged it.
+  static String get permissionDropped => _en
+      ? 'This page closed, so its pending request left the screen. Nothing was approved; agy retires it at its own deadline.'
+      : '这一页已关闭，挂起的授权请求已从界面移除；没有授权任何操作，agy 会在到期时自行作废。';
   static String get permissionOnceOnly =>
       _en ? 'Only this request. agy has to ask again next time.' : '只对这一次有效；下次 agy 还要再问。';
 

@@ -1884,12 +1884,16 @@ class AgyController extends ChangeNotifier {
     return gone;
   }
 
-  /// Lifecycle: the app left the foreground.
+  /// Lifecycle: the surface showing these cards is gone, and nothing may outlive it.
   ///
-  /// No wire call and no acknowledgment is needed: the host's own foreground gate clears its
-  /// `optionKinds` the moment the app leaves (`AgyAcpHost.setForeground(false)`), so every one of
-  /// these answers would come back `agy_permission_unknown_option` — terminal. The card is already
-  /// dead on the host; dropping it here is the truth, not a guess.
+  /// **Not** the path for a background trip: leaving the app keeps the request (its id, its card and
+  /// its deadline) because the host keeps it too, and the foreground gate — not this method — is what
+  /// refuses an approval made behind the person's back. A page that is being torn down calls
+  /// [cancelPendingPermission] instead, which withdraws the requests **on the wire** and lets each
+  /// card leave only once the host acknowledged it.
+  ///
+  /// This method exists for a surface that is already gone and cannot wait for an acknowledgment: it
+  /// removes the cards locally, writes nothing to the agent, and says only "they left the screen".
   void dropPendingPermission() {
     unawaited(clearPendingPermissions(AgyText.permissionDropped));
   }

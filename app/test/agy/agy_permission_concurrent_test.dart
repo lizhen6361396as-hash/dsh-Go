@@ -377,18 +377,24 @@ void main() {
     expect(host.answers, isEmpty, reason: 'the host cancels its own permission table on newSession');
   });
 
-  test('leaving the foreground drops every card and tells nobody', () async {
+  test('a surface that is already gone drops its cards without claiming a cancellation', () async {
     final _Host host = _Host();
     final AgyController controller = await started(host);
     host.emit(_permission('host:1:r1'));
     host.emit(_permission('host:1:r2'));
     await Future<void>.delayed(Duration.zero);
 
+    // The detached-page path, not the background one: a background trip keeps its cards.
     controller.dropPendingPermission();
 
     expect(controller.pendingPermissions, isEmpty);
-    expect(host.answers, isEmpty, reason: 'the host already drops them when the app leaves the foreground');
+    expect(host.answers, isEmpty, reason: 'a local drop writes nothing to the agent');
     expect(_notices(controller), contains(AgyText.permissionDropped));
+    expect(
+      _notices(controller),
+      isNot(contains(AgyText.permissionCancelledNotice)),
+      reason: 'nothing was cancelled on the wire, so nothing may say it was',
+    );
   });
 
   test('leaving the page cancels every pending request on the wire', () async {

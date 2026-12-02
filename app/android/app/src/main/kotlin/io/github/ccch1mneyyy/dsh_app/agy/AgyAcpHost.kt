@@ -302,11 +302,25 @@ object AgyAcpHost {
     }
 
     /**
-     * Foreground state of the app. Leaving the screen drops every pending approval: a prompt
-     * nobody can see is not a prompt, and an answer that arrives afterwards is stale by definition.
+     * Foreground state of the app — and **only** the state of the app.
+     *
+     * Leaving the foreground retires nothing here: the session's pending approvals, their published
+     * ids, their option kinds and their own deadlines stay exactly as they are, so a person who comes
+     * back before the deadline can still answer the request that was on screen.
+     *
+     * Nothing is weakened by that, because the one gate an answer passes is [answer], and it refuses
+     * every answer while `!access.inForeground()` — an approval made behind the person's back is not
+     * a case this method has to defend against; it is a case [answer] already refuses. This method
+     * used to clear `optionKinds` as well, which looked like defence in depth but only made the
+     * returning person's request unanswerable (`agy_permission_unknown_option`) while the agent kept
+     * waiting for up to `PERMISSION_DEADLINE_MS` — leaving the app claimed a withdrawal the agent
+     * never heard, and the deadline it did hear was reported to the person as a denial.
+     *
+     * Approvals are retired where the session itself is retired ([stopSession], an owner release,
+     * a session switch), never on a background trip.
      */
     fun setForeground(value: Boolean) {
-        if (access.setForeground(value) && !value) live?.optionKinds?.clear()
+        access.setForeground(value)
     }
 
     /** True while this entry owns the session (diagnostics and the channel's own bookkeeping). */
