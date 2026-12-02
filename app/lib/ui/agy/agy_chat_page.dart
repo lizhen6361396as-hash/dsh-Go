@@ -503,6 +503,9 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 AgyEngineBar(controller: _agy, sparse: _agy.transcript.items.isEmpty),
+                // The bar's own gap, placed by the page: a gap inside the bar would
+                // measure as zero against the composer.
+                if (AgyEngineBar.neededFor(_agy)) const SizedBox(height: AgyEngineBar.gap),
                 // 待处理的授权:composer 正上方的一条固定提示,不在滚动区里 —— 键盘弹起、
                 // 正在看旧消息都不会把它顶出屏幕。它只读 controller,从不自己批准。
                 AgyPermissionNotice(controller: _agy),

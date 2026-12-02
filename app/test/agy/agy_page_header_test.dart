@@ -141,11 +141,17 @@ void main() {
       }
 
       // Reachable, not merely present: the diagnostics key opens its sheet.
+      // The page keeps an indicator animating (the locked composer), so this pumps
+      // real frames instead of waiting for a settle that never comes.
       await tester.tap(find.descendant(of: find.byType(AgyEngineBar), matching: find.text(AgyText.diagnostics)));
-      await tester.pumpAndSettle();
+      for (int i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 32));
+      }
       expect(find.textContaining('agentInstalled'), findsOneWidget, reason: 'one tap, and the details are there');
       await tester.tapAt(const Offset(4, 4));
-      await tester.pumpAndSettle();
+      for (int i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 32));
+      }
 
       await tester.pumpWidget(const SizedBox());
     }, timeout: _budget);
@@ -156,26 +162,33 @@ void main() {
       _phone(tester, width: width, height: height, scale: scale);
 
       // Baseline: the same page, healthy, with nothing to say.
-      final AgyController quiet = await _pumpPage(
-        tester,
-        _Host(const <String, Object?>{'ok': true, 'state': 'stopped'}),
-      );
+      await _pumpPage(tester, _Host(const <String, Object?>{'ok': true, 'state': 'stopped'}));
       final Rect quietComposer = tester.getRect(find.byType(Composer));
+      final Rect quietThread = tester.getRect(find.byKey(agyTranscriptKey));
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
 
       // The same page with the long sentence on screen.
-      final AgyController loud = await _pumpPage(
-        tester,
-        _Host(const <String, Object?>{'ok': true, 'state': 'auth_required'}),
-      );
+      await _pumpPage(tester, _Host(const <String, Object?>{'ok': true, 'state': 'auth_required'}));
       final Rect composer = tester.getRect(find.byType(Composer));
       final Rect strip = tester.getRect(find.byType(AgyEngineBar));
+      final Rect thread = tester.getRect(find.byKey(agyTranscriptKey));
 
+      // The composer keeps its own box, anchored where it was: the strip takes the
+      // room out of the transcript, never out of the thing that sends.
       expect(composer.height, moreOrLessEquals(quietComposer.height, epsilon: 0.5), reason: 'composer keeps its size');
-      expect(composer.top, moreOrLessEquals(quietComposer.top, epsilon: 0.5), reason: 'and its top edge');
+      expect(composer.bottom, moreOrLessEquals(quietComposer.bottom, epsilon: 0.5), reason: 'and its bottom edge');
       expect(strip.bottom, lessThanOrEqualTo(composer.top), reason: 'the strip never overlaps the composer');
-      expect(composer.top - strip.bottom, greaterThanOrEqualTo(4), reason: "the composer's own gap survives");
+      expect(
+        composer.top - strip.bottom,
+        moreOrLessEquals(AgyEngineBar.gap, epsilon: 0.5),
+        reason: 'the 8dp gap really sits between the two boxes',
+      );
+      expect(
+        quietThread.height - thread.height,
+        moreOrLessEquals(strip.height + AgyEngineBar.gap, epsilon: 1),
+        reason: 'the transcript is what gives way',
+      );
 
       await tester.pumpWidget(const SizedBox());
     }, timeout: _budget);
