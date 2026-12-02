@@ -4,7 +4,7 @@
 // The send awaits the controller (which awaits staging, which awaits the
 // platform). In that window the person can switch conversation, master or
 // engine, type more, or pick another file. These regressions pin the only safe
-// answers, at the level where the decision is made (`piDraftClear`), so they run
+// answers, at the level where the decision is made (`draftClear`), so they run
 // without a widget tree:
 //
 //   * same slot, nothing touched  → submitted text and submitted files go;
@@ -13,15 +13,15 @@
 //   * switched conversation/master→ the composer is not touched at all, and the
 //     caller corrects the stored draft of the old slot by key.
 //
-// Run inside the app tree: `flutter test test/pi_mode/pi_draft_clear_test.dart`
+// Run inside the app tree: `flutter test test/state/draft_clear_test.dart`
 library;
 
-import 'package:dsh_app/pi_core/attachments/pi_draft_clear.dart';
+import 'package:dsh_app/state/draft_clear.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('an untouched composer loses exactly what was sent', () {
-    final PiDraftClear clear = piDraftClear(
+    final DraftClear clear = draftClear(
       submittedKey: 'pi:pi-1-1',
       submittedText: 'look at this',
       submittedAttachmentIds: <int>{1, 2},
@@ -34,7 +34,7 @@ void main() {
   });
 
   test('text typed during the send is not thrown away', () {
-    final PiDraftClear clear = piDraftClear(
+    final DraftClear clear = draftClear(
       submittedKey: 'pi:pi-1-1',
       submittedText: 'look at this',
       submittedAttachmentIds: <int>{1},
@@ -48,7 +48,7 @@ void main() {
 
   test('a file picked during the send stays in the tray', () {
     const Set<int> submitted = <int>{1};
-    final PiDraftClear clear = piDraftClear(
+    final DraftClear clear = draftClear(
       submittedKey: 'pi:pi-1-1',
       submittedText: 'look',
       submittedAttachmentIds: submitted,
@@ -63,7 +63,7 @@ void main() {
   });
 
   test('a conversation switch during the send clears nothing on screen', () {
-    final PiDraftClear clear = piDraftClear(
+    final DraftClear clear = draftClear(
       submittedKey: 'pi:pi-1-1',
       submittedText: 'look',
       submittedAttachmentIds: <int>{1},
@@ -76,7 +76,7 @@ void main() {
   });
 
   test('a master switch is a different slot too', () {
-    final PiDraftClear clear = piDraftClear(
+    final DraftClear clear = draftClear(
       submittedKey: 'pi:pi-1-1',
       submittedText: 'look',
       submittedAttachmentIds: <int>{1},

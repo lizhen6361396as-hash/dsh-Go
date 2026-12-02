@@ -179,7 +179,7 @@ class AgyController extends ChangeNotifier {
 
   /// The session this page expects to find again. Leaving the page keeps the child (and its
   /// session) alive, so reopening must reattach to that same session instead of stopping it —
-  /// the same rule Pi follows when its conversation outlives the screen.
+  /// the rule the app keeps for a conversation that outlives the screen.
   String? _preferredSessionId;
 
   /// What the host knows about the child that is **not** the conversation.
@@ -432,7 +432,7 @@ class AgyController extends ChangeNotifier {
 
   /// Attaches to the host: subscribes to its events and adopts the state it already has.
   ///
-  /// It never starts anything. Entering the page is a view change, not an engine action — Pi's rule:
+  /// It never starts anything. Entering the page is a view change, not an engine action:
   /// the person starts the engine and the page only shows it. A host that is already running is
   /// attached to, with the session it holds and the turn in flight; a host that is not running stays
   /// stopped, and the page shows its history and the start control.
@@ -1390,7 +1390,7 @@ class AgyController extends ChangeNotifier {
     }
   }
 
-  /// Page close without ending the session (the way Pi leaves its conversation running):
+  /// Page close without ending the session (a kept conversation keeps running):
   /// release this page's event subscription and channel, and never send `stop`. The child keeps
   /// its turn and its history, so reopening reattaches instead of starting a second session —
   /// which is exactly the `agy_state` refusal the old `close()` walked into.

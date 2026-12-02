@@ -7,8 +7,8 @@
 
 import 'dart:convert';
 
-import 'package:dsh_app/pi_core/chat/chat_models.dart';
-import 'package:dsh_app/pi_core/chat/pi_history_file.dart';
+import 'package:dsh_app/pi_legacy/chat_models.dart';
+import 'package:dsh_app/pi_legacy/pi_history_file.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const List<ChatItem> _rows = <ChatItem>[

@@ -54,7 +54,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dsh_session_scope.dart';
-import '../pi_mode/engine_policy_watch.dart';
+import 'dsh_engine.dart';
 
 /// Thrown when the policy forbids an operation on this session.
 ///
@@ -344,8 +344,8 @@ class DshScopeGate {
 /// The DSH session policy, taken from the one native readback.
 ///
 /// v29 read a persisted delegation policy here, so a cooperative space could
-/// scope DSH conversations. v30 has **one** space: the 「独立 / 协作」 choice is
-/// gone and delegation is derived by the native side, so this projection is the
+/// scope DSH conversations. v30 has **one** space, and this build has one engine
+/// (Pi is gone, so there is no delegation left to derive): the projection is the
 /// single space — `independent` — as soon as the readback resolves.
 ///
 /// What is kept is the fail-closed half: while that readback has not succeeded
@@ -354,8 +354,8 @@ class DshScopeGate {
 /// cooperative key stays readable in [DshScopeIndex] for the conversations v29
 /// tagged; nothing writes it any more.
 final dshPolicyWireProvider = Provider<String?>((Ref ref) {
-  final EnginePolicyState mode = ref.watch(enginePolicyWatchProvider);
-  return mode.dispatchAllowed ? DshPolicy.independent.wire : null;
+  final DshEngineState mode = ref.watch(dshEngineProvider);
+  return mode.resolved ? DshPolicy.independent.wire : null;
 });
 
 /// Where the index is kept. A seam, so a test can make the store fail without

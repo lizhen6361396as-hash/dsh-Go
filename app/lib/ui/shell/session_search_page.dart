@@ -42,7 +42,7 @@ class SessionSearchBar extends ConsumerWidget {
   final Widget? trailing;
 
   /// What the bar searches. Null opens the DSH session search; the drawer
-  /// passes its own while Pi is the engine, because the list under it is Pi's.
+  /// passes its own while agy is the mode, because the list under it is agy's.
   final VoidCallback? onTap;
 
   Future<void> _open(BuildContext context, WidgetRef ref) async {

@@ -1,5 +1,5 @@
-// The agy conversation kept on this device — the same rule Pi follows with
-// `pi_conversation_store.dart`: the rows belong to the app, so reopening a
+// The agy conversation kept on this device — the same rule the kept Pi history
+// followed (`pi_conversation_store.dart`): the rows belong to the app, so reopening a
 // session shows what was said even when the agent cannot replay it.
 //
 // Nothing here talks to agy and nothing here is authoritative about the

@@ -1,11 +1,11 @@
 // Kept Pi conversations: the store on its own.
 //
 // Everything here runs against the copied production file
-// (lib/pi_mode/pi_conversation_store.dart) with an in-memory backend, so the
+// (lib/pi_legacy/pi_conversation_store.dart) with an in-memory backend, so the
 // encode → write → read → decode path is the real one.
 
-import 'package:dsh_app/pi_core/chat/chat_models.dart';
-import 'package:dsh_app/pi_mode/pi_conversation_store.dart';
+import 'package:dsh_app/pi_legacy/chat_models.dart';
+import 'package:dsh_app/pi_legacy/pi_conversation_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class MemoryBackend implements PiConversationBackend {

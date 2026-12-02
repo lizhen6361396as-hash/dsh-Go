@@ -3,13 +3,13 @@
 // 「启动 · 停止 · 重启」 for the local DSH engine, as three equal-width capsules.
 //
 // It lives in its own file because the engine page shows **two** engines now
-// (v31): each row on `PiEngineSection` carries its own actions, and this widget
-// is the DSH one. It is self-contained on purpose — every button's enablement
-// comes from `localRuntimeProvider` (this engine's own state), never from a busy
-// flag shared with Pi, so one engine starting cannot grey out the other.
+// (v31): the DSH row carries its own actions. It is self-contained on purpose —
+// every button's enablement comes from `localRuntimeProvider` (this engine's own
+// state), never from a flag shared with agy, so one engine starting cannot grey
+// out the other.
 //
-// The dependency on `EngineControl` / `runtime_state` stops here: `lib/pi_mode/`
-// still imports neither (see `pi_engine_buttons_test`).
+// The dependency on `EngineControl` / `runtime_state` stops here: the engine page
+// imports this widget, and nothing below it reaches back into the page's state.
 library;
 
 import 'dart:async';

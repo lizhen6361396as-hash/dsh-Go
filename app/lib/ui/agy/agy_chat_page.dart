@@ -6,8 +6,8 @@
 // built on `chatProvider`; agy has its own ACP session and never joins a DSH
 // conversation.
 //
-// Entered from 切换主机 → 本机 → 本机 · agy (the same surface as 本机 · Pi) and
-// from 全部功能. A separate page is deliberate: the DSH/Pi routing and the
+// Entered from 切换主机 → 本机 → 本机 · agy (beside 本机 · DSH) and
+// from 全部功能. A separate page is deliberate: the DSH routing and the
 // delegation enum stay untouched, so switching back is exactly where it was.
 library;
 
@@ -91,7 +91,7 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
   List<AgyConversation> _sessions = const <AgyConversation>[];
 
   /// The conversation kept on this device: reopened pages show it while the agent
-  /// catches up (Pi's rule — the rows are the app's, not the agent's).
+  /// catches up (the rows are the app's, not the agent's).
   Timer? _saveDebounce;
 
   /// The floating 「回到底端」 key. DSH's own rule (`chat_list.dart`'s `_showJump`):
@@ -124,7 +124,7 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     // Only a page that created the controller may close it; the shell's
     // controller outlives this widget on purpose. Either way the card on it is
     // cancelled on the wire: a permission prompt must not outlive its screen.
-    // Leaving the page does not end the agy session — the same rule Pi follows: the child, its
+    // Leaving the page does not end the agy session: the child, its
     // running turn and its history stay with the process, and the next open reattaches to them.
     // Only the permission card, which must not outlive its screen, is cancelled on the wire.
     _saveDebounce?.cancel();

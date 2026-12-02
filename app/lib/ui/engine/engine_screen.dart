@@ -125,12 +125,11 @@ class EngineScreen extends ConsumerWidget {
       slivers: [
         SliverList.list(
           children: [
-            // The three engines, side by side in one card: DSH · Pi · agy are
-            // three cells in one line (v32), each with its own state, and the
-            // chosen one's own row, switch/actions and 「进入对话」 are drawn
-            // underneath. Picking a cell is a view change — every engine keeps
-            // its own independent controls, and the DSH failure guard stays with
-            // the DSH capsules.
+            // The engines, side by side in one card: DSH · agy are two cells in
+            // one line, each with its own state, and the chosen one's own row and
+            // switch/actions are drawn underneath. Picking a cell is a view
+            // change — every engine keeps its own independent controls, and the
+            // DSH failure guard stays with the DSH capsules.
             const EngineTripleSection(),
             const SizedBox(height: 24),
             // iOS gives each run a new Environment, so only HarmonyOS has this limit.

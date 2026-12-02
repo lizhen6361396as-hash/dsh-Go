@@ -29,8 +29,8 @@ class AttachButton extends StatelessWidget {
 
   final VoidCallback? onPressed;
 
-  /// Why the key does nothing, when it is off for a reason worth saying (Pi
-  /// mode sends text only): the tooltip says this instead of 「添加附件」.
+  /// Why the key does nothing, when it is off for a reason worth saying: the
+  /// tooltip says this instead of 「添加附件」.
   final String? disabledReason;
 
   @override

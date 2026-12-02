@@ -12,8 +12,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
-import '../../../pi_mode/pi_engine.dart';
-import '../../../pi_mode/pi_mode_controller.dart';
 import '../../../state/drawer_view_state.dart';
 import '../../../state/connection_state.dart';
 import '../../../state/hosts_state.dart';
@@ -115,13 +113,6 @@ Future<void> folderActionsFlow(
     switch (action) {
       case FolderAction.newChat:
         if (ref.read(drawerViewProvider).byId(folder.id) == null) return;
-        // Pi 模式: a new Pi conversation, not a DSH session in that folder —
-        // Pi has no folders, and selecting a DSH session would stop it.
-        if (ref.read(piEngineActiveProvider)) {
-          unawaited(piMode.newConversation());
-          onNewChat?.call();
-          return;
-        }
         ref.read(currentSessionProvider.notifier).select(null);
         ref.read(pendingSessionFolderProvider.notifier).select(folder.id);
         onNewChat?.call();
