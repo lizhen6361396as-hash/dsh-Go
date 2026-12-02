@@ -75,9 +75,15 @@ class AgyPermissionNotice extends StatefulWidget {
     final double wanted = third < 44 ? 44 : (third > 200 ? 200 : third);
     final double room = body - minTranscript;
     final double cap = wanted < room ? wanted : room;
+    // Never more than the region itself. A landscape phone with the keyboard up can leave
+    // twenty-odd logical pixels between the header and the composer; a cap above that would
+    // overflow the page instead of shrinking the line (the line itself scrolls, so it can
+    // live — or vanish — at any height).
+    final double ceiling = body - 8;
+    if (ceiling <= 0) return 0;
+    if (cap > ceiling) return ceiling;
     if (cap >= 24) return cap;
-    // Almost nothing left: keep a readable sliver rather than a zero-height line.
-    return body < 24 ? body : 24;
+    return ceiling < 24 ? ceiling : 24;
   }
 
   /// The tallest this line may get, from the space actually left on screen: what the
@@ -313,18 +319,17 @@ class _PermissionDialogState extends State<_PermissionDialog> {
     final DshColors dsh = DshColors.of(context);
     final List<AgyPermissionEvent> pending = widget.controller.pendingPermissions;
     final DateTime now = _now();
-    // Bounded twice: a share of the height **actually left** (the keyboard's inset is not
-    // room), and an absolute ceiling, so it stays a dialog and never becomes a page. Sizing
-    // from the whole screen instead is what let a landscape phone with the keyboard up
-    // overflow by a title row.
+    // Bounded twice, then bounded again by the room its own insets leave: a share of what
+    // is really left (the keyboard's inset is not room), a ceiling, and a floor tall enough
+    // for the title row — but never a constraint the dialog cannot honour, which would land
+    // the overflow on its content instead.
     final MediaQueryData media = MediaQuery.of(context);
     final double available = media.size.height - media.viewInsets.bottom;
-    // Never more than the room the insets leave: a cap computed from the screen alone is a
-    // constraint the dialog cannot honour, and the overflow lands on its content.
+    final double share = available * 0.6;
+    final double capped = share > 480 ? 480 : (share < 96 ? 96 : share);
     const double insets = 48;
     final double room = available - insets;
-    final double share = available * 0.6;
-    final double dialogCap = share < room ? share : room;
+    final double dialogCap = capped < room ? capped : (room < 0 ? 0 : room);
     return Dialog(
       // Centred: equal insets above and below (the keyboard is handled by the caller, which
       // pads this dialog out of the way), never wider than a reading column, never flush with
@@ -333,23 +338,20 @@ class _PermissionDialogState extends State<_PermissionDialog> {
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         key: agyPermissionDialogKey,
-        constraints: BoxConstraints(
-          maxWidth: 460,
-          maxHeight: dialogCap > 480 ? 480 : (dialogCap < 0 ? 0 : dialogCap),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            // The only fixed row: one line of title and the close key. Everything else —
-            // the hint, every request, the footer — scrolls as one body, so a landscape
-            // phone, a 2× text scale or the keyboard mid-animation cannot outgrow the
-            // dialog with content that has nowhere to go.
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 6, 6, 0),
-              child: Row(
+        constraints: BoxConstraints(maxWidth: 460, maxHeight: dialogCap),
+        // The whole body scrolls - title row, close key, hint, every request, the footer.
+        // Nothing is pinned, so no combination of text scale, landscape and keyboard can
+        // leave content without a place to go: the dialog is a window, not a stack.
+        child: SingleChildScrollView(
+          primary: false,
+          padding: const EdgeInsets.fromLTRB(20, 6, 12, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Row(
                 children: <Widget>[
-                  Expanded(
+                  Flexible(
                     child: Text(
                       AgyText.permissionSheetTitle,
                       maxLines: 1,
@@ -364,44 +366,23 @@ class _PermissionDialogState extends State<_PermissionDialog> {
                   ),
                 ],
               ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                primary: false,
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      AgyText.permissionSheetHint,
-                      style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
-                    ),
-                    const SizedBox(height: AppSpace.md),
-                    if (pending.isEmpty)
-                      Text(
-                        AgyText.permissionNoPending,
-                        style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
-                      )
-                    else ...<Widget>[
-                      for (final AgyPermissionEvent request in pending)
-                        _RequestRow(
-                          key: ValueKey<String>('agy-permission-${request.requestId}'),
-                          request: request,
-                          now: now,
-                          onAnswer: _answer,
-                        ),
-                      const SizedBox(height: AppSpace.sm),
-                      Text(
-                        AgyText.permissionOnceOnly,
-                        style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ],
+              Text(AgyText.permissionSheetHint, style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary)),
+              const SizedBox(height: AppSpace.md),
+              if (pending.isEmpty)
+                Text(AgyText.permissionNoPending, style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary))
+              else ...<Widget>[
+                for (final AgyPermissionEvent request in pending)
+                  _RequestRow(
+                    key: ValueKey<String>('agy-permission-${request.requestId}'),
+                    request: request,
+                    now: now,
+                    onAnswer: _answer,
+                  ),
+                const SizedBox(height: AppSpace.sm),
+                Text(AgyText.permissionOnceOnly, style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary)),
+              ],
+            ],
+          ),
         ),
       ),
     );

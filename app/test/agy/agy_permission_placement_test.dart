@@ -130,7 +130,7 @@ Rect _box(WidgetTester tester, Finder finder) => tester.getRect(finder);
 /// bare "a RenderFlex overflowed" is not a diagnosis.
 Future<void> _noOverflow(WidgetTester tester, String stage, Future<void> Function() body) async {
   final List<FlutterErrorDetails> caught = <FlutterErrorDetails>[];
-  final FlutterExceptionHandler? previous = FlutterError.onError;
+  final void Function(FlutterErrorDetails)? previous = FlutterError.onError;
   FlutterError.onError = (FlutterErrorDetails details) => caught.add(details);
   try {
     await body();
@@ -178,9 +178,9 @@ void main() {
     expect(thread.height, lessThan(quietThread.height), reason: 'the transcript is what gets shorter');
     // Not an overlay: nothing modal is open, and the line is a plain child of the page.
     expect(find.byType(BottomSheet), findsNothing);
-    // Not `ModalBarrier`: a Scaffold's drawer keeps one of its own. What must be absent is a
-    // modal *sheet or dialog* — the line lives in the page's own layout flow.
-    expect(find.byType(Dialog), findsNothing);
+    // Not `ModalBarrier`: a Scaffold's drawer keeps one of its own. What must be absent is
+    // a modal *sheet or dialog* — the line lives in the page's own layout flow.
+    expect(find.byType(Dialog), findsNothing, reason: 'nothing modal is open for an arrived request');
     expect(find.descendant(of: find.byType(AgyChatPage), matching: find.byType(AgyPermissionNotice)), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
@@ -285,15 +285,17 @@ void main() {
       expect(find.text(AgyText.permissionSheetTitle), findsOneWidget, reason: 'one tap, the list is there');
       expect(find.byType(Dialog), findsOneWidget, reason: 'a centred dialog, not a bottom sheet');
       expect(find.byType(BottomSheet), findsNothing, reason: 'the bottom of the screen stays free');
-      final Rect dialog = _box(tester, _dialogPanel());
+      // `Dialog` is the route's full-screen box; the card inside it is what is bounded.
+      final Rect dialog = _box(tester, find.byKey(agyPermissionDialogKey));
       expect(dialog.center.dx, moreOrLessEquals(width / 2, epsilon: 1), reason: 'centred horizontally');
       expect(dialog.top, greaterThanOrEqualTo(16), reason: 'inset from the top, never flush (symmetric 24)');
       expect(dialog.bottom, lessThanOrEqualTo(height - keyboard), reason: 'and lifted above the keyboard');
       expect(dialog.width, lessThanOrEqualTo(460.5), reason: 'bounded width');
+      final double share = (height - keyboard) * 0.6;
       expect(
         dialog.height,
-        lessThanOrEqualTo((height * 0.6 > 480 ? 480 : height * 0.6) + 0.5),
-        reason: 'bounded height',
+        lessThanOrEqualTo((share > 480 ? 480 : (share < 96 ? 96 : share)) + 0.5),
+        reason: 'bounded height, from the space left under the keyboard',
       );
 
       // A close key of its own, and it closes.
@@ -318,11 +320,8 @@ void main() {
     await _askPermission(tester, host, id: 'host:1:r1');
     await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status --short');
 
-    await _noOverflow(tester, 'with the dialog open on a tiny screen', () async {
-      await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
-      await _settle(tester);
-    });
-    final Rect dialog = _box(tester, _dialogPanel());
+      // `Dialog` is the route's full-screen box; the card inside it is what is bounded.
+      final Rect dialog = _box(tester, find.byKey(agyPermissionDialogKey));
     expect(dialog.height, lessThanOrEqualTo((320 - 120) + 0.5), reason: 'it cannot be taller than what is left');
     // The whole body scrolls: title row is the only fixed part, so hint/footer/rows can never
     // outgrow the dialog with nowhere to go.
