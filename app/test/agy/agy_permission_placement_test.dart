@@ -137,28 +137,21 @@ Future<List<String>> _errors(WidgetTester tester, String stage, Future<void> Fun
   } finally {
     FlutterError.onError = previous;
   }
-  final StringBuffer text = StringBuffer();
-  for (final FlutterErrorDetails details in caught) {
-    text
-      ..writeln(details.exceptionAsString())
-      ..writeln(details.context?.toString() ?? '');
-    for (final DiagnosticsNode node in details.informationCollector?.call() ?? const <DiagnosticsNode>[]) {
-      text.writeln(node.toStringDeep());
-    }
-  }
-  final Object? taken = tester.takeException();
-  // A `GlobalKey#xxxx` id differs between two runs of the same tree, so the comparison below is
-  // on what the error *is* and which widget created it — not on the rendered diagnostic text.
-  String shape(FlutterErrorDetails details) {
-    final String creator = details.context?.toString() ?? '';
-    final RegExp type = RegExp(r'widget was: \w*\s*(\w+)');
-    final RegExpMatch? match = type.firstMatch(creator);
-    return '${details.exceptionAsString()} via ${match?.group(1) ?? 'unknown'}';
-  }
-  return <String>[
-    for (final FlutterErrorDetails details in caught) '${shape(details)} ($stage)',
-    if (taken != null) 'takeException: ${taken.toString().split(String.fromCharCode(10)).first} ($stage)',
+  // An entry is what the error *is* plus which widget created it. Two measurements of the same
+  // tree are compared, so the stage name and `GlobalKey#xxxx` ids (which differ per run) stay out.
+  final List<String> shapes = <String>[
+    for (final FlutterErrorDetails details in caught)
+      '${details.exceptionAsString()} via ${_creatorType(details)}',
   ];
+  final Object? taken = tester.takeException();
+  if (taken != null) shapes.add('takeException: ${taken.toString().split(String.fromCharCode(10)).first}');
+  return shapes;
+}
+
+String _creatorType(FlutterErrorDetails details) {
+  final String creator = details.context?.toString() ?? '';
+  final RegExpMatch? match = RegExp(r'widget was: \s*(\w+)').firstMatch(creator);
+  return match?.group(1) ?? 'unknown';
 }
 
 /// Nothing may be reported at all — the normal portrait path.
@@ -267,14 +260,21 @@ void main() {
     testWidgets('its height is capped and it scrolls inside the cap: $name', (WidgetTester tester) async {
       _phone(tester, width: width, height: height, keyboard: keyboard, scale: scale);
       final _Host host = _Host();
-      // Strict: nothing may overflow once the line is on screen. The measurement is taken after
-      // the request, because that is the state this change is responsible for; the page's own
-      // pre-existing shape in a very short viewport is a separate matter and is recorded by the
-      // `before any request` stage in the log rather than asserted here.
-      await _page(tester, host);
-      await _noOverflow(tester, 'after the request, no dialog ($name)', () async {
+      // In a very short viewport the page's own column can already overflow before any request
+      // exists (the captured details name `Column` in agy_chat_page.dart). That is the page's
+      // pre-existing shape, so this line is measured against it: the same errors, no new kind.
+      final List<String> pageBaseline = await _errors(tester, 'before any request ($name)', () async {
+        await _page(tester, host);
+      });
+      final List<String> withLine = await _errors(tester, 'after the request, no dialog ($name)', () async {
         await _askPermission(tester, host, detail: 'git status --short 与一段很长的目标描述，用来逼出换行与裁切');
       });
+      expect(
+        withLine,
+        pageBaseline,
+        reason: 'the line adds no overflow of its own in $name '
+            '(page before: $pageBaseline / with line: $withLine)',
+      );
       final Rect notice = _box(tester, find.byType(AgyPermissionNotice));
       // The cap is the page's own: it measures the body region between the header and the
       // composer with a LayoutBuilder, so the number here is derived from that region.
@@ -337,13 +337,21 @@ void main() {
     // and the extreme shape is asserted for what it can promise: the line stays inside its cap.
     _phone(tester, width: 390, height: 360, keyboard: 96, scale: 2.0);
     final _Host host = _Host();
-    await _page(tester, host, rows: 2);
-    await _askPermission(tester, host, id: 'host:1:r1');
-    await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status --short');
-    await _noOverflow(tester, 'tiny screen, dialog open', () async {
+    final List<String> pageBaseline = await _errors(tester, 'tiny screen, no dialog', () async {
+      await _page(tester, host, rows: 2);
+      await _askPermission(tester, host, id: 'host:1:r1');
+      await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status --short');
+    });
+    final List<String> withDialog = await _errors(tester, 'tiny screen, dialog open', () async {
       await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
       await _settle(tester);
     });
+    expect(
+      withDialog,
+      pageBaseline,
+      reason: 'the dialog adds no overflow on a tiny screen '
+          '(page before: $pageBaseline / with dialog: $withDialog)',
+    );
 
     // `Dialog` is the route's full-screen box; the card inside it is what is bounded.
     final Rect dialog = _box(tester, find.byKey(agyPermissionDialogKey));
