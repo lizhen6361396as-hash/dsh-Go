@@ -51,13 +51,24 @@ class AgyPermissionNotice extends StatefulWidget {
   /// [LayoutBuilder]). Null: fall back to [maxHeightOf] for a standalone use.
   final double? maxHeight;
 
-  /// The cap for a body region of [available] logical pixels: a third of it, floored so
-  /// the line is never crushed and topped so it never becomes a panel. A landscape phone
-  /// with the keyboard up has very little left, and that is exactly the case this is for.
-  static double capFor(double available) {
-    if (available <= 0) return 0;
-    final double cap = available * 0.35;
-    return cap < 44 ? 44 : (cap > 200 ? 200 : cap);
+  /// The cap for a body region of [body] logical pixels — the height the page really has
+  /// between its header and its composer (a multi-line field, an attachment tray and the
+  /// keyboard all take from it before this line sees a pixel).
+  ///
+  /// A third of it, floored so the line is never crushed, topped so it never becomes a
+  /// panel — and never more than the region can give while leaving [minTranscript] for the
+  /// conversation, so this line structurally cannot push the transcript off screen even on
+  /// a landscape phone with the keyboard up. Content inside scrolls at whatever cap is left.
+  static double capFor(double body) {
+    if (body <= 0) return 0;
+    const double minTranscript = 96;
+    final double third = body * 0.32;
+    final double wanted = third < 44 ? 44 : (third > 200 ? 200 : third);
+    final double room = body - minTranscript;
+    final double cap = wanted < room ? wanted : room;
+    if (cap >= 24) return cap;
+    // Almost nothing left: keep a readable sliver rather than a zero-height line.
+    return body < 24 ? body : 24;
   }
 
   /// The tallest this line may get, from the space actually left on screen: what the
@@ -137,7 +148,15 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
     FocusManager.instance.primaryFocus?.unfocus();
     await showDialog<void>(
       context: context,
-      builder: (BuildContext dialog) => _PermissionDialog(controller: widget.controller, clock: widget.clock),
+      builder: (BuildContext dialog) {
+        // The keyboard can still be on its way down: lift the dialog by whatever inset is
+        // left, so the list and its keys stay fully usable either way.
+        final double keyboard = MediaQuery.viewInsetsOf(dialog).bottom;
+        return Padding(
+          padding: EdgeInsets.only(bottom: keyboard),
+          child: _PermissionDialog(controller: widget.controller, clock: widget.clock),
+        );
+      },
     );
   }
 
@@ -288,12 +307,16 @@ class _PermissionDialogState extends State<_PermissionDialog> {
     final DshColors dsh = DshColors.of(context);
     final List<AgyPermissionEvent> pending = widget.controller.pendingPermissions;
     final DateTime now = _now();
+    // Bounded twice: a share of the screen, and an absolute ceiling, so it stays a dialog
+    // and never becomes a page.
+    final double dialogCap = MediaQuery.sizeOf(context).height * 0.6;
     return Dialog(
-      // Centred and bounded: inset from every edge, never wider than a reading column.
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      // Centred and bounded: inset from every edge, never wider than a reading column, and
+      // not flush with the bottom edge (that was the complaint about the old sheet).
+      insetPadding: const EdgeInsets.fromLTRB(16, 56, 16, 24),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
+        constraints: BoxConstraints(maxWidth: 460, maxHeight: dialogCap > 480 ? 480 : dialogCap),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

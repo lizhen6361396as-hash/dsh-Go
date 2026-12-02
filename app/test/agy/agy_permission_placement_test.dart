@@ -223,8 +223,10 @@ void main() {
       // The cap is the page's own: it measures the body region between the header and the
       // composer with a LayoutBuilder, so the number here is derived from that region.
       final Rect thread = _box(tester, find.byKey(agyTranscriptKey));
-      final double cap = AgyPermissionNotice.capFor(notice.height + thread.height);
+      final double body = notice.height + thread.height;
+      final double cap = AgyPermissionNotice.capFor(body);
       expect(notice.height, lessThanOrEqualTo(cap + 0.5), reason: 'the cap holds');
+      expect(thread.height, greaterThanOrEqualTo(96 - 0.5), reason: 'the conversation keeps its room');
       expect(notice.top, greaterThanOrEqualTo(0), reason: 'inside the screen');
       expect(notice.bottom, lessThanOrEqualTo(height - keyboard), reason: 'and above the keyboard');
       expect(
@@ -247,9 +249,14 @@ void main() {
       expect(find.byType(BottomSheet), findsNothing, reason: 'the bottom of the screen stays free');
       final Rect dialog = _box(tester, find.byType(Dialog));
       expect(dialog.center.dx, moreOrLessEquals(width / 2, epsilon: 1), reason: 'centred horizontally');
-      expect(dialog.top, greaterThan(0), reason: 'inset from the top');
-      expect(dialog.bottom, lessThan(height), reason: 'and from the bottom');
+      expect(dialog.top, greaterThanOrEqualTo(48), reason: 'inset from the top, never flush');
+      expect(dialog.bottom, lessThanOrEqualTo(height - keyboard), reason: 'and lifted above the keyboard');
       expect(dialog.width, lessThanOrEqualTo(460.5), reason: 'bounded width');
+      expect(
+        dialog.height,
+        lessThanOrEqualTo((height * 0.6 > 480 ? 480 : height * 0.6) + 0.5),
+        reason: 'bounded height',
+      );
 
       // A close key of its own, and it closes.
       await tester.tap(
