@@ -151,7 +151,9 @@ void main() {
     await _tick();
     host.emit(_permission('r2'));
     await _tick();
-    expect(controller.pendingPermissionCount, 1);
+    // Two cards are queued: r1 still belongs to the stopped turn and is only cancelled when that
+    // stop is *accepted* — which has not happened yet, because its answer is what this test holds.
+    expect(controller.pendingPermissionCount, 2);
 
     // Now the old stop's answer lands. It belongs to turn 1, so it may touch nothing here.
     host.heldCancel!.complete(<String, Object?>{'ok': true, 'cancelled': false, 'turn': 'cancelling', 'turnId': 2});
@@ -246,7 +248,7 @@ void main() {
       'ok': false,
       'error': <String, Object?>{'code': 'agy_not_foreground', 'message': 'not foreground'},
     };
-    final List<AgyPermissionEvent> gone = await controller.cancelPendingPermissions('ignored');
+    final List<AgyPermissionEvent> gone = await controller.cancelPendingPermissions(AgyText.permissionCancelledNotice);
 
     expect(gone, isEmpty, reason: 'nothing was cancelled, so nothing is reported as gone');
     expect(controller.pendingPermissionCount, 1, reason: 'the card stays: the agent may still be waiting');
@@ -258,7 +260,9 @@ void main() {
 
     // A real acknowledged cancellation does remove the card and say so.
     host.answerReply = <String, Object?>{'ok': true};
-    final List<AgyPermissionEvent> cleared = await controller.cancelPendingPermissions('ignored');
+    final List<AgyPermissionEvent> cleared = await controller.cancelPendingPermissions(
+      AgyText.permissionCancelledNotice,
+    );
     expect(cleared, hasLength(1));
     expect(controller.pendingPermissionCount, 0);
     expect(_notices(controller), contains(AgyText.permissionCancelledNotice));
