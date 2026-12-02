@@ -473,6 +473,18 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     AgyPhase.stopped => _AgyStatus(StatusTone.idle, AgyText.statusStopped),
   };
 
+  /// How tall the bottom block may be. On a tall phone it is unbounded (the blocks inside it are
+  /// compact by design); in a short viewport it may never claim more than what is left once the
+  /// header and a readable strip of conversation are accounted for, so the page's own column cannot
+  /// overflow — the block scrolls instead.
+  double _bottomBudget(BuildContext context) {
+    final MediaQueryData media = MediaQuery.of(context);
+    final double usable = media.size.height - media.viewInsets.bottom - media.padding.top;
+    const double minBody = 64;
+    final double budget = usable - minBody;
+    return budget < 0 ? 0 : budget;
+  }
+
   @override
   Widget build(BuildContext context) {
     final _AgyStatus status = _status;
@@ -522,7 +534,18 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
             ),
           ),
         ),
-        SafeArea(
+        // The bottom block (engine line, escalation, composer) is bounded in a short viewport: a
+        // landscape phone with the keyboard up can leave less height than the header and this block
+        // need together, and an unbounded block then overflows the page's own column. Squeezed, it
+        // scrolls bottom-aligned, so the composer is still what sits nearest the keyboard while the
+        // conversation keeps a readable strip.
+        Flexible(
+          fit: FlexFit.loose,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: _bottomBudget(context)),
+            child: SingleChildScrollView(
+              reverse: true,
+              child: SafeArea(
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(AppSpace.floatInset, 4, AppSpace.floatInset, 8),
@@ -582,6 +605,9 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
                   onStop: () => unawaited(_agy.stopTurn()),
                 ),
               ],
+            ),
+          ),
+              ),
             ),
           ),
         ),
