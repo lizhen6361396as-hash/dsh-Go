@@ -25,9 +25,9 @@
 //     stops a child and never calls the host — the engines keep their own
 //     independent switches (DSH, Pi) and their own actions (agy) in the detail
 //     below, exactly as before;
-//  2. **three cells, always.** An engine that is off, failed or missing keeps its
-//     cell (greyed, with its state word) instead of vanishing: a row that loses a
-//     cell moves the other two under the person's finger;
+//  2. **one cell per available mode.** An engine that is off, failed or missing
+//     keeps its cell (greyed, with its state word). Pi is temporarily disabled
+//     in this build, so DSH and agy take equal space;
 //  3. **one line at 320dp and at large text.** Each name is drawn with
 //     [FittedBox] `scaleDown` — no ellipsis, no second line, no vertical writing —
 //     and the cells are `Expanded` with the same gap, so they stay equal width.
@@ -42,6 +42,7 @@ import '../../agy/agy_text.dart';
 import '../../l10n/l10n.dart';
 import '../../pi_mode/engine_mode.dart';
 import '../../pi_mode/pi_engine.dart';
+import '../../pi_mode/pi_mode_availability.dart';
 import '../../pi_mode/pi_mode_controller.dart';
 import '../../pi_mode/pi_mode_strings.dart';
 import '../../runtime/runtime_bridge.dart';
@@ -76,11 +77,12 @@ class _EngineTripleSectionState extends ConsumerState<EngineTripleSection> {
 
   @override
   Widget build(BuildContext context) {
-    final bool android = ref.watch(operatingSystemProvider) == 'android';
+    final bool piAvailable =
+        ref.watch(piModeAvailableProvider) && ref.watch(operatingSystemProvider) == 'android';
     final PiEngineState engine = ref.watch(piEngineProvider);
     final RuntimeStatus dsh = ref.watch(localRuntimeProvider.select((s) => s.status));
     final AgyController agy = ref.read(agyModeProvider.notifier).controller;
-    final EngineCell chosen = _pick(android, engine, agy);
+    final EngineCell chosen = _pick(piAvailable, engine);
     return AnimatedBuilder(
       animation: agy,
       builder: (BuildContext context, Widget? _) => SettingsSection(
@@ -90,7 +92,7 @@ class _EngineTripleSectionState extends ConsumerState<EngineTripleSection> {
           Padding(
             padding: const EdgeInsets.fromLTRB(AppSpace.gutter, AppSpace.md, AppSpace.gutter, AppSpace.sm),
             child: _Cells(
-              cells: _cells(context, android, engine, dsh, agy),
+              cells: _cells(piAvailable, engine, dsh, agy),
               chosen: chosen,
               onPick: (EngineCell cell) {
                 if (cell == chosen && _picked == cell) return;
@@ -103,7 +105,7 @@ class _EngineTripleSectionState extends ConsumerState<EngineTripleSection> {
             EngineCell.pi => const PiEngineDetail(),
             EngineCell.agy => const AgyEngineDetail(),
           },
-          const EngineDelegateNote(),
+          if (piAvailable) const EngineDelegateNote(),
         ],
       ),
     );
@@ -111,16 +113,15 @@ class _EngineTripleSectionState extends ConsumerState<EngineTripleSection> {
 
   /// Which cell is shown: the person's pick while it is still a cell that
   /// exists on this platform, else the engine the chat is showing, else DSH.
-  EngineCell _pick(bool android, PiEngineState engine, AgyController agy) {
+  EngineCell _pick(bool piAvailable, PiEngineState engine) {
     final EngineCell? picked = _picked;
-    if (picked != null && (picked != EngineCell.pi || android)) return picked;
+    if (picked != null && (picked != EngineCell.pi || piAvailable)) return picked;
     if (ref.watch(agyModeProvider)) return EngineCell.agy;
-    return engine.shown == ChatEngine.pi && android ? EngineCell.pi : EngineCell.dsh;
+    return engine.shown == ChatEngine.pi && piAvailable ? EngineCell.pi : EngineCell.dsh;
   }
 
   List<_CellData> _cells(
-    BuildContext context,
-    bool android,
+    bool piAvailable,
     PiEngineState engine,
     RuntimeStatus dsh,
     AgyController agy,
@@ -134,7 +135,7 @@ class _EngineTripleSectionState extends ConsumerState<EngineTripleSection> {
         status: engine.dshOn ? _dshShort(dsh, text) : PiText.engineOff,
         tone: engine.dshOn ? _runtimeTone(dsh.phase) : StatusTone.idle,
       ),
-      if (android)
+      if (piAvailable)
         _CellData(
           cell: EngineCell.pi,
           icon: AppIcons.chat,

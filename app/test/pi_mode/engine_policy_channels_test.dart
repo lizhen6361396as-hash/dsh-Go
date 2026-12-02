@@ -28,6 +28,7 @@ import 'package:dsh_app/pi_mode/engine_mode.dart';
 import 'package:dsh_app/pi_mode/engine_policy_watch.dart';
 import 'package:dsh_app/pi_mode/pi_conversation_store.dart';
 import 'package:dsh_app/pi_mode/pi_engine.dart';
+import 'package:dsh_app/pi_mode/pi_mode_availability.dart';
 import 'package:dsh_app/pi_mode/pi_mode_controller.dart';
 import 'package:dsh_app/pi_mode/pi_runtime_handle.dart';
 import 'package:dsh_app/pi_mode/pi_stdio_bridge.dart';
@@ -47,8 +48,9 @@ Future<void> _flush() => Future<void>.delayed(Duration.zero);
 /// How many times the injected Pi controller was asked to start.
 int piStarts = 0;
 
-ProviderContainer _container() => ProviderContainer(
+ProviderContainer _container({bool piAvailable = true}) => ProviderContainer(
       overrides: [
+        if (piAvailable) piModeAvailableProvider.overrideWithValue(true),
         piPolicyTargetProvider.overrideWith((Ref ref) {
           final PiModeController controller = PiModeController(
             store: PiConversationStore(backend: _MemoryBackend()),
@@ -229,8 +231,8 @@ void main() {
   ///
   /// The provider future must not be awaited directly: its `mode` reply is
   /// delivered by the binding, which only advances when the test pumps.
-  Future<ProviderContainer> boot() async {
-    final ProviderContainer container = _container();
+  Future<ProviderContainer> boot({bool piAvailable = true}) async {
+    final ProviderContainer container = _container(piAvailable: piAvailable);
     addTearDown(container.dispose);
     unawaited(container.read(enginePolicyBootstrapProvider.future));
     for (int i = 0; i < 20 && !container.read(enginePolicyWatchProvider).resolved; i++) {
@@ -240,6 +242,31 @@ void main() {
         reason: 'the bootstrap never resolved from the mocked mode channel');
     return container;
   }
+
+  test('shipping mode ignores old Pi selections and never starts Pi', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      PiShownEngine.preferenceKey: 'pi',
+      PiConversationStore.preferenceKey: 'kept history',
+    });
+    nativeMode = _mode(piOn: true, delegateAvailable: true);
+    final ProviderContainer container = await boot(piAvailable: false);
+    await ready();
+    await emit(container, <String, Object?>{'type': 'mode', ...nativeMode});
+    await settle();
+
+    final PiEngineController controller = container.read(piEngineProvider.notifier);
+    expect(container.read(piEngineProvider).shown, ChatEngine.dsh);
+    expect(container.read(piEngineProvider).piOn, isFalse);
+    expect(PiPolicyRelay.delegateAvailable, isFalse);
+    expect(piStarts, 0);
+    expect((await controller.startPi()).unavailable, isTrue);
+    await controller.show(ChatEngine.pi);
+    expect(container.read(piEngineProvider).shown, ChatEngine.dsh);
+    expect(switchRequests, isEmpty);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(PiShownEngine.preferenceKey), 'pi');
+    expect(prefs.getString(PiConversationStore.preferenceKey), 'kept history');
+  });
 
   test('the root bootstrap reads mode once and resolves the switches', () async {
     final ProviderContainer container = await boot();

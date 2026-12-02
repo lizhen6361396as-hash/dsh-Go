@@ -7,6 +7,7 @@ import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.EngineMode
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.EngineStep
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.ModeCode
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.ModeState
+import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.PiModeAvailability
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.SwitchBusy
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.TurnBusy
 import io.github.ccch1mneyyy.dsh_app.runtime.RuntimeController
@@ -103,6 +104,9 @@ object AppModeController {
     fun setEngine(context: Context, engine: EngineMode, on: Boolean, confirmBusy: Boolean = false): Result {
         val app = context.applicationContext
         val current = ModeStore.read(app)
+        if (!PiModeAvailability.ENABLED && engine == EngineMode.PI && on) {
+            return Result(ModeCode.ENGINE_UNAVAILABLE, emptyList(), "Pi mode is temporarily disabled")
+        }
         if (current.isOn(engine) == on) return Result(ModeCode.ENGINE_ALREADY, emptyList())
         if (switchDisturbsWork(engine, on, current) && !confirmBusy) {
             return Result(ModeCode.ENGINE_BUSY, emptyList(), "a turn is in flight on this side")

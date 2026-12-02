@@ -1,9 +1,11 @@
 package io.github.ccch1mneyyy.dsh_app.pi
 
 import android.content.Context
+import android.content.SharedPreferences
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.EngineMode
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.EngineSwitches
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.ModeState
+import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.PiModeAvailability
 
 /**
  * Where the person's two engine switches live: one app-private preference, written with `commit()`.
@@ -35,21 +37,43 @@ object ModeStore {
 
     private const val K_SINCE = "since"
 
+    // DSH switch changes while Pi is paused. This leaves the saved Pi/DSH pair
+    // and its legacy projection available when Pi is re-enabled.
+    private const val K_DSH_WHILE_PI_DISABLED = "dsh_on_while_pi_disabled"
+    private const val K_SINCE_WHILE_PI_DISABLED = "since_while_pi_disabled"
+
     fun read(context: Context): ModeState {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val switches = EngineSwitches.migrate(
+        val switches = readSaved(prefs)
+        val dshOverride = if (prefs.contains(K_DSH_WHILE_PI_DISABLED)) {
+            prefs.getBoolean(K_DSH_WHILE_PI_DISABLED, true)
+        } else {
+            null
+        }
+        return ModeState(
+            PiModeAvailability.effectiveSwitches(switches, dshOverride, prefs.getLong(K_SINCE_WHILE_PI_DISABLED, 0L)),
+            EngineMode.parse(prefs.getString(K_PREVIOUS, null)),
+        )
+    }
+
+    private fun readSaved(prefs: SharedPreferences): EngineSwitches =
+        EngineSwitches.migrate(
             legacyMode = prefs.getString(K_MODE, null),
             dshOn = if (prefs.contains(K_DSH_ON)) prefs.getBoolean(K_DSH_ON, true) else null,
             piOn = if (prefs.contains(K_PI_ON)) prefs.getBoolean(K_PI_ON, false) else null,
             sinceMs = prefs.getLong(K_SINCE, 0L),
         )
-        return ModeState(switches, EngineMode.parse(prefs.getString(K_PREVIOUS, null)))
-    }
 
     /** false when the write could not be made durable: the caller must not act on it. */
     fun write(context: Context, switches: EngineSwitches): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return runCatching {
+            if (PiModeAvailability.keepsOriginalSwitches(readSaved(prefs))) {
+                return@runCatching prefs.edit()
+                    .putBoolean(K_DSH_WHILE_PI_DISABLED, switches.dshOn)
+                    .putLong(K_SINCE_WHILE_PI_DISABLED, switches.sinceMs)
+                    .commit()
+            }
             prefs.edit()
                 .putBoolean(K_DSH_ON, switches.dshOn)
                 .putBoolean(K_PI_ON, switches.piOn)

@@ -32,6 +32,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'engine_mode.dart';
 import 'engine_policy_native.dart';
 import 'pi_engine.dart';
+import 'pi_mode_availability.dart';
 import 'pi_mode_controller.dart';
 
 /// What the native side says about the two switches, and whether it said
@@ -288,7 +289,8 @@ class EnginePolicyWatch extends Notifier<EnginePolicyState> {
     state = next.copyWith(clearError: true);
     // The derived capability, for anything that reports it. It is not a gate:
     // there is no persisted policy left to enforce.
-    PiPolicyRelay.delegateAvailable = next.dispatchAllowed && next.delegateAvailable;
+    PiPolicyRelay.delegateAvailable =
+        ref.read(piModeAvailableProvider) && next.dispatchAllowed && next.delegateAvailable;
     // Publish when a switch moves, when the read is the baseline, and when a
     // switch was **refused**: a refusal keeps the same switches but carries the
     // reason, and dropping it would leave switchError empty.
@@ -330,6 +332,7 @@ final enginePolicyBootstrapProvider = FutureProvider<void>((Ref ref) async {
     // an exception here would be a real defect, not a shape mismatch: it is
     // deliberately not swallowed.
     if (raw != null) ref.read(piEngineProvider.notifier).applyModeEvent(raw);
+    if (!ref.read(piModeAvailableProvider)) return;
     final PiModeController pi = ref.read(piPolicyTargetProvider);
     if (!next.piOn) {
       sawPiOn = false;

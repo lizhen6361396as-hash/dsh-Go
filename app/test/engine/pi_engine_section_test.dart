@@ -19,6 +19,7 @@ library;
 
 import 'package:dsh_app/agy/agy_text.dart';
 import 'package:dsh_app/pi_mode/pi_engine.dart';
+import 'package:dsh_app/pi_mode/pi_mode_availability.dart';
 import 'package:dsh_app/pi_mode/pi_mode_strings.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
@@ -103,6 +104,7 @@ void main() {
         home: const Scaffold(body: SingleChildScrollView(child: EngineTripleSection())),
         brightness: Brightness.light,
         overrides: [
+          piModeAvailableProvider.overrideWithValue(true),
           operatingSystemProvider.overrideWithValue('android'),
           localRuntimeProvider.overrideWith(() => runtime),
           runtimeBridgeProvider.overrideWithValue(FakeBridge()),

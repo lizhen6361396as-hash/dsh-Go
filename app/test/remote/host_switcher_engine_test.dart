@@ -22,6 +22,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:dsh_app/pi_mode/engine_mode.dart';
 import 'package:dsh_app/pi_mode/pi_engine.dart';
+import 'package:dsh_app/pi_mode/pi_mode_availability.dart';
 import 'package:dsh_app/pi_mode/pi_mode_strings.dart';
 import 'package:dsh_app/remote/ssh/ssh_host_config.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
@@ -197,6 +198,7 @@ void main() {
     WidgetTester tester, {
     PiEngineState engine = const PiEngineState(),
     String os = 'android',
+    bool piAvailable = true,
     RuntimePhase phase = RuntimePhase.running,
     String? failCode,
     String? failDetail,
@@ -208,6 +210,7 @@ void main() {
         home: const _Home(),
         brightness: Brightness.light,
         overrides: <Override>[
+          if (piAvailable) piModeAvailableProvider.overrideWithValue(true),
           operatingSystemProvider.overrideWithValue(os),
           piEngineProvider.overrideWith(() => controller),
           localRuntimeProvider.overrideWith(
@@ -424,6 +427,18 @@ void main() {
     // slides away while the person is still choosing. v31's rule holds: the
     // phone's own words, and nothing at all when it gave none.
     expect(find.text(reason), findsOneWidget);
+  });
+
+  testWidgets('the shipping Android host menu offers DSH and agy only', (WidgetTester tester) async {
+    await openSheet(
+      tester,
+      piAvailable: false,
+      engine: const PiEngineState(shown: ChatEngine.pi, dshOn: true, piOn: true),
+    );
+    expect(engineMark('本机 · DSH'), findsOneWidget);
+    expect(find.text('本机 · agy'), findsOneWidget);
+    expect(find.text('本机 · Pi'), findsNothing);
+    expect(sheetMark(), findsOneWidget);
   });
 
   testWidgets('a platform without Pi has no Pi sub-row', (WidgetTester tester) async {

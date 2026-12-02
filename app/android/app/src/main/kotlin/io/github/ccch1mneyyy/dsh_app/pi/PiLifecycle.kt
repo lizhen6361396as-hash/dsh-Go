@@ -13,6 +13,7 @@ import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.HostRecordCodec
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.IndependentArbitration
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.IndependentCode
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.Observation
+import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.PiModeAvailability
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.RuntimeFingerprint
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.Step
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.Trigger
@@ -362,7 +363,7 @@ object PiLifecycle {
     }
 
     private fun autoStart(app: Context): Boolean =
-        app.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE).getBoolean(K_AUTO_START, false)
+        PiModeAvailability.ENABLED && app.getSharedPreferences(FLUTTER_PREFS, Context.MODE_PRIVATE).getBoolean(K_AUTO_START, false)
 
     private fun strikes(app: Context): Int =
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(K_STRIKES, 0)

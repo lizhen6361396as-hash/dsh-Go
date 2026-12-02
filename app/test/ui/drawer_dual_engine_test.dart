@@ -15,6 +15,7 @@ import 'dart:io';
 
 import 'package:dsh_app/pi_mode/pi_conversation_store.dart';
 import 'package:dsh_app/pi_mode/pi_engine.dart';
+import 'package:dsh_app/pi_mode/pi_mode_availability.dart';
 import 'package:dsh_app/pi_mode/pi_mode_controller.dart';
 import 'package:dsh_app/ui/shell/drawer/pi_conversation_list.dart';
 import 'package:dsh_app/ui/shell/drawer/session_tile.dart';
@@ -70,7 +71,9 @@ void main() {
   });
 
   test('the drawer follows the shown engine, not the running one', () async {
-    final ProviderContainer container = ProviderContainer();
+    final ProviderContainer container = ProviderContainer(
+      overrides: [piModeAvailableProvider.overrideWithValue(true)],
+    );
     addTearDown(container.dispose);
     final PiEngineController engine = container.read(piEngineProvider.notifier);
     // Nothing is running, and the page still shows DSH: the drawer lists DSH.

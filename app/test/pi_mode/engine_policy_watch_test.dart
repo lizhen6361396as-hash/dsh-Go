@@ -20,6 +20,7 @@ import 'dart:async';
 import 'package:dsh_app/pi_mode/engine_mode.dart';
 import 'package:dsh_app/pi_mode/engine_policy_watch.dart';
 import 'package:dsh_app/pi_mode/pi_engine.dart';
+import 'package:dsh_app/pi_mode/pi_mode_availability.dart';
 import 'package:dsh_app/pi_mode/pi_mode_controller.dart';
 import 'package:dsh_app/state/dsh_scope_ownership.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -241,7 +242,9 @@ void main() {
     });
 
     test('the typeless baseline applies, and a foreign frame never moves the surface', () {
-      final ProviderContainer container = ProviderContainer();
+      final ProviderContainer container = ProviderContainer(
+        overrides: [piModeAvailableProvider.overrideWithValue(true)],
+      );
       addTearDown(container.dispose);
       final PiEngineController engine = container.read(piEngineProvider.notifier);
 

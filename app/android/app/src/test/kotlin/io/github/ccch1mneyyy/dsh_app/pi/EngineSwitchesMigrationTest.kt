@@ -3,6 +3,7 @@ package io.github.ccch1mneyyy.dsh_app.pi
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.DelegationPolicy
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.EngineMode
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.EngineSwitches
+import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.PiModeAvailability
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -95,6 +96,30 @@ class EngineSwitchesMigrationTest {
         val dshOff = both.with(EngineMode.DSH, false, nowMs = 3L)
         assertFalse(dshOff.dshOn)
         assertTrue("turning the engine off must leave the Pi switch alone", dshOff.piOn)
+    }
+
+    @Test
+    fun pausingPiDoesNotEnableDshOnAPiOnlyInstall() {
+        val legacy = EngineSwitches.migrate(legacyMode = "pi", dshOn = null, piOn = null)
+        val explicit = EngineSwitches.migrate(legacyMode = "dsh", dshOn = false, piOn = true)
+        for (saved in listOf(legacy, explicit)) {
+            assertTrue(PiModeAvailability.keepsOriginalSwitches(saved))
+            val effective = PiModeAvailability.effectiveSwitches(saved)
+            assertFalse(effective.dshOn)
+            assertFalse(effective.piOn)
+            assertEquals(EngineMode.DSH, effective.mode)
+        }
+    }
+
+    @Test
+    fun temporaryDshToggleKeepsOriginalPiSwitches() {
+        val saved = EngineSwitches(dshOn = false, piOn = true, sinceMs = 19L)
+        val effective = PiModeAvailability.effectiveSwitches(saved, dshOverride = true, overrideSinceMs = 20L)
+        assertEquals(EngineSwitches(dshOn = true, piOn = false, sinceMs = 20L), effective)
+        assertEquals(EngineSwitches(dshOn = false, piOn = true, sinceMs = 19L), saved)
+        assertEquals(EngineMode.PI, saved.mode)
+        val stopped = PiModeAvailability.effectiveSwitches(saved, dshOverride = false, overrideSinceMs = 21L)
+        assertEquals(EngineSwitches(dshOn = false, piOn = false, sinceMs = 21L), stopped)
     }
 
     @Test

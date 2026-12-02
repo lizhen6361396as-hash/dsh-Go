@@ -8,6 +8,7 @@ import '../../agy/agy_text.dart';
 import '../../l10n/l10n.dart';
 import '../../pi_mode/engine_mode.dart';
 import '../../pi_mode/pi_engine.dart';
+import '../../pi_mode/pi_mode_availability.dart';
 import '../../pi_mode/pi_mode_strings.dart';
 import '../../runtime/local_footprint.dart';
 import '../../runtime/runtime_state.dart';
@@ -133,9 +134,8 @@ class _HostSheetState extends ConsumerState<HostSheet> {
       unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const LocalInstallPage(useWhenDone: true))));
     }
 
-    // The two engines 本机 can show. Pi exists only where the phone can run it;
-    // the switches are the phone's own state, never a policy.
     final bool android = ref.watch(operatingSystemProvider) == 'android';
+    final bool piAvailable = android && ref.watch(piModeAvailableProvider);
     final PiEngineState engine = ref.watch(piEngineProvider);
     final bool agyActive = ref.watch(agyModeProvider);
 
@@ -150,7 +150,7 @@ class _HostSheetState extends ConsumerState<HostSheet> {
     // takes the mark, and DSH/Pi keep theirs only when they are the page. No
     // switch is flipped either way — the engines' on/off state stays whatever
     // the phone reports.
-    final bool dshShown = active.isLocal && !agyActive && engine.shown == ChatEngine.dsh;
+    final bool dshShown = active.isLocal && !agyActive && (!piAvailable || engine.shown == ChatEngine.dsh);
     final bool piShown = active.isLocal && !agyActive && engine.shown == ChatEngine.pi;
     final bool agyShown = active.isLocal && agyActive;
     final bool localOpen = _localOpen ?? active.isLocal;
@@ -245,7 +245,7 @@ class _HostSheetState extends ConsumerState<HostSheet> {
                         off: !engine.dshOn,
                         onTap: () => unawaited(enterEngine(ChatEngine.dsh)),
                       ),
-                      if (android)
+                      if (piAvailable)
                         _EngineRow(
                           semanticsKey: const ValueKey('engine-row-pi'),
                           icon: AppIcons.chat,

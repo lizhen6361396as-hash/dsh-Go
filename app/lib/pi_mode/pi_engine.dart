@@ -40,6 +40,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../state/sessions_state.dart' show currentSessionProvider;
 import 'engine_mode.dart';
 import 'engine_policy_watch.dart';
+import 'pi_mode_availability.dart';
 import 'pi_mode_controller.dart';
 import 'pi_mode_strings.dart';
 
@@ -182,7 +183,10 @@ class PiEngineController extends Notifier<PiEngineState> {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       final ChatEngine? stored = PiShownEngine.parse(prefs.getString(PiShownEngine.preferenceKey));
       if (stored == null) return;
-      state = state.copyWith(shown: stored, shownRemembered: true);
+      state = state.copyWith(
+        shown: ref.read(piModeAvailableProvider) ? stored : ChatEngine.dsh,
+        shownRemembered: true,
+      );
     } catch (_) {
       // No preferences backend: the default stands, and the choice is not lost
       // for this run.
@@ -231,13 +235,15 @@ class PiEngineController extends Notifier<PiEngineState> {
   }
 
   void _applySwitches(EngineSwitches switches) {
+    final bool piAvailable = ref.read(piModeAvailableProvider);
     // One write per readback: a switch that is applied must not fire two
     // rebuilds (and must not look like two transitions to a listener).
     // With no explicit choice yet, the page follows whichever engine is on, Pi
     // winning a tie so a phone that had Pi running does not open on an empty DSH
     // page.
-    final ChatEngine shown =
-        state.shownRemembered ? state.shown : (switches.piOn ? ChatEngine.pi : ChatEngine.dsh);
+    final ChatEngine shown = !piAvailable
+        ? ChatEngine.dsh
+        : (state.shownRemembered ? state.shown : (switches.piOn ? ChatEngine.pi : ChatEngine.dsh));
     // The phone reached the state that was asked for: the error it left behind
     // is stale, and clears itself. (A refusal keeps its reason — it never
     // matches the request.)
@@ -245,11 +251,11 @@ class PiEngineController extends Notifier<PiEngineState> {
     final bool satisfied = asked != null && switches.isOn(asked.engine) == asked.on;
     state = state.copyWith(
       dshOn: switches.dshOn,
-      piOn: switches.piOn,
-      delegateAvailable: switches.delegateAvailable,
-      delegateReason: switches.delegateReason,
+      piOn: piAvailable && switches.piOn,
+      delegateAvailable: piAvailable && switches.delegateAvailable,
+      delegateReason: piAvailable ? switches.delegateReason : null,
       dshPhase: switches.dshPhase,
-      piPhase: switches.piPhase,
+      piPhase: piAvailable ? switches.piPhase : null,
       busyTurn: switches.busyTurn,
       shown: shown,
       clearError: satisfied,
@@ -266,6 +272,12 @@ class PiEngineController extends Notifier<PiEngineState> {
   /// and clears itself as soon as a readback reports the state that was asked
   /// for ([PiEngineState.pending]).
   Future<EngineSetResult> setEngine(EngineChoice engine, bool on, {bool confirmBusy = false}) async {
+    if (engine == EngineChoice.pi && !ref.read(piModeAvailableProvider)) {
+      return EngineSetResult(
+        code: EngineSetCode.unavailable,
+        switches: EngineSwitches(dshOn: state.dshOn, piOn: false),
+      );
+    }
     state = state.copyWith(inFlight: engine, clearError: true, pending: (engine: engine, on: on));
     final EngineSetResult result = await _modes.setEngine(engine, on, confirmBusy: confirmBusy);
     _applySwitches(result.switches);
@@ -323,12 +335,13 @@ class PiEngineController extends Notifier<PiEngineState> {
   /// Restarts Pi's process in place (after a crash). The switch is not flipped:
   /// the engine was on and stays on, only its child is replaced.
   Future<void> restartPi() async {
-    await piMode.restart();
+    if (ref.read(piModeAvailableProvider)) await piMode.restart();
   }
 
   /// Shows [engine] in the page and the drawer. Pure UI: nothing is started or
   /// stopped, and the DSH selection is never written.
   Future<void> show(ChatEngine engine) async {
+    if (engine == ChatEngine.pi && !ref.read(piModeAvailableProvider)) return;
     final bool changed = state.shown != engine || !state.shownRemembered;
     state = state.copyWith(shown: engine, shownRemembered: true);
     if (changed) await _rememberShown(engine);

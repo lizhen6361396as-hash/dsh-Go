@@ -7,6 +7,7 @@ import android.system.Os
 import android.system.OsConstants
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.EngineMode
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.HostIdentity
+import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.PiModeAvailability
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.Trigger
 import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.TurnBusy
 import io.github.ccch1mneyyy.dsh_app.runtime.RuntimeManifest
@@ -146,6 +147,9 @@ class PiProcess(
      */
     @Synchronized
     fun start(trigger: String = "manual"): Map<String, Any?> {
+        if (!PiModeAvailability.ENABLED) {
+            throw PiFailure("engine_unavailable", "Pi mode is temporarily disabled")
+        }
         launchTrigger = trigger
         if (state == State.STARTING || state == State.RUNNING || state == State.STOPPING) {
             throw PiFailure("already_running", "Pi is ${state.name.lowercase()}")
