@@ -843,6 +843,11 @@ object AgyAcpHost {
 
             override fun onPermissionRequest(request: AgyPermissionRequest) {
                 val session = live ?: return
+                // This listener belongs to the session it was made for. A delivery that arrives after
+                // that session was replaced must not write its request into the live one: the id and
+                // the option kinds would then describe an approval the person cannot answer, and the
+                // published card would carry the new epoch for an old agent's question.
+                if (session.generation != sessionGeneration) return
                 val options = request.options.map { option ->
                     linkedMapOf(
                         "optionId" to option.optionId,
@@ -879,6 +884,9 @@ object AgyAcpHost {
 
             override fun onPermissionExpired(requestId: String) {
                 val session = live ?: return
+                // Same rule as `onPermissionRequest`: an expiry from a retired session's listener must
+                // not clear a raw id that the live session happens to carry.
+                if (session.generation != sessionGeneration) return
                 session.optionKinds.remove(requestId)
                 // The id the card was created with, never a rebuilt one: the client generation in
                 // it is what an answer would be checked against, and the card is matched by it.
