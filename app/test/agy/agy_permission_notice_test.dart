@@ -1,16 +1,22 @@
-// The pinned approval notice above agy's composer, on the page.
+// The pinned approval notice above agy's composer, on the page and on its own.
 //
-// Two things this file has to prove, because both were real failures before:
+// Three things this file has to prove, because all three were real failures before:
 //
-//  * a request that arrives while the person is reading older rows must stay on screen.
-//    The card used to be a row inside the ListView, so scrolling up — or a keyboard on a
-//    short thread — could take it out of sight while the agent kept waiting;
-//  * two requests must both be visible and each must be answered on its own. The page
-//    used to keep one, so the second replaced the first on screen while both were still
-//    pending inside the agent.
+//  * a request that arrives while the person is reading older rows must stay on screen. The card
+//    used to be a row inside the ListView, so scrolling up — or a keyboard on a short thread —
+//    could take it out of sight while the agent kept waiting;
+//  * two requests must both be counted and each must be answered on its own: the page used to keep
+//    one, so the second replaced the first on screen while both were pending inside the agent;
+//  * the deadline must be visible (a live countdown, then 「已过期」 with no key), and an expiry
+//    must take only the request it names.
 //
-// It also proves the notices that make a deadline honest: a live countdown, and a row
-// that says 「已过期」 instead of offering a key that can only fail.
+// Two testing rules learned the hard way on CI, both about not hanging:
+//
+//  * **no `pumpAndSettle`** — the notice keeps a one-second ticker while something is pending, so
+//    "settle" would never come; every wait here is an explicit `pump`;
+//  * **no `await close()` in teardown** — the close path waits on a turn settle the fake host never
+//    sends, so a teardown would turn an assertion failure into a ten-minute timeout. The controller
+//    is disposed instead, which cancels its timers.
 library;
 
 import 'dart:async';
@@ -27,8 +33,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chat/support/harness.dart';
 
-/// A host that is already running a session, whose `prompt` the test completes itself,
-/// and whose `answer` calls are recorded so the test can say which request was answered.
+/// A host that is already running a session, whose `prompt` the test completes itself, and whose
+/// `answer` calls are recorded so the test can say which request was answered.
 class _Host implements AgyTransport {
   final StreamController<AgyJson> _events = StreamController<AgyJson>.broadcast();
   final List<({String method, AgyJson args})> calls = <({String method, AgyJson args})>[];
@@ -73,14 +79,29 @@ AgyJson _permission(String id, {String title = 'bash', String? detail, int? expi
 Widget _shell(Widget page) =>
     testApp(Scaffold(backgroundColor: Colors.transparent, resizeToAvoidBottomInset: true, body: page));
 
-/// A short phone: a few rows are enough to scroll, which is what "reading older rows"
-/// means here.
+/// The notice on its own, with no page under it: for the cases that are about the strip and its
+/// sheet rather than about the transcript.
+Widget _standalone(AgyController agy, {DateTime Function()? clock}) => testApp(
+  Scaffold(
+    body: Column(
+      children: <Widget>[AgyPermissionNotice(controller: agy, clock: clock)],
+    ),
+  ),
+);
+
+/// A short phone: a few rows are enough to scroll, which is what "reading older rows" means here.
 void _shortPhone(WidgetTester tester) {
   tester.view.devicePixelRatio = 2;
   tester.view.physicalSize = const Size(390 * 2, 520 * 2);
   tester.view.padding = const FakeViewPadding(top: 32 * 2, bottom: 24 * 2);
   tester.view.viewPadding = const FakeViewPadding(top: 32 * 2, bottom: 24 * 2);
   addTearDown(tester.view.reset);
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (int i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
 }
 
 /// Opens the sheet and lets its animation finish.
@@ -93,10 +114,13 @@ Future<void> _openSheet(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 400));
 }
 
-Future<void> _settle(WidgetTester tester) async {
-  for (int i = 0; i < 6; i++) {
-    await tester.pump(const Duration(milliseconds: 16));
-  }
+/// Tears the tree down without awaiting a stop.
+///
+/// `close()` waits for the host to settle the turn, which a fake host in these tests never does; a
+/// teardown hang would hide the assertion that actually failed.
+Future<void> _teardown(WidgetTester tester, AgyController agy) async {
+  await tester.pumpWidget(const SizedBox());
+  agy.dispose();
 }
 
 ScrollPosition _list(WidgetTester tester) => tester.state<ScrollableState>(find.byType(Scrollable).first).position;
@@ -108,71 +132,88 @@ Future<void> _turn(WidgetTester tester, AgyController agy, _Host host, String te
   await _settle(tester);
 }
 
-/// 8 finished turns: the thread really scrolls, so "reading older rows" is a real state.
+/// A thread long enough that the view can sit **inside** its scroll range while reading back.
+///
+/// The count matters: CI's font metrics make each row shorter than a phone's, and a position derived
+/// from a short list (`maxScrollExtent - 200`) goes negative — an out-of-range position is clamped
+/// on the next layout, which reads as "the view moved" even though nothing followed the stream.
 Future<void> _thread(WidgetTester tester, AgyController agy, _Host host) async {
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < 20; i++) {
     await _turn(tester, agy, host, 'message $i');
   }
+}
+
+/// Puts the reader in the middle of the thread and proves the position is real, so the assertions
+/// afterwards are about following, not about clamping.
+double _readFromMiddle(WidgetTester tester) {
+  final ScrollPosition position = _list(tester);
+  expect(position.maxScrollExtent, greaterThan(300), reason: 'the thread really scrolls on this viewport');
+  final double reading = position.maxScrollExtent / 2;
+  position.jumpTo(reading);
+  expect(
+    position.maxScrollExtent - reading,
+    greaterThan(120),
+    reason: 'the reader sits inside the range, not past its end',
+  );
+  return reading;
 }
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
-  testWidgets('a request arriving while reading older rows stays above the composer', (WidgetTester tester) async {
+  testWidgets('two requests arriving while reading older rows stay above the composer', (WidgetTester tester) async {
     _shortPhone(tester);
     final _Host host = _Host();
     final AgyController agy = AgyController(transport: host);
     await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: agy, embedded: true)));
     await _settle(tester);
     await _thread(tester, agy, host);
-
-    final ScrollPosition position = _list(tester);
-    expect(position.maxScrollExtent, greaterThan(48), reason: 'the thread really scrolls');
-    position.jumpTo(position.maxScrollExtent - 200);
-    await tester.pump();
-    final double reading = position.pixels;
+    final double reading = _readFromMiddle(tester);
 
     final int deadline = DateTime.now().millisecondsSinceEpoch + 120000;
     host.emit(_permission('host:1:r1', detail: 'git status', expiresAtMs: deadline));
+    host.emit(_permission('host:1:r2', expiresAtMs: deadline));
     await _settle(tester);
 
-    // The reading position is not touched: a prompt is not a new row.
+    // A prompt is not a new row: the person reading history is not moved.
     expect(
       _list(tester).pixels,
       moreOrLessEquals(reading, epsilon: 1),
       reason: 'a permission must not move the transcript under the reader',
     );
 
-    // ...and the notice is on screen anyway, above the composer, because it is not in the
-    // list at all.
-    final Finder notice = find.text(AgyText.permissionWaitingOne('bash'));
-    expect(notice, findsOneWidget);
+    // ...and the notice is on screen anyway, above the composer, because it is not in the list.
+    final Finder label = find.text(AgyText.permissionWaitingMany(2, 'bash'));
+    expect(label, findsOneWidget, reason: 'the count is the queue, not the newest request');
     expect(find.text('git status'), findsOneWidget);
-    final double noticeTop = tester.getTopLeft(notice).dy;
+    final double noticeTop = tester.getTopLeft(label).dy;
     final double composerTop = tester.getTopLeft(find.byType(Composer)).dy;
     expect(noticeTop, greaterThan(0), reason: 'on screen, not scrolled above it');
     expect(noticeTop, lessThan(composerTop), reason: 'pinned to the composer block');
-    expect(find.text(AgyText.permissionLeft('2:00')), findsOneWidget, reason: 'the deadline is live');
+    // A live countdown, not a frozen one: the exact minute may tick over on a slow runner, so the
+    // shape (m:ss) is what is asserted, and only one place draws it.
+    final Finder clock = find.byWidgetPredicate(
+      (Widget widget) => widget is Text && (widget.data ?? '').contains(RegExp(r'\d+:\d\d')),
+    );
+    expect(clock, findsOneWidget, reason: 'the deadline is live');
+    expect(find.text(AgyText.permissionOverdue), findsNothing, reason: 'a deadline two minutes out is not overdue');
 
-    await tester.pumpWidget(const SizedBox());
-    await agy.close();
+    await _teardown(tester, agy);
   });
 
-  testWidgets('two requests: the count, and the sheet answers exactly the row tapped', (WidgetTester tester) async {
+  testWidgets('the sheet answers exactly the row tapped, and only that one', (WidgetTester tester) async {
     _shortPhone(tester);
     final _Host host = _Host();
     final AgyController agy = AgyController(transport: host);
-    await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: agy, embedded: true)));
-    await _settle(tester);
-    await _thread(tester, agy, host);
-
+    await agy.open();
+    await tester.pumpWidget(_standalone(agy));
     final int deadline = DateTime.now().millisecondsSinceEpoch + 120000;
     host.emit(_permission('host:1:r1', expiresAtMs: deadline));
     host.emit(_permission('host:1:r2', detail: 'git status', expiresAtMs: deadline));
     await _settle(tester);
 
     expect(agy.pendingPermissionCount, 2);
-    expect(find.text(AgyText.permissionWaitingMany(2, 'bash')), findsOneWidget, reason: 'the count is the queue');
+    expect(find.text(AgyText.permissionWaitingMany(2, 'bash')), findsOneWidget);
 
     await _openSheet(tester);
 
@@ -196,26 +237,19 @@ void main() {
     expect(find.byKey(const ValueKey<String>('agy-permission-host:1:r1')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('agy-permission-host:1:r2')), findsNothing);
 
-    await tester.pumpWidget(const SizedBox());
-    await agy.close();
+    await _teardown(tester, agy);
   });
 
   testWidgets('a deadline that passed says so and offers no key', (WidgetTester tester) async {
     _shortPhone(tester);
     final _Host host = _Host();
     final AgyController agy = AgyController(transport: host);
+    await agy.open();
+    // The host published a deadline a minute out; this view's clock is already past it — the case
+    // where the app's own timer has not fired yet but a key would already be a false promise.
     final int deadline = DateTime.now().millisecondsSinceEpoch + 60000;
     final DateTime past = DateTime.fromMillisecondsSinceEpoch(deadline + 1);
-    await tester.pumpWidget(
-      testApp(
-        Scaffold(
-          body: Column(
-            children: <Widget>[AgyPermissionNotice(controller: agy, clock: () => past)],
-          ),
-        ),
-      ),
-    );
-    await _settle(tester);
+    await tester.pumpWidget(_standalone(agy, clock: () => past));
     host.emit(_permission('host:1:r1', expiresAtMs: deadline));
     await _settle(tester);
 
@@ -223,8 +257,8 @@ void main() {
 
     await _openSheet(tester);
 
-    // The row stays (the host has not said it expired yet) but it offers no key at all: a
-    // key that can only fail is worse than no key, so the sentence replaces it.
+    // The row stays (the host has not said it expired yet) but it offers no key at all: a key that
+    // can only fail is worse than no key, so the sentence replaces it.
     expect(
       find.widgetWithText(FilledButton, AgyText.permissionAllowOnce),
       findsNothing,
@@ -233,8 +267,7 @@ void main() {
     expect(find.text(AgyText.permissionExpired), findsOneWidget);
     expect(host.answers, isEmpty, reason: 'an expired request is never answered');
 
-    await tester.pumpWidget(const SizedBox());
-    await agy.close();
+    await _teardown(tester, agy);
   });
 
   testWidgets('the host expiry takes the row it names and leaves the reader where they were', (
@@ -246,11 +279,7 @@ void main() {
     await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: agy, embedded: true)));
     await _settle(tester);
     await _thread(tester, agy, host);
-
-    final ScrollPosition position = _list(tester);
-    position.jumpTo(position.maxScrollExtent - 200);
-    await tester.pump();
-    final double reading = position.pixels;
+    final double reading = _readFromMiddle(tester);
 
     final int deadline = DateTime.now().millisecondsSinceEpoch + 120000;
     host.emit(_permission('host:1:r1', expiresAtMs: deadline));
@@ -273,7 +302,6 @@ void main() {
       reason: 'a prompt arriving or leaving never moves the reader',
     );
 
-    await tester.pumpWidget(const SizedBox());
-    await agy.close();
+    await _teardown(tester, agy);
   });
 }

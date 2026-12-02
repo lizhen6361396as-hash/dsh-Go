@@ -112,7 +112,7 @@ class AgyEngineBar extends StatelessWidget {
 
   /// Space above the composer: the strip belongs to that block, not to the
   /// transcript.
-  static const double _gap = 6;
+  static const double _gap = 8;
 
   @override
   Widget build(BuildContext context) {

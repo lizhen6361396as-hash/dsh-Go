@@ -127,15 +127,24 @@ void main() {
   }
 
   /// One engine's cell: the row that carries its name.
-  Rect cell(WidgetTester tester, String label) => tester.getRect(find.text(label).first);
+  /// One engine's header cell, by its key (`engine-cell-dsh|pi|agy`): the detail
+  /// block below repeats the same word, so a text finder would sometimes measure
+  /// the row instead of the cell.
+  Rect cell(WidgetTester tester, String engine) => tester.getRect(find.byKey(ValueKey<String>('engine-cell-$engine')));
+
+  /// Taps one engine's header cell.
+  Future<void> pick(WidgetTester tester, String engine) async {
+    await tester.tap(find.byKey(ValueKey<String>('engine-cell-$engine')));
+    await tester.pump();
+  }
 
   testWidgets('the three engines are one row in one card', (WidgetTester tester) async {
     final ({ProviderContainer container, RecordingRuntime runtime}) h = await pump(tester);
     await mode(tester, h.container, dshOn: true, piOn: true);
 
-    final Rect dsh = cell(tester, PiText.engineDsh);
-    final Rect pi = cell(tester, PiText.enginePi);
-    final Rect agy = cell(tester, AgyText.title);
+    final Rect dsh = cell(tester, 'dsh');
+    final Rect pi = cell(tester, 'pi');
+    final Rect agy = cell(tester, 'agy');
 
     expect(pi.top, moreOrLessEquals(dsh.top, epsilon: 1), reason: 'DSH and Pi share a line');
     expect(agy.top, moreOrLessEquals(dsh.top, epsilon: 1), reason: 'agy shares it too');
@@ -149,8 +158,7 @@ void main() {
 
     // The chosen cell owns the detail block underneath. The page opens on the
     // engine the chat shows (Pi wins the tie on Android), so DSH's is one tap away.
-    await tester.tap(find.text(PiText.engineDsh).first);
-    await tester.pump();
+    await pick(tester, 'dsh');
     expect(find.byType(DshEngineDetail), findsOneWidget);
 
     // Equal cells: the header is a Row of Expanded cells, so all three are the
@@ -176,9 +184,9 @@ void main() {
       await mode(tester, h.container, dshOn: true, piOn: true);
 
       expect(tester.takeException(), isNull, reason: 'no overflow at ${width.toInt()}dp / ${scale}x');
-      final Rect dsh = cell(tester, PiText.engineDsh);
-      final Rect pi = cell(tester, PiText.enginePi);
-      final Rect agy = cell(tester, AgyText.title);
+      final Rect dsh = cell(tester, 'dsh');
+      final Rect pi = cell(tester, 'pi');
+      final Rect agy = cell(tester, 'agy');
       expect(pi.top, moreOrLessEquals(dsh.top, epsilon: 1), reason: 'still one line');
       expect(agy.top, moreOrLessEquals(dsh.top, epsilon: 1), reason: 'still one line');
       expect(agy.left, greaterThan(pi.left), reason: 'still side by side, never wrapped');
@@ -200,14 +208,11 @@ void main() {
     final ({ProviderContainer container, RecordingRuntime runtime}) h = await pump(tester);
     await mode(tester, h.container, dshOn: true, piOn: true);
 
-    await tester.tap(find.text(PiText.enginePi).first);
-    await tester.pump();
+    await pick(tester, 'pi');
     expect(find.byType(PiEngineDetail), findsOneWidget);
-    await tester.tap(find.text(AgyText.title).first);
-    await tester.pump();
+    await pick(tester, 'agy');
     expect(find.byType(AgyEngineDetail), findsOneWidget);
-    await tester.tap(find.text(PiText.engineDsh).first);
-    await tester.pump();
+    await pick(tester, 'dsh');
     expect(find.byType(DshEngineDetail), findsOneWidget);
 
     expect(_Channel.calls, isEmpty, reason: 'choosing a cell never flips a switch');
@@ -220,21 +225,18 @@ void main() {
     await mode(tester, h.container, dshOn: true, piOn: true);
 
     // DSH: its own switch and its own capsules, both live from its own state.
-    await tester.tap(find.text(PiText.engineDsh).first);
-    await tester.pump();
+    await pick(tester, 'dsh');
     expect(find.byType(Switch), findsOneWidget, reason: 'one detail block at a time, so one switch');
     expect(find.text('启动'), findsOneWidget);
 
     // Pi: its own switch, its own capsules.
-    await tester.tap(find.text(PiText.enginePi).first);
-    await tester.pump();
+    await pick(tester, 'pi');
     expect(find.byType(Switch), findsOneWidget);
     expect(find.text(PiText.startPi), findsOneWidget);
 
     // agy: no switch at all — its lifecycle is actions, and both directions stay
     // drawn so a running child can always be stopped.
-    await tester.tap(find.text(AgyText.title).first);
-    await tester.pump();
+    await pick(tester, 'agy');
     expect(find.byType(Switch), findsNothing, reason: 'agy has no persisted on/off preference to flip');
     expect(find.text(AgyText.startAgy), findsOneWidget);
     expect(find.text(AgyText.stopAgy), findsOneWidget);
@@ -249,9 +251,9 @@ void main() {
     await mode(tester, h.container, dshOn: false, piOn: false);
 
     // All three cells are still there, greyed by their own state word.
-    expect(find.text(PiText.engineDsh), findsOneWidget);
-    expect(find.text(PiText.enginePi), findsOneWidget);
-    expect(find.text(AgyText.title), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('engine-cell-dsh')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('engine-cell-pi')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('engine-cell-agy')), findsOneWidget);
     expect(find.text(PiText.engineOff), findsWidgets, reason: 'the state word says so on the cell');
   });
 
@@ -275,8 +277,12 @@ void main() {
     await tester.pump();
 
     expect(tester.takeException(), isNull);
-    expect(find.text(PiText.engineDsh), findsOneWidget);
-    expect(find.text(AgyText.title), findsOneWidget);
-    expect(find.text(PiText.enginePi), findsNothing, reason: 'no Pi cell where there is no Pi channel');
+    expect(find.byKey(const ValueKey<String>('engine-cell-dsh')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('engine-cell-agy')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('engine-cell-pi')),
+      findsNothing,
+      reason: 'no Pi cell where there is no Pi channel',
+    );
   });
 }

@@ -128,6 +128,26 @@ AgyJson _toolCall(String session, int seq) => <String, Object?>{
   },
 };
 
+/// The answer every page test gives a prompt: the host refuses it before agy is reached.
+const AgyJson failed = <String, Object?>{
+  'ok': false,
+  'error': <String, Object?>{'code': 'agy_busy'},
+};
+
+/// Runs [body] with semantics on — the send key and the restore key are tapped by label —
+/// and releases the handle **inside** the test body.
+///
+/// `addTearDown(semantics.dispose)` is not enough: flutter_test checks for a live handle
+/// before `_runTestBody` returns, which is before any package:test teardown runs.
+Future<void> _withSemantics(WidgetTester tester, Future<void> Function() body) async {
+  final semantics = tester.ensureSemantics();
+  try {
+    await body();
+  } finally {
+    semantics.dispose();
+  }
+}
+
 Widget _shell(Widget page) =>
     testApp(Scaffold(backgroundColor: Colors.transparent, resizeToAvoidBottomInset: true, body: page));
 
@@ -139,8 +159,15 @@ Future<void> _settle(WidgetTester tester) async {
 
 String _composerText(WidgetTester tester) => tester.widget<TextField>(find.byType(TextField)).controller?.text ?? '';
 
+/// Posts the composer's draft with its own send key.
+///
+/// The key is a real target whether or not it can post, so a tap on a key the **previous**
+/// frame drew disabled posts nothing and says nothing. The label is therefore checked here
+/// first, and every caller pumps a frame after typing (see the page tests).
 Future<void> _tapSend(WidgetTester tester) async {
-  await tester.tap(find.bySemanticsLabel('发送'), warnIfMissed: false);
+  final Finder key = find.bySemanticsLabel('发送');
+  expect(key, findsOneWidget, reason: 'the composer draws its send key');
+  await tester.tap(key, warnIfMissed: false);
   await _settle(tester);
 }
 
@@ -307,100 +334,93 @@ void main() {
 
   group('the page', () {
     testWidgets('a failed turn comes back into the composer, and is not sent again', (WidgetTester tester) async {
-      usePhoneView(tester);
-      final SemanticsHandle semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
-      final _Host host = _Host(
-        failWith: <String, Object?>{
-          'ok': false,
-          'error': <String, Object?>{'code': 'agy_busy'},
-        },
-      );
-      final AgyController controller = await _ready(host);
-      await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
-      await _settle(tester);
+      await _withSemantics(tester, () async {
+        final _Host host = _Host(failed);
+        final AgyController controller = await _ready(host);
+        await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
+        await _settle(tester);
 
-      await tester.enterText(find.byType(TextField), '帮我把这个错误贴出来');
-      await _tapSend(tester);
-      expect(host.prompts, 1);
+        await tester.enterText(find.byType(TextField), '帮我把这个错误贴出来');
+        // A frame between typing and tapping: the send key's `enabled` and its `onTap` are
+        // built into the frame, so a tap in the same frame hits the key as it was drawn —
+        // disabled, and therefore a target that does nothing at all.
+        await tester.pump();
+        expect(_composerText(tester), '帮我把这个错误贴出来', reason: 'the words are in the field before the tap');
+        await _tapSend(tester);
+        expect(host.prompts, 1, reason: 'one tap, one prompt');
 
-      expect(find.text(AgyText.restoreToComposer), findsOneWidget, reason: 'the failure row offers it');
-      await tester.tap(find.text(AgyText.restoreToComposer));
-      await _settle(tester);
+        expect(find.text(AgyText.restoreToComposer), findsOneWidget, reason: 'the failure row offers it');
+        await tester.tap(find.text(AgyText.restoreToComposer));
+        await _settle(tester);
 
-      expect(_composerText(tester), '帮我把这个错误贴出来', reason: 'exactly what was sent, back where it was typed');
-      expect(host.prompts, 1, reason: 'restoring must never post a prompt');
-      expect(find.text(AgyText.restoreToComposer), findsNothing, reason: 'one copy, one restore');
+        expect(_composerText(tester), '帮我把这个错误贴出来', reason: 'exactly what was sent, back where it was typed');
+        expect(host.prompts, 1, reason: 'restoring must never post a prompt');
+        expect(find.text(AgyText.restoreToComposer), findsNothing, reason: 'one copy, one restore');
 
-      await tester.pumpWidget(const SizedBox());
-      await controller.close();
+        await tester.pumpWidget(const SizedBox());
+        await controller.close();
+      });
     });
 
     testWidgets('a draft being typed asks first, and the append mode keeps it', (WidgetTester tester) async {
-      usePhoneView(tester);
-      final SemanticsHandle semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
-      final _Host host = _Host(
-        failWith: <String, Object?>{
-          'ok': false,
-          'error': <String, Object?>{'code': 'agy_busy'},
-        },
-      );
-      final AgyController controller = await _ready(host);
-      await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
-      await _settle(tester);
+      await _withSemantics(tester, () async {
+        final _Host host = _Host(failed);
+        final AgyController controller = await _ready(host);
+        await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
+        await _settle(tester);
 
-      await tester.enterText(find.byType(TextField), '失败的这句话');
-      await _tapSend(tester);
+        await tester.enterText(find.byType(TextField), '失败的这句话');
+        await tester.pump();
+        await _tapSend(tester);
+        expect(host.prompts, 1, reason: 'one failed send is what leaves the copy');
 
-      // The person is already typing the next thing when they tap the row.
-      await tester.enterText(find.byType(TextField), '我正在写的草稿');
-      await tester.pump();
-      await tester.tap(find.text(AgyText.restoreToComposer));
-      await tester.pumpAndSettle();
+        // The person is already typing the next thing when they tap the row.
+        await tester.enterText(find.byType(TextField), '我正在写的草稿');
+        await tester.pump();
+        expect(_composerText(tester), '我正在写的草稿');
+        await tester.tap(find.text(AgyText.restoreToComposer));
+        await tester.pumpAndSettle();
 
-      expect(find.text(AgyText.restoreConflictTitle), findsOneWidget, reason: 'nothing is overwritten silently');
-      expect(_composerText(tester), '我正在写的草稿', reason: 'the draft is untouched while the sheet is open');
+        expect(find.text(AgyText.restoreConflictTitle), findsOneWidget, reason: 'nothing is overwritten silently');
+        expect(_composerText(tester), '我正在写的草稿', reason: 'the draft is untouched while the sheet is open');
 
-      await tester.tap(find.text(AgyText.restoreAppend));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text(AgyText.restoreAppend));
+        await tester.pumpAndSettle();
 
-      expect(_composerText(tester), '我正在写的草稿\n\n失败的这句话', reason: 'the copy goes below, and nothing is lost');
-      expect(host.prompts, 1);
+        expect(_composerText(tester), '我正在写的草稿\n\n失败的这句话', reason: 'the copy goes below, and nothing is lost');
+        expect(host.prompts, 1, reason: 'restoring is not sending');
 
-      await tester.pumpWidget(const SizedBox());
-      await controller.close();
+        await tester.pumpWidget(const SizedBox());
+        await controller.close();
+      });
     });
 
     testWidgets('cancelling the sheet leaves the draft and the copy exactly as they were', (WidgetTester tester) async {
-      usePhoneView(tester);
-      final SemanticsHandle semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
-      final _Host host = _Host(
-        failWith: <String, Object?>{
-          'ok': false,
-          'error': <String, Object?>{'code': 'agy_busy'},
-        },
-      );
-      final AgyController controller = await _ready(host);
-      await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
-      await _settle(tester);
+      await _withSemantics(tester, () async {
+        final _Host host = _Host(failed);
+        final AgyController controller = await _ready(host);
+        await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
+        await _settle(tester);
 
-      await tester.enterText(find.byType(TextField), '失败的这句话');
-      await _tapSend(tester);
-      await tester.enterText(find.byType(TextField), '别动我的草稿');
-      await tester.pump();
+        await tester.enterText(find.byType(TextField), '失败的这句话');
+        await tester.pump();
+        await _tapSend(tester);
+        expect(host.prompts, 1, reason: 'one failed send is what leaves the copy');
+        await tester.enterText(find.byType(TextField), '别动我的草稿');
+        await tester.pump();
+        expect(_composerText(tester), '别动我的草稿');
 
-      await tester.tap(find.text(AgyText.restoreToComposer));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(AgyText.restoreCancel));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text(AgyText.restoreToComposer));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(AgyText.restoreCancel));
+        await tester.pumpAndSettle();
 
-      expect(_composerText(tester), '别动我的草稿');
-      expect(find.text(AgyText.restoreToComposer), findsOneWidget, reason: 'the copy is still on its row');
+        expect(_composerText(tester), '别动我的草稿', reason: '取消 leaves both sides exactly as they were');
+        expect(find.text(AgyText.restoreToComposer), findsOneWidget, reason: 'the copy is still on its row');
 
-      await tester.pumpWidget(const SizedBox());
-      await controller.close();
+        await tester.pumpWidget(const SizedBox());
+        await controller.close();
+      });
     });
   });
 }

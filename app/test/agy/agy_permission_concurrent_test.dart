@@ -29,6 +29,10 @@ class _Host implements AgyTransport {
   bool running = false;
   String? hostSession;
 
+  /// The turn's own call, left open: a pending approval always belongs to a turn in flight, so a
+  /// test that drives the stop path has to have one open.
+  Completer<AgyJson>? prompt;
+
   /// What the channel throws for `answer`, for the "not an approval" cases.
   PlatformException? failAnswer;
 
@@ -46,6 +50,7 @@ class _Host implements AgyTransport {
   @override
   Future<AgyJson> call(String method, [AgyJson arguments = const <String, Object?>{}]) async {
     calls.add((method: method, args: arguments));
+    if (method == 'prompt') return (prompt = Completer<AgyJson>()).future;
     if (method == 'answer') {
       if (failAnswer != null) throw failAnswer!;
       if (refuseAnswerFor.contains(arguments['requestId'])) {
@@ -261,6 +266,8 @@ void main() {
   test('an acknowledged stop then cancels each request, one acknowledgment at a time', () async {
     final _Host host = _Host();
     final AgyController controller = await started(host);
+    expect(controller.beginSend('run it'), isTrue, reason: 'an approval only exists inside a turn');
+    await Future<void>.delayed(Duration.zero);
     host.emit(_permission('host:1:r1'));
     host.emit(_permission('host:1:r2'));
     await Future<void>.delayed(Duration.zero);
@@ -283,6 +290,8 @@ void main() {
       'error': <String, Object?>{'code': 'agy_busy', 'message': 'busy'},
     };
     final AgyController controller = await started(host);
+    expect(controller.beginSend('run it'), isTrue, reason: 'an approval only exists inside a turn');
+    await Future<void>.delayed(Duration.zero);
     host.emit(_permission('host:1:r1'));
     host.emit(_permission('host:1:r2'));
     await Future<void>.delayed(Duration.zero);
@@ -302,6 +311,8 @@ void main() {
   test('a cancel-answer the host refuses keeps that card, and no notice is claimed', () async {
     final _Host host = _Host();
     final AgyController controller = await started(host);
+    expect(controller.beginSend('run it'), isTrue, reason: 'an approval only exists inside a turn');
+    await Future<void>.delayed(Duration.zero);
     host.emit(_permission('host:1:r1'));
     host.emit(_permission('host:1:r2'));
     await Future<void>.delayed(Duration.zero);

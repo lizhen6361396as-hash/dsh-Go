@@ -46,6 +46,10 @@ import '../theme/glass.dart';
 import '../theme/shapes.dart';
 import '../theme/theme.dart';
 
+/// The transcript list's key: the one scrollable a test means when it says "the
+/// conversation".
+const Key agyTranscriptKey = ValueKey<String>('agy-transcript');
+
 class AgyChatPage extends ConsumerStatefulWidget {
   const AgyChatPage({
     super.key,
@@ -584,6 +588,9 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     final int lastAssistant = items.lastIndexWhere((ChatItem item) => item is AssistantChatItem);
     final int extra = (showAuth ? 1 : 0) + (showUnavailable ? 1 : 0) + (showFailed ? 1 : 0);
     return ListView.builder(
+      // Named so a test can measure *this* list instead of whichever Scrollable
+      // comes first in the tree (the composer has one too).
+      key: agyTranscriptKey,
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       itemCount: items.length + extra,

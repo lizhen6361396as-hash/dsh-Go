@@ -73,6 +73,8 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+const Timeout _budget = Timeout(Duration(minutes: 1));
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
@@ -84,8 +86,9 @@ void main() {
     await _settle(tester);
 
     // The host refuses the turn: the controller records a notice carrying the
-    // sentence it decided was safe (never a stderr line).
-    await agy.send('hello');
+    // sentence it decided was safe (never a stderr line). `beginSend` is the page's
+    // own path and does not wait for a turn-end event a fake host never sends.
+    agy.beginSend('hello');
     await _settle(tester);
 
     expect(find.byType(AgyErrorNotice), findsOneWidget);
@@ -101,8 +104,7 @@ void main() {
     );
 
     await tester.pumpWidget(const SizedBox());
-    await agy.close();
-  });
+  }, timeout: _budget);
 
   testWidgets('the row reaches the fixed-code details, never the raw log', (WidgetTester tester) async {
     usePhoneView(tester);
@@ -110,7 +112,7 @@ void main() {
     final AgyController agy = AgyController(transport: host);
     await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: agy, embedded: true)));
     await _settle(tester);
-    await agy.send('hello');
+    agy.beginSend('hello');
     await _settle(tester);
 
     // 「诊断」 sits on the row itself: one tap, and the host's own answer is there.
@@ -125,8 +127,7 @@ void main() {
     expect(find.textContaining(AgyText.engineAgentPath), findsNothing, reason: 'no argv dump in the sheet');
 
     await tester.pumpWidget(const SizedBox());
-    await agy.close();
-  });
+  }, timeout: _budget);
 
   testWidgets('an empty sentence still says something true', (WidgetTester tester) async {
     usePhoneView(tester);
@@ -145,6 +146,5 @@ void main() {
     expect(find.text(AgyText.turnFailed), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
-    await agy.close();
-  });
+  }, timeout: _budget);
 }
