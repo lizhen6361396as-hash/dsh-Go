@@ -38,6 +38,10 @@ class _Host implements AgyTransport {
   bool running = false;
   String? hostSession;
 
+  /// What `status` reports for the turn on this host (F2 drives a host that is mid-turn).
+  String? hostTurn;
+  int? hostTurnId;
+
   @override
   Stream<AgyJson> get events => _events.stream;
 
@@ -64,8 +68,8 @@ class _Host implements AgyTransport {
         'ok': true,
         'state': running ? 'running' : 'stopped',
         if (running && hostSession != null) 'sessionId': hostSession,
-        if (replies['turn'] != null) 'turn': replies['turn'],
-        if (replies['turnId'] != null) 'turnId': replies['turnId'],
+        if (hostTurn != null) 'turn': hostTurn,
+        if (hostTurnId != null) 'turnId': hostTurnId,
       };
     }
     return <String, Object?>{'ok': true};
@@ -168,23 +172,23 @@ void main() {
 
   test('F2: a turn adopted from the host is closed when the child dies', () async {
     final _Host host = await started();
-    host.replies['turn'] = 'prompting';
-    host.replies['turnId'] = 4;
+    host.hostTurn = 'prompting';
+    host.hostTurnId = 4;
     final AgyController controller = AgyController(transport: host);
     await controller.open();
     expect(controller.turnOpen, isTrue, reason: 'opening on a host mid-turn shows the turn');
     expect(controller.canSend, isFalse);
 
     // The child dies while this page holds no prompt call — only `status` can tell it.
-    host.replies.remove('turn');
-    host.replies.remove('turnId');
+    host.hostTurn = null;
+    host.hostTurnId = null;
     host.running = false;
     await controller.syncStatus();
     expect(controller.turnOpen, isFalse, reason: 'no child, no turn: nothing could ever settle it');
     expect(controller.stopping, isFalse);
 
     // And the page is usable again once the engine comes back, on the same conversation.
-    host.replies['turn'] = 'idle';
+    host.hostTurn = 'idle';
     await controller.start();
     expect(controller.phase, AgyPhase.ready, reason: 'a dead turn may not lock the composer for ever');
     host.heldPrompt = Completer<AgyJson>();

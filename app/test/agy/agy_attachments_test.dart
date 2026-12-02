@@ -12,6 +12,7 @@ import 'dart:typed_data';
 import 'package:dsh_app/agy/agy_attachments.dart';
 import 'package:dsh_app/state/attachments.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 /// 1×1 transparent PNG.
