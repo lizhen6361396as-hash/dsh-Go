@@ -61,6 +61,11 @@ class AgyEngineBar extends StatelessWidget {
     AgyPhase.connecting || AgyPhase.stopped => false,
   };
 
+  /// Whether the bar draws anything at all: the same rule [build] uses, so the page
+  /// can place its own gap exactly when there is a bar to separate the composer
+  /// from (and never leave 8dp of blank space on a healthy page).
+  static bool neededFor(AgyController agy) => _needed(agy);
+
   static bool _needed(AgyController agy) =>
       _danger(agy) ||
       switch (agy.phase) {
