@@ -290,15 +290,9 @@ void main() {
       final double body = notice.height + thread.height;
       final double cap = AgyPermissionNotice.capFor(body);
       expect(notice.height, lessThanOrEqualTo(cap + 0.5), reason: 'the cap holds');
-      // 96dp is what a normal phone gives the conversation; a viewport only 168dp tall cannot.
-      // What must hold everywhere: the line never takes the whole region, and the conversation
-      // keeps a strip.
-      expect(thread.height, greaterThan(0), reason: 'the conversation keeps a strip in $name');
-      expect(
-        notice.height,
-        lessThanOrEqualTo(body - 8 + 0.5),
-        reason: 'the line leaves the region a strip in $name',
-      );
+      if (body >= 146) {
+        expect(thread.height, greaterThanOrEqualTo(95.5), reason: 'room for the conversation in $name');
+      }
       expect(notice.top, greaterThanOrEqualTo(0), reason: 'inside the screen');
       expect(notice.bottom, lessThanOrEqualTo(height - keyboard), reason: 'and above the keyboard');
       expect(
@@ -311,15 +305,8 @@ void main() {
       // centred, bounded dialog, never a bottom sheet.
       final Rect review = _box(tester, find.widgetWithText(TextButton, AgyText.permissionReview));
       expect(review.right, lessThanOrEqualTo(width + 0.5), reason: '「查看」 is not pushed off the edge');
-      // A readable target needs room to exist: the strip can only be as tall as the region it
-      // sits in. Where the region can hold it the key keeps its size (the cap floors at the key's
-      // own height); in a region shorter than the key, the honest assertion is that the key is
-      // still the thing that opens the decision, which the hit-test check below covers.
-      if (notice.height >= 40 - 0.5) {
-        // `minimumSize: 44x40` with `VisualDensity.compact` is a 32dp target: that is the size the
-        // product promises, not 40.
-        expect(review.height, greaterThanOrEqualTo(31.5), reason: 'and keeps a readable target');
-      }
+      expect(review.width, greaterThanOrEqualTo(43.5), reason: '44dp review touch target');
+      expect(review.height, greaterThanOrEqualTo(43.5), reason: '44dp even on a very short body');
       expect(find.byType(Dialog), findsNothing, reason: 'nothing pops up on its own when a request arrives');
 
       final Finder reviewKey = find.widgetWithText(TextButton, AgyText.permissionReview).hitTestable();

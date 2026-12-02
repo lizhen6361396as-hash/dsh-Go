@@ -486,7 +486,9 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     // page's own column overflows.
     const double headerReserve = 96;
     const double minBody = 64;
-    final double budget = usable - headerReserve - minBody;
+    // Give a pending review first claim on room the composer can scroll out of.
+    final double reviewReserve = _agy.pendingPermissions.isEmpty ? 0 : AgyPermissionNotice.reviewTarget;
+    final double budget = usable - headerReserve - minBody - reviewReserve;
     return budget < 0 ? 0 : budget;
   }
 

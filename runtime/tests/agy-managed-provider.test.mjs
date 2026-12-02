@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 
 const prefix = process.env.DSH_TEST_PREFIX ?? process.env.DSH_PREFIX;
-const options = { skip: !prefix && 'prepared DSH 0.2.2-rc.5 prefix required' };
+const version = prefix && JSON.parse(readFileSync(resolve(prefix,
+  'node_modules/@deepseek-ai/dsh/package.json'), 'utf8')).version;
+if (process.env.DSH_REQUIRE_RC5_GUARD === '1') assert.equal(version, '0.2.2-rc.5');
+const options = { skip: version !== '0.2.2-rc.5' && 'prepared DSH 0.2.2-rc.5 prefix required' };
 const namespace = 'llm-pi-ai';
 const blocked = /requires its official client/;
 const model = 'test-model';

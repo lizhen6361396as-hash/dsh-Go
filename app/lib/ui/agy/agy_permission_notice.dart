@@ -56,42 +56,16 @@ class AgyPermissionNotice extends StatefulWidget {
   /// [LayoutBuilder]). Null: fall back to [maxHeightOf] for a standalone use.
   final double? maxHeight;
 
-  /// The cap for a body region of [body] logical pixels — the height the page really has
-  /// between its header and its composer (a multi-line field, an attachment tray and the
-  /// keyboard all take from it before this line sees a pixel).
-  ///
-  /// A third of it, floored so the line is never crushed, topped so it never becomes a
-  /// panel — and never more than the region can give while leaving [minTranscript] for the
-  /// conversation, so this line structurally cannot push the transcript off screen even on
-  /// a landscape phone with the keyboard up. Content inside scrolls at whatever cap is left.
-  /// The line's cap inside a body of [body] logical pixels.
-  ///
-  /// The 96dp kept for the transcript is **best effort**: it holds while there is room for it
-  /// (`body >= 120`), and on a body too small for both the line and that reservation the line
-  /// shrinks to a readable 24dp sliver instead of claiming a guarantee it cannot keep.
+  static const double reviewTarget = 44;
+  static const double _transcriptGap = 6;
+
+  /// Cap the notice for the space between the header and composer. Keep 96dp
+  /// for the transcript where possible, and give the review target priority
+  /// if the available space is too short.
   static double capFor(double body) {
-    if (body <= 0) return 0;
-    const double minTranscript = 96;
-    final double third = body * 0.32;
-    final double wanted = third < 44 ? 44 : (third > 200 ? 200 : third);
-    final double room = body - minTranscript;
-    final double cap = wanted < room ? wanted : room;
-    // Never more than the region itself. A landscape phone with the keyboard up can leave
-    // twenty-odd logical pixels between the header and the composer; a cap above that would
-    // overflow the page instead of shrinking the line (the line itself scrolls, so it can
-    // live — or vanish — at any height).
-    final double ceiling = body - 8;
-    if (ceiling <= 0) return 0;
-    if (cap > ceiling) {
-      // A region this short cannot hold both the line and a strip of conversation. The line still
-      // gets the height its own key needs (a 24dp key is not reachable), because an unreachable
-      // decision is worse than a conversation temporarily reduced to its floor; the transcript's
-      // Expanded simply takes what is left.
-      final double keyFloor = body < 44 ? body : 44;
-      return ceiling < keyFloor ? keyFloor : ceiling;
-    }
-    if (cap >= 24) return cap;
-    return ceiling < 24 ? ceiling : 24;
+    const double minNotice = reviewTarget + _transcriptGap;
+    final double available = (body - 96).clamp(minNotice, 200.0).toDouble();
+    return (body * 0.32).clamp(minNotice, available).toDouble();
   }
 
   /// The tallest this line may get, from the space actually left on screen: what the
@@ -102,7 +76,7 @@ class AgyPermissionNotice extends StatefulWidget {
     final MediaQueryData media = MediaQuery.of(context);
     final double left = media.size.height - media.viewInsets.bottom - media.padding.top;
     final double cap = left * 0.32;
-    return cap < 44 ? 44 : (cap > 200 ? 200 : cap);
+    return cap.clamp(reviewTarget + _transcriptGap, 200.0).toDouble();
   }
 
   @override
@@ -202,7 +176,7 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
           maxHeight: widget.maxHeight ?? AgyPermissionNotice.maxHeightOf(context),
         ),
         child: Padding(
-          padding: const EdgeInsets.only(bottom: 6),
+          padding: const EdgeInsets.only(bottom: AgyPermissionNotice._transcriptGap),
           child: DecoratedBox(
             decoration: ShapeDecoration(
               color: Color.alphaBlend(dsh.warningContainer.withValues(alpha: 0.55), theme.colorScheme.surface),
@@ -258,10 +232,10 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
                   TextButton(
                     onPressed: () => unawaited(_open()),
                     style: TextButton.styleFrom(
-                      minimumSize: const Size(44, 40),
+                      minimumSize: const Size.square(AgyPermissionNotice.reviewTarget),
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
+                      visualDensity: VisualDensity.standard,
                       shape: const StadiumBorder(),
                       textStyle: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
                     ),
