@@ -403,9 +403,13 @@ class _RequestRowState extends State<_RequestRow> {
     final bool expired = request.expiredAt(now);
     final AgyPermissionOption? allow = request.allowOnce;
     final AgyPermissionOption? reject = request.rejectOnce;
-    final String title = _reviewText(request.toolName) ?? agyPermissionAction(request);
+    final String action = agyPermissionAction(request);
+    final String title = _reviewText(request.toolName) ?? action;
     final String? detail = _reviewText(request.detail);
     final String? target = detail?.trim() == title.trim() ? null : detail;
+    // Native requests can put the command or path in the title without a separate detail.
+    final bool showTitlePreview = !_expanded && target == null;
+    final String heading = showTitlePreview ? title.replaceAll(RegExp(r'\s+'), ' ').trim() : action;
     final String? clock = _clockLabel(_remainingMs(request, now));
     final bool english = AppLocale.isEnglish;
     final String toggleLabel = _expanded
@@ -420,8 +424,8 @@ class _RequestRowState extends State<_RequestRow> {
             children: <Widget>[
               Expanded(
                 child: Text(
-                  agyPermissionAction(request),
-                  maxLines: 1,
+                  heading,
+                  maxLines: showTitlePreview ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
                 ),

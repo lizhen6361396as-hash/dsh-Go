@@ -309,6 +309,32 @@ void main() {
     await _teardown(tester, agy);
   });
 
+  testWidgets('a native title-only request previews its operation before approval', (WidgetTester tester) async {
+    _shortPhone(tester);
+    final _Host host = _Host();
+    final AgyController agy = AgyController(transport: host);
+    await agy.open();
+    await tester.pumpWidget(_standalone(agy));
+
+    const String title = 'git diff --stat -- packages/app/lib/ui/agy/approval.dart';
+    const String id = 'host:1:native';
+    final AgyJson event = _permission(id, title: title);
+    (event['toolCall'] as AgyJson)['kind'] = 'execute';
+    host.emit(event);
+    await _settle(tester);
+    await _openSheet(tester);
+
+    final Finder row = find.byKey(const ValueKey<String>('agy-permission-host:1:native'));
+    final Finder preview = find.descendant(of: row, matching: find.text(title));
+    final Finder allow = find.descendant(of: row, matching: find.text(AgyText.permissionAllowOnce));
+    expect(preview.hitTestable(), findsOneWidget);
+    expect(tester.widget<Text>(preview).maxLines, 2);
+    expect(tester.getTopLeft(preview).dy, lessThan(tester.getTopLeft(allow).dy));
+    expect(host.answers, isEmpty);
+
+    await _teardown(tester, agy);
+  });
+
   testWidgets('a deadline that passed says so and offers no key', (WidgetTester tester) async {
     _shortPhone(tester);
     final _Host host = _Host();
