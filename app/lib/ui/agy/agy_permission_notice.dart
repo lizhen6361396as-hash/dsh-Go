@@ -29,6 +29,7 @@ import '../../agy/agy_controller.dart';
 import '../../agy/agy_permission_queue.dart';
 import '../../agy/agy_text.dart';
 import '../../agy/agy_wire.dart';
+import '../../l10n/l10n.dart' show AppLocale;
 import '../theme/app_icons.dart';
 import '../theme/shapes.dart';
 import '../theme/theme.dart';
@@ -379,7 +380,7 @@ class _PermissionDialogState extends State<_PermissionDialog> {
   }
 }
 
-class _RequestRow extends StatelessWidget {
+class _RequestRow extends StatefulWidget {
   const _RequestRow({super.key, required this.request, required this.now, required this.onAnswer});
 
   final AgyPermissionEvent request;
@@ -387,15 +388,29 @@ class _RequestRow extends StatelessWidget {
   final void Function(String requestId, String optionId) onAnswer;
 
   @override
+  State<_RequestRow> createState() => _RequestRowState();
+}
+
+class _RequestRowState extends State<_RequestRow> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
+    final AgyPermissionEvent request = widget.request;
+    final DateTime now = widget.now;
     final ThemeData theme = Theme.of(context);
     final DshColors dsh = DshColors.of(context);
     final bool expired = request.expiredAt(now);
     final AgyPermissionOption? allow = request.allowOnce;
     final AgyPermissionOption? reject = request.rejectOnce;
-    final bool enabled = !expired && request.hasOneTimeChoice;
-    final String? target = agyPermissionTarget(request);
+    final String title = _reviewText(request.toolName) ?? agyPermissionAction(request);
+    final String? detail = _reviewText(request.detail);
+    final String? target = detail?.trim() == title.trim() ? null : detail;
     final String? clock = _clockLabel(_remainingMs(request, now));
+    final bool english = AppLocale.isEnglish;
+    final String toggleLabel = _expanded
+        ? (english ? 'Hide operation details' : '收起操作详情')
+        : (english ? 'Show operation details' : '展开操作详情');
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.md),
       child: Column(
@@ -422,14 +437,43 @@ class _RequestRow extends StatelessWidget {
                 ),
             ],
           ),
-          if (target != null)
+          if (!_expanded && target != null)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
-                target,
+                target.replaceAll(RegExp(r'\s+'), ' '),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary, height: 1.4),
+                style: theme.textTheme.bodySmall?.copyWith(color: dsh.textSecondary, height: 1.4),
+              ),
+            ),
+          Semantics(
+            expanded: _expanded,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _expanded = !_expanded),
+              icon: Icon(_expanded ? AppIcons.collapse : AppIcons.expand, size: 16),
+              label: Text(toggleLabel),
+            ),
+          ),
+          if (_expanded)
+            DecoratedBox(
+              decoration: ShapeDecoration(color: dsh.codeWellBg, shape: Squircle.border(AppShape.md)),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.sm),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    _ReviewField(label: english ? 'Operation' : '操作', value: title),
+                    const SizedBox(height: AppSpace.sm),
+                    if (target != null)
+                      _ReviewField(label: english ? 'Target or details' : '目标或详情', value: target)
+                    else
+                      Text(
+                        english ? 'No additional target or details were provided.' : '授权请求未附其他目标或详情。',
+                        style: theme.textTheme.bodySmall?.copyWith(color: dsh.textSecondary),
+                      ),
+                  ],
+                ),
               ),
             ),
           const SizedBox(height: AppSpace.sm),
@@ -443,7 +487,7 @@ class _RequestRow extends StatelessWidget {
                 if (reject case final AgyPermissionOption option)
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: enabled ? () => onAnswer(request.requestId, option.optionId) : null,
+                      onPressed: () => widget.onAnswer(request.requestId, option.optionId),
                       child: Text(option.label ?? AgyText.permissionReject),
                     ),
                   ),
@@ -451,7 +495,7 @@ class _RequestRow extends StatelessWidget {
                 if (allow case final AgyPermissionOption option)
                   Expanded(
                     child: FilledButton(
-                      onPressed: enabled ? () => onAnswer(request.requestId, option.optionId) : null,
+                      onPressed: () => widget.onAnswer(request.requestId, option.optionId),
                       child: Text(option.label ?? AgyText.permissionAllowOnce),
                     ),
                   ),
@@ -461,6 +505,44 @@ class _RequestRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ReviewField extends StatelessWidget {
+  const _ReviewField({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final DshColors dsh = DshColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(label, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: dsh.codeWellFg)),
+        const SizedBox(height: 2),
+        Text(value, style: AppType.monoSmall(color: dsh.codeWellFg)),
+      ],
+    );
+  }
+}
+
+// Limit the review to the permission event's title and optional summary. The host
+// may omit the summary, so never look up raw tool arguments or results as a fallback.
+// Preserve line breaks for command review and make control characters visible.
+String? _reviewText(String? raw) {
+  if (raw == null) return null;
+  const int charLimit = 1024;
+  const int lineLimit = 16;
+  final List<int> prefix = raw.runes.take(charLimit + 1).toList();
+  final String text = String.fromCharCodes(prefix.take(charLimit))
+      .replaceAll('\r\n', '\n')
+      .replaceAll(RegExp(r'[\x00-\x08\x0B-\x1F\x7F-\x9F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]'), '�');
+  final List<String> lines = text.split('\n');
+  if (prefix.length > charLimit || lines.length > lineLimit) {
+    return '${lines.take(lineLimit).join('\n')}…';
+  }
+  return text.trim().isEmpty ? null : text;
 }
 
 /// Milliseconds left for one request; null when the host published no deadline.
