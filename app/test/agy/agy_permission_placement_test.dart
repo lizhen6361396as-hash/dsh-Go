@@ -123,6 +123,11 @@ Future<void> _askPermission(WidgetTester tester, _Host host, {String id = 'host:
 
 Rect _box(WidgetTester tester, Finder finder) => tester.getRect(finder);
 
+/// The dialog's own bounded panel: [Dialog] answers with the route's full-screen box (its
+/// insetPadding lives inside it), so geometry has to be measured on its bounded child.
+Finder _dialogPanel() =>
+    find.descendant(of: find.byType(Dialog), matching: find.byType(ConstrainedBox)).first;
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
@@ -141,7 +146,9 @@ void main() {
     expect(notice.height, greaterThan(0), reason: 'the line is on screen');
     expect(notice.top, greaterThan(header.top), reason: 'below the chat header');
     expect(notice.bottom, lessThanOrEqualTo(thread.top + 0.5), reason: 'and above the transcript');
-    expect(thread.bottom, lessThan(quietThread.bottom), reason: 'the transcript is what gets shorter');
+    // The bottom edge stays pinned (the line takes its room from the top), so "shorter" is a
+    // height fact, not a bottom-edge fact.
+    expect(thread.height, lessThan(quietThread.height), reason: 'the transcript is what gets shorter');
     // Not an overlay: nothing modal is open, and the line is a plain child of the page.
     expect(find.byType(BottomSheet), findsNothing);
     expect(find.byType(ModalBarrier), findsNothing);
@@ -247,7 +254,7 @@ void main() {
       expect(find.text(AgyText.permissionSheetTitle), findsOneWidget, reason: 'one tap, the list is there');
       expect(find.byType(Dialog), findsOneWidget, reason: 'a centred dialog, not a bottom sheet');
       expect(find.byType(BottomSheet), findsNothing, reason: 'the bottom of the screen stays free');
-      final Rect dialog = _box(tester, find.byType(Dialog));
+      final Rect dialog = _box(tester, _dialogPanel());
       expect(dialog.center.dx, moreOrLessEquals(width / 2, epsilon: 1), reason: 'centred horizontally');
       expect(dialog.top, greaterThanOrEqualTo(16), reason: 'inset from the top, never flush (symmetric 24)');
       expect(dialog.bottom, lessThanOrEqualTo(height - keyboard), reason: 'and lifted above the keyboard');
@@ -283,7 +290,7 @@ void main() {
     await _settle(tester);
 
     expect(tester.takeException(), isNull, reason: 'nothing overflows when the body does not fit');
-    final Rect dialog = _box(tester, find.byType(Dialog));
+    final Rect dialog = _box(tester, _dialogPanel());
     expect(dialog.height, lessThanOrEqualTo((320 - 120) + 0.5), reason: 'it cannot be taller than what is left');
     // The whole body scrolls: title row is the only fixed part, so hint/footer/rows can never
     // outgrow the dialog with nowhere to go.
