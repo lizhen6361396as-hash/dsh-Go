@@ -125,9 +125,11 @@ void main() {
   });
 
   group('transitions', () {
-    test('an event moves the state and tells the listener once', () async {
+    test('an event moves the state and tells the listener once while Pi is enabled', () async {
       final _Transport transport = _Transport(initial: _switches());
-      final ProviderContainer container = ProviderContainer();
+      final ProviderContainer container = ProviderContainer(
+        overrides: [piModeAvailableProvider.overrideWithValue(true)],
+      );
       addTearDown(container.dispose);
       final EnginePolicyWatch watch = container.read(enginePolicyWatchProvider.notifier);
       final List<EnginePolicyState> seen = <EnginePolicyState>[];

@@ -478,17 +478,20 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
   /// compact by design); in a short viewport it may never claim more than what is left once the
   /// header and a readable strip of conversation are accounted for, so the page's own column cannot
   /// overflow — the block scrolls instead.
-  double _bottomBudget(BuildContext context) {
-    final MediaQueryData media = MediaQuery.of(context);
-    final double usable = media.size.height - media.viewInsets.bottom - media.padding.top;
-    // What the header may claim (two rows at a large text scale) and a readable strip of the
-    // conversation. Both are reserved here, so the block's ceiling can never be the reason the
-    // page's own column overflows.
-    const double headerReserve = 96;
-    const double minBody = 64;
-    // Give a pending review first claim on room the composer can scroll out of.
-    final double reviewReserve = _agy.pendingPermissions.isEmpty ? 0 : AgyPermissionNotice.reviewTarget;
-    final double budget = usable - headerReserve - minBody - reviewReserve;
+  ///
+  /// [usable] is the height this page really got, which is **not** `MediaQuery.size.height`: a
+  /// parent `Scaffold` with `resizeToAvoidBottomInset` shrinks the body around the keyboard and drops
+  /// `viewInsets` with it, so subtracting `viewInsets` here counted the keyboard twice. That is how a
+  /// landscape phone with the keyboard up got a ceiling 160dp too generous — and the page's own
+  /// column overflowed while this ceiling was meant to make that impossible.
+  double _bottomBudget(BuildContext context, double usable) {
+    // The header says how tall it is (a 44dp key, taller at large text) instead of a flat guess: a
+    // fixed 96dp reserve took 40dp of the composer's room in the one shape this ceiling exists for.
+    final double headerReserve = _Header.heightOf(context);
+    // What the conversation keeps: a readable strip, or — while a request waits — the pending
+    // line's own floor, since a 44dp key clipped to less is not a key a finger can hit.
+    final double minBody = _agy.pendingPermissions.isEmpty ? 64 : AgyPermissionNotice.minHeight;
+    final double budget = usable - headerReserve - minBody;
     return budget < 0 ? 0 : budget;
   }
 
@@ -500,127 +503,143 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     final List<DraftAttachment> pictures = ref.watch(agyDraftImagesProvider);
     final ThemeData theme = Theme.of(context);
     final DshColors colors = DshColors.of(context);
-    final Widget content = Column(
-      children: <Widget>[
-        SizedBox(height: MediaQuery.paddingOf(context).top),
-        _Header(
-          status: status,
-          embedded: widget.embedded,
-          modelAction: widget.modelAction,
-          onBack: () => Navigator.of(context).maybePop(),
-          onDrawer: widget.onOpenDrawer,
-          onSession: _showSessionSheet,
-          onNewSession: () => unawaited(_newSession()),
-        ),
-        Expanded(
-          // 正文区:header 与 composer 之间的全部空间。这里放一个 LayoutBuilder,授权条
-          // 的高度上限就来自「真正剩下的空间」(已扣掉键盘),而不是 MediaQuery 估算。
-          child: LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints body) => Column(
-              children: <Widget>[
-                // 待处理的授权:在布局流里,header 之下、transcript 之上 —— 不是浮层,
-                // 也不在输入条上方盖住内容。空队列时高度为 0,不占位;封顶内滚动。
-                AgyPermissionNotice(controller: _agy, maxHeight: AgyPermissionNotice.capFor(body.maxHeight)),
-                Expanded(
-                  child: Stack(
-                    children: <Widget>[
-                      _body(),
-                      // 回到底端: the chat's own key, drawn only while the newest row
-                      // is out of sight, floated just above the composer so a keyboard,
-                      // a short thread or a narrow phone never has to be handled
-                      // specially.
-                      Positioned(
-                        right: AppSpace.floatInset + 4,
-                        bottom: 8,
-                        child: _JumpToLatest(visible: _showJump, onTap: _jumpToLatest),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+    // Built here, never inside the LayoutBuilder below: `_body()` reads a provider, and a
+    // `ref.watch` in a builder runs while the frame is being laid out — after this element's own
+    // build is over, which is not a place the page may depend on a provider from.
+    final Widget transcript = _body();
+    final Widget content = LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints viewport) {
+        final double topInset = MediaQuery.paddingOf(context).top;
+        // The parent already took the keyboard out of these constraints (a `Scaffold` that resizes
+        // its body does, and drops `viewInsets` with it), so the strip this page draws for the
+        // status bar is the only inset left to hold back.
+        final double usable = viewport.hasBoundedHeight ? viewport.maxHeight - topInset : double.infinity;
+        return Column(
+          children: <Widget>[
+            SizedBox(height: topInset),
+            _Header(
+              status: status,
+              embedded: widget.embedded,
+              modelAction: widget.modelAction,
+              onBack: () => Navigator.of(context).maybePop(),
+              onDrawer: widget.onOpenDrawer,
+              onSession: _showSessionSheet,
+              onNewSession: () => unawaited(_newSession()),
             ),
-          ),
-        ),
-        // The bottom block (engine line, escalation, composer) is bounded in a short viewport: a
-        // landscape phone with the keyboard up can leave less height than the header and this block
-        // need together, and an unbounded block then overflows the page's own column. Squeezed, it
-        // scrolls bottom-aligned, so the composer is still what sits nearest the keyboard while the
-        // conversation keeps what is left.
-        //
-        // Deliberately **not** a `Flexible`: a flex sibling would take a share of the free space
-        // from the transcript even when the composer needs a fraction of it, which is exactly the
-        // blank gap this must not introduce in an ordinary portrait. It is a plain child with a
-        // ceiling, so `Expanded` below still receives everything the block does not use.
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: _bottomBudget(context)),
-          child: SingleChildScrollView(
-            reverse: true,
-            child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpace.floatInset, 4, AppSpace.floatInset, 8),
-            // Above the composer, where the chat page puts its own inline
-            // banner: the state belongs next to the thing that sends, not in a
-            // block under the header (and it draws nothing at all while agy is
-            // healthy). 启动 · 停止 · 诊断 stay reachable from the header pill.
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                AgyEngineBar(controller: _agy, sparse: _agy.transcript.items.isEmpty),
-                // The bar's own gap, placed by the page: a gap inside the bar would
-                // measure as zero against the composer.
-                if (AgyEngineBar.neededFor(_agy)) const SizedBox(height: AgyEngineBar.gap),
-                // The bounded escalation: the agent ignored the stop, so the only thing left is
-                // the person's own process stop. It is offered, never pressed automatically.
-                if (_agy.stopEscalated && _agy.turnOpen)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            AgyText.stopEscalatedHint,
-                            style: theme.textTheme.bodySmall?.copyWith(color: colors.warning),
+            Expanded(
+              // 正文区:header 与 composer 之间的全部空间。这里放一个 LayoutBuilder,授权条
+              // 的高度上限就来自「真正剩下的空间」(已扣掉键盘),而不是 MediaQuery 估算。
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints body) => Column(
+                  children: <Widget>[
+                    // 待处理的授权:在布局流里,header 之下、transcript 之上 —— 不是浮层,
+                    // 也不在输入条上方盖住内容。空队列时高度为 0,不占位;封顶内滚动。
+                    AgyPermissionNotice(controller: _agy, maxHeight: AgyPermissionNotice.capFor(body.maxHeight)),
+                    Expanded(
+                      child: Stack(
+                        children: <Widget>[
+                          transcript,
+                          // 回到底端: the chat's own key, drawn only while the newest row
+                          // is out of sight, floated just above the composer so a keyboard,
+                          // a short thread or a narrow phone never has to be handled
+                          // specially.
+                          Positioned(
+                            right: AppSpace.floatInset + 4,
+                            bottom: 8,
+                            child: _JumpToLatest(visible: _showJump, onTap: _jumpToLatest),
                           ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            // The bottom block (engine line, escalation, composer) is bounded in a short viewport: a
+            // landscape phone with the keyboard up can leave less height than the header and this block
+            // need together, and an unbounded block then overflows the page's own column. Squeezed, it
+            // scrolls bottom-aligned, so the composer is still what sits nearest the keyboard while the
+            // conversation keeps what is left.
+            //
+            // Deliberately **not** a `Flexible`: a flex sibling would take a share of the free space
+            // from the transcript even when the composer needs a fraction of it, which is exactly the
+            // blank gap this must not introduce in an ordinary portrait. It is a plain child with a
+            // ceiling, so `Expanded` below still receives everything the block does not use.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: _bottomBudget(context, usable)),
+              child: SingleChildScrollView(
+                reverse: true,
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(AppSpace.floatInset, 4, AppSpace.floatInset, 8),
+                    // Above the composer, where the chat page puts its own inline
+                    // banner: the state belongs next to the thing that sends, not in a
+                    // block under the header (and it draws nothing at all while agy is
+                    // healthy). 启动 · 停止 · 诊断 stay reachable from the header pill.
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        AgyEngineBar(controller: _agy, sparse: _agy.transcript.items.isEmpty),
+                        // The bar's own gap, placed by the page: a gap inside the bar would
+                        // measure as zero against the composer.
+                        if (AgyEngineBar.neededFor(_agy)) const SizedBox(height: AgyEngineBar.gap),
+                        // The bounded escalation: the agent ignored the stop, so the only thing left is
+                        // the person's own process stop. It is offered, never pressed automatically.
+                        if (_agy.stopEscalated && _agy.turnOpen)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    AgyText.stopEscalatedHint,
+                                    style: theme.textTheme.bodySmall?.copyWith(color: colors.warning),
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpace.sm),
+                                TextButton(
+                                  onPressed: () => unawaited(_agy.shutdown()),
+                                  child: Text(AgyText.stopAgy),
+                                ),
+                              ],
+                            ),
+                          ),
+                        // 待处理的授权:composer 正上方的一条固定提示,不在滚动区里 —— 键盘弹起、
+                        // 正在看旧消息都不会把它顶出屏幕。它只读 controller,从不自己批准。
+                        Composer(
+                          controller: _input,
+                          // The page's own state line and cards say why a send is
+                          // refused; the composer keeps its normal look and only locks.
+                          connected: true,
+                          running: _agy.streaming,
+                          // The stop key already turned busy; the composer keeps it disabled until the turn
+                          // really settles, so a second press cannot look like a second stop.
+                          stopping: _agy.stopping,
+                          busy: _agy.phase != AgyPhase.ready && _agy.phase != AgyPhase.busy,
+                          sessionReady: true,
+                          placeholder: AgyText.placeholder,
+                          maxLines: 6,
+                          keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
+                          // The three attachment sockets, used exactly as the DSH chat
+                          // uses them: the ＋ key, the tray that unfolds above the field,
+                          // and the rule that pictures make an empty field sendable.
+                          leading: const AgyAttachButton(),
+                          tray: pictures.isEmpty ? null : const AgyAttachmentStrip(),
+                          hasAttachments: pictures.isNotEmpty,
+                          onSend: _send,
+                          onStop: () => unawaited(_agy.stopTurn()),
                         ),
-                        const SizedBox(width: AppSpace.sm),
-                        TextButton(onPressed: () => unawaited(_agy.shutdown()), child: Text(AgyText.stopAgy)),
                       ],
                     ),
                   ),
-                // 待处理的授权:composer 正上方的一条固定提示,不在滚动区里 —— 键盘弹起、
-                // 正在看旧消息都不会把它顶出屏幕。它只读 controller,从不自己批准。
-                Composer(
-                  controller: _input,
-                  // The page's own state line and cards say why a send is
-                  // refused; the composer keeps its normal look and only locks.
-                  connected: true,
-                  running: _agy.streaming,
-                  // The stop key already turned busy; the composer keeps it disabled until the turn
-                  // really settles, so a second press cannot look like a second stop.
-                  stopping: _agy.stopping,
-                  busy: _agy.phase != AgyPhase.ready && _agy.phase != AgyPhase.busy,
-                  sessionReady: true,
-                  placeholder: AgyText.placeholder,
-                  maxLines: 6,
-                  keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
-                  // The three attachment sockets, used exactly as the DSH chat
-                  // uses them: the ＋ key, the tray that unfolds above the field,
-                  // and the rule that pictures make an empty field sendable.
-                  leading: const AgyAttachButton(),
-                  tray: pictures.isEmpty ? null : const AgyAttachmentStrip(),
-                  hasAttachments: pictures.isNotEmpty,
-                  onSend: _send,
-                  onStop: () => unawaited(_agy.stopTurn()),
                 ),
-              ],
+              ),
             ),
-          ),
-            ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
     // Embedded hosts draw their own page chrome, but a Material ancestor is not optional: the
     // body contains the real Composer, and a TextField without one is an assertion. Wrapping here
@@ -937,6 +956,14 @@ class _Header extends StatelessWidget {
     final double needed = scaler.scale(15) * 1.35 + scaler.scale(11) * 1.3 + 10;
     return needed < 44 ? 44 : needed;
   }
+
+  /// The height this header claims in the page's column: the tallest thing in its row (a 44dp key,
+  /// or the pill once large text makes it taller) plus its own 6dp padding on each side.
+  ///
+  /// The page reserves exactly this much when it has to divide a short viewport between the header,
+  /// the conversation and the composer. A flat number was either too little (the column overflowed)
+  /// or too much (40dp the composer needed, taken by a reserve the header never asked for).
+  static double heightOf(BuildContext context) => _pillHeight(context) + 12;
 
   @override
   Widget build(BuildContext context) {

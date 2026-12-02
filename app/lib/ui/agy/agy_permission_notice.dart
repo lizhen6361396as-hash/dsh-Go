@@ -59,11 +59,17 @@ class AgyPermissionNotice extends StatefulWidget {
   static const double reviewTarget = 44;
   static const double _transcriptGap = 6;
 
+  /// The shortest this line may ever be squeezed to: the 44dp key plus its gap against the
+  /// transcript. It is also the floor the page keeps for the conversation while a request waits —
+  /// below it the key would be clipped into something smaller than a finger, which is the one
+  /// thing this line may not become.
+  static const double minHeight = reviewTarget + _transcriptGap;
+
   /// Cap the notice for the space between the header and composer. Keep 96dp
   /// for the transcript where possible, and give the review target priority
   /// if the available space is too short.
   static double capFor(double body) {
-    const double minNotice = reviewTarget + _transcriptGap;
+    const double minNotice = minHeight;
     final double available = (body - 96).clamp(minNotice, 200.0).toDouble();
     return (body * 0.32).clamp(minNotice, available).toDouble();
   }
@@ -76,7 +82,7 @@ class AgyPermissionNotice extends StatefulWidget {
     final MediaQueryData media = MediaQuery.of(context);
     final double left = media.size.height - media.viewInsets.bottom - media.padding.top;
     final double cap = left * 0.32;
-    return cap.clamp(reviewTarget + _transcriptGap, 200.0).toDouble();
+    return cap.clamp(minHeight, 200.0).toDouble();
   }
 
   @override

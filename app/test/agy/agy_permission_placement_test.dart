@@ -15,6 +15,10 @@
 //      cap, with 「查看」 still on screen and tappable;
 //   5. what the line says is still exact: the request's own words, its id, its deadline —
 //      and answering the sheet answers **that** request only.
+//   6. the page's own column fits the viewport the parent really hands it — including the
+//      landscape phone with the keyboard up that CI measured (run 46826425179): the ceiling on
+//      the bottom block has to come from the height the page got, not from `MediaQuery`, which
+//      no longer carries the keyboard once a `Scaffold` has resized the body around it.
 //
 // Two rules this file inherits from CI experience: no `pumpAndSettle` (the line keeps a
 // one-second ticker) and no `await close()` (a fake host never settles a turn).
@@ -268,21 +272,12 @@ void main() {
     testWidgets('its height is capped and it scrolls inside the cap: $name', (WidgetTester tester) async {
       _phone(tester, width: width, height: height, keyboard: keyboard, scale: scale);
       final _Host host = _Host();
-      // In a very short viewport the page's own column can already overflow before any request
-      // exists (the captured details name `Column` in agy_chat_page.dart). That is the page's
-      // pre-existing shape, so this line is measured against it: the same errors, no new kind.
-      final List<String> pageBaseline = await _errors(tester, 'before any request ($name)', () async {
+      await _noOverflow(tester, 'before any request ($name)', () async {
         await _page(tester, host);
       });
-      final List<String> withLine = await _errors(tester, 'after the request, no dialog ($name)', () async {
+      await _noOverflow(tester, 'with a pending request ($name)', () async {
         await _askPermission(tester, host, detail: 'git status --short 与一段很长的目标描述，用来逼出换行与裁切');
       });
-      expect(
-        withLine.where((String shape) => !pageBaseline.contains(shape)),
-        isEmpty,
-        reason: 'the line adds no overflow of its own in $name '
-            '(page before: $pageBaseline / with line: $withLine)',
-      );
       final Rect notice = _box(tester, find.byType(AgyPermissionNotice));
       // The cap is the page's own: it measures the body region between the header and the
       // composer with a LayoutBuilder, so the number here is derived from that region.
@@ -295,6 +290,14 @@ void main() {
       }
       expect(notice.top, greaterThanOrEqualTo(0), reason: 'inside the screen');
       expect(notice.bottom, lessThanOrEqualTo(height - keyboard), reason: 'and above the keyboard');
+      // The ceiling exists so the *page* stays inside the viewport, and the block it bounds is
+      // what draws the composer: a composer pushed past the keyboard would be that ceiling
+      // measured wrong, not a squeezed layout.
+      expect(
+        _box(tester, find.byType(Composer)).bottom,
+        lessThanOrEqualTo(height - keyboard + 0.5),
+        reason: 'the composer stays on the screen side of the keyboard in $name',
+      );
       expect(
         find.descendant(of: find.byType(AgyPermissionNotice), matching: find.byType(SingleChildScrollView)),
         findsOneWidget,
@@ -340,6 +343,48 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }, timeout: const Timeout(Duration(minutes: 1)));
   }
+
+  // CI run 46826425179: on a 640x360 landscape phone with the keyboard up (160) the page's own
+  // `Column` overflowed by 25px with nothing pending and by 23px with a request waiting. Both
+  // shapes are pinned here at the exact numbers that were reported, not just "a short screen".
+  testWidgets('the page fits a 640x360 landscape viewport with the keyboard up', (WidgetTester tester) async {
+    const double height = 360;
+    const double keyboard = 160;
+    _phone(tester, width: 640, height: height, keyboard: keyboard);
+    final _Host host = _Host();
+    final double floor = height - keyboard;
+
+    await _noOverflow(tester, 'with nothing pending', () async {
+      await _page(tester, host);
+    });
+    // Nothing pending is still a real layout: the conversation keeps a strip and the composer
+    // ends on the keyboard side. 25px of `Column` overflow lived here.
+    expect(_box(tester, find.byKey(agyTranscriptKey)).height, greaterThan(0),
+        reason: 'the conversation keeps room above the composer');
+    expect(_box(tester, find.byType(Composer)).bottom, lessThanOrEqualTo(floor + 0.5),
+        reason: 'the composer ends above the keyboard');
+    expect(_box(tester, find.text(AgyText.title)).bottom, lessThanOrEqualTo(floor + 0.5),
+        reason: 'the header is on screen, not clipped away by the squeeze');
+
+    await _noOverflow(tester, 'with a request waiting', () async {
+      await _askPermission(tester, host, detail: 'git status --short 与一段很长的目标描述，用来逼出换行与裁切');
+    });
+
+    // The line keeps its floor — the 44dp key plus its gap — and the composer keeps what is left,
+    // so neither the page's column nor the body region overflows. 23px of overflow lived here.
+    final Rect notice = _box(tester, find.byType(AgyPermissionNotice));
+    final Rect thread = _box(tester, find.byKey(agyTranscriptKey));
+    expect(notice.height + thread.height, greaterThanOrEqualTo(AgyPermissionNotice.minHeight - 0.5),
+        reason: 'the body region keeps the line\'s floor, so its 44dp key is never clipped');
+    expect(notice.bottom, lessThanOrEqualTo(thread.top + 0.5), reason: 'and stays above the transcript');
+    expect(notice.bottom, lessThanOrEqualTo(floor), reason: 'inside the space the keyboard left');
+    expect(_box(tester, find.widgetWithText(TextButton, AgyText.permissionReview)).height,
+        greaterThanOrEqualTo(43.5), reason: 'a 44dp key at the reported size, not a clipped stub');
+    expect(_box(tester, find.byType(Composer)).bottom, lessThanOrEqualTo(floor + 0.5),
+        reason: 'the composer still ends above the keyboard');
+
+    await tester.pumpWidget(const SizedBox());
+  }, timeout: const Timeout(Duration(minutes: 1)));
 
   testWidgets('a tiny screen with large text scrolls the whole dialog body and stays centred', (
     WidgetTester tester,
