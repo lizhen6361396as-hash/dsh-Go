@@ -1,13 +1,17 @@
 package io.github.ccch1mneyyy.dsh_app.pi.lifecycle
 
 /**
- * The identity of one independent Pi host: PID, the kernel's start time for that PID, and the
- * uid that owns it.
+ * The identity of one app-managed guest host: PID, the kernel's start time for that PID, and the uid
+ * that owns it.
  *
- * A PID alone is not an identity on Android (PIDs are reused), so every record in this package
- * carries the start time and every comparison is a three-field match. This is the same notion of
- * identity the runtime's own cleanup and `PiPidRecord` use; nothing here ever signals a process
+ * A PID alone is not an identity on Android (PIDs are reused), so every record in this file carries
+ * the start time and every comparison is a three-field match. Nothing here ever signals a process
  * that does not match all three fields.
+ *
+ * Who reads this now: the **agy ACP session** (`agy.AgyAcpRecord` / `agy.AgyAcpProcess`), the runtime's
+ * cleanup (`runtime.CooperativeExemptions`), and the Pi-era record reaper
+ * ([io.github.ccch1mneyyy.dsh_app.pi.LegacyPi]) — the Pi engine itself is gone, and this file is kept
+ * because those callers' records and identities are exactly what it describes.
  */
 data class HostIdentity(val pid: Int, val startTime: String, val uid: Int) {
     val valid: Boolean
@@ -20,10 +24,10 @@ data class HostIdentity(val pid: Int, val startTime: String, val uid: Int) {
     override fun toString(): String = "$pid/$startTime/$uid"
 }
 
-/** What the app must remember about the independent host it started, and nothing else. */
+/** What the app must remember about the guest host it started, and nothing else. */
 data class HostRecord(
     val identity: HostIdentity,
-    /** Pi's own agent dir, guest-absolute (`/root/.pi/agent`): its identity home. */
+    /** The host's own agent dir, guest-absolute (Pi's was `/root/.pi/agent`): its identity home. */
     val agentDir: String,
     /** The DSH engine's state home, guest-absolute (`/root/.dsh`): it must never write here. */
     val engineHome: String,
@@ -98,6 +102,24 @@ object HostRecordCodec {
     }
 
     private val TRIGGERS = setOf(Trigger.MANUAL.wire, Trigger.AUTOMATIC.wire)
+}
+
+/**
+ * Why a guest host was started, as the record words it.
+ *
+ * Moved here with the Pi engine's removal: `agy.AgyAcpRecord` writes `manual`, and the codec below
+ * validates against these two words, so the vocabulary outlives the arbitration that used to produce
+ * all four values.
+ */
+enum class Trigger(val wire: String) {
+    MANUAL("manual"),
+    AUTOMATIC("automatic"),
+    RECOVERY("recovery"),
+    PROCESS_REPLACED("process_replaced");
+
+    companion object {
+        fun parse(value: String?): Trigger? = entries.firstOrNull { it.wire == value }
+    }
 }
 
 /**

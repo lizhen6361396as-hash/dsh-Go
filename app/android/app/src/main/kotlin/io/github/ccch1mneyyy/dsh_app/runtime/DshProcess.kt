@@ -6,8 +6,6 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneGuest
-import io.github.ccch1mneyyy.dsh_app.pi.AppModeController
-import io.github.ccch1mneyyy.dsh_app.pi.DelegationMount
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
@@ -146,13 +144,9 @@ class DshProcess(
         var authPending = !safe && authOverlay && AppAuthGuest.file(rootfs).isFile
         // On-device voice input: the recognizer's phone settings, same rule.
         var speechPending = !safe && speechOverlay && SpeechGuest.file(rootfs).isFile
-        // dsh-app: the delegation tool's overlay. Only while delegation is available (both engine
-        // switches on — otherwise the mounts are taken away), never in safe mode, and only when the
-        // files really landed: a `--patch` pointing at a missing file stops DSH.
-        val delegateOverlay = !safe && runCatching {
-            DelegationMount.writeFiles(context, rootfs, AppModeController.delegationAllowed(context))
-        }.getOrDefault(false)
-        var delegatePending = delegateOverlay && DelegationMount.file(rootfs).isFile
+        // The Pi-era delegation overlay is gone with the feature: this launch adds no `--patch` for
+        // it, so a file left in the rootfs by an older build (`/opt/dsh-app/delegate/delegate.patch.yml`)
+        // is never loaded — DSH only reads a patch that argv names, and nothing here names it.
         for (arg in launchArgv) {
             if (!bindsPlaced && arg == "/usr/bin/env") {
                 allBinds.forEach { argv += "-b"; argv += it }
@@ -173,11 +167,7 @@ class DshProcess(
                 if (withAuth != null) authPending = false
                 val withSpeech = if (speechPending) SpeechGuest.launchArg(withAuth ?: withSearch ?: withPhone ?: selected ?: arg) else null
                 if (withSpeech != null) speechPending = false
-                val withDelegate = if (delegatePending) DelegationMount.launchArg(
-                    withSpeech ?: withAuth ?: withSearch ?: withPhone ?: selected ?: arg,
-                ) else null
-                if (withDelegate != null) delegatePending = false
-                argv += expand(withDelegate ?: withSpeech ?: withAuth ?: withSearch ?: withPhone ?: selected ?: arg)
+                argv += expand(withSpeech ?: withAuth ?: withSearch ?: withPhone ?: selected ?: arg)
             }
         }
         check(!safe || profileSelected) { "safe mode: this runtime's launch command has no `dsh web` to replace" }

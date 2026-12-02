@@ -16,9 +16,10 @@ import java.nio.file.Files
  * It exists for two reasons and nothing else:
  *
  *  1. **Isolation** — the DSH engine's cleanup reaps processes inside its rootfs. This child is
- *     deliberately not part of that lifecycle, so its identity is recorded where the cleanup
- *     already looks for cooperative exemptions (`pi/delegated.child.*`). The record format is the
- *     existing `HostRecordCodec`, the validity rule is the existing fingerprint rule: an APK or
+ *     deliberately not part of that lifecycle, so its identity is recorded where the cleanup looks
+ *     for cooperative exemptions (`pi/delegated.child.agy`; the Pi-era names in that directory are no
+ *     longer read, and `pi.LegacyPi` ends the processes they name by identity). The record format is
+ *     the existing `HostRecordCodec`, the validity rule is the existing fingerprint rule: an APK or
  *     runtime upgrade, or a reset, invalidates it and the engine's normal cleanup applies again.
  *  2. **Recycling** — the record is what lets the next app start reclaim a child whose app process
  *     died without stopping it. Reclaiming means: the same pid **and** start time **and** a cmdline

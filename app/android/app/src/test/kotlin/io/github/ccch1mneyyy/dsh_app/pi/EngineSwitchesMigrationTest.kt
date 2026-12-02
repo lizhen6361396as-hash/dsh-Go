@@ -10,7 +10,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The one-way migration from v29's exclusive mode to v30's two independent switches.
+ * The one-way migration from v29's exclusive mode to v30's two switches.
+ *
+ * Still worth pinning after the Pi engine's removal: the switches are what an upgraded phone *stored*,
+ * and `piOn`/`policy`/`mode` are still read and projected so that file keeps its meaning. The words
+ * below describe the store, not a capability — nothing can run Pi any more (see `ModeStore`).
  *
  * This is the only place where getting it wrong is silent and expensive: an upgrade that turns on the
  * wrong engine starts a process the person never asked for (or, worse, hides the one they use every
