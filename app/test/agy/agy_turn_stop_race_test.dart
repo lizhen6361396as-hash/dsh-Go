@@ -162,10 +162,14 @@ void main() {
     expect(controller.pendingPermissions.map((AgyPermissionEvent r) => r.requestId), <String>[
       'r2',
     ], reason: 'the new turn keeps its own approval');
+    // The wire saw exactly one cancellation, and it is turn 1's own card: r1 belonged to the turn
+    // that stop was accepted for. r2 (the turn on screen) is not on that list and is untouched.
     expect(
-      host.calls.where((({String method, AgyJson args}) c) => c.method == 'answer'),
-      isEmpty,
-      reason: 'not one approval of the new turn was cancelled on the wire',
+      host.calls
+          .where((({String method, AgyJson args}) c) => c.method == 'answer')
+          .map((({String method, AgyJson args}) c) => c.args['requestId']),
+      <Object?>['r1'],
+      reason: 'only the stopped turn approvals are cancelled on the wire',
     );
     expect(_notices(controller), isNot(contains(AgyText.permissionCancelledNotice)));
     expect(controller.turnOpen, isTrue, reason: 'turn 2 was neither settled nor escalated');

@@ -26,9 +26,13 @@ class _FakeTransport implements AgyTransport {
   bool running = false;
   String? hostSession;
 
+  /// A turn whose answer has not arrived yet: the fake keeps the call open instead of answering.
+  Completer<AgyJson>? heldPrompt;
+
   @override
   Future<AgyJson> call(String method, [AgyJson arguments = const <String, Object?>{}]) async {
     calls.add((method: method, args: arguments));
+    if (method == 'prompt' && heldPrompt != null) return heldPrompt!.future;
     if (method == 'start') running = true;
     if (method == 'stop') {
       running = false;
@@ -56,10 +60,7 @@ class _FakeTransport implements AgyTransport {
   }
 }
 
-AgyJson _step(String kind, String text) => <String, Object?>{
-  'sessionUpdate': kind,
-  'text': text,
-};
+AgyJson _step(String kind, String text) => <String, Object?>{'sessionUpdate': kind, 'text': text};
 
 AgyJson _toolStep(String id, String title, String status) => <String, Object?>{
   'sessionUpdate': 'tool_call',
@@ -138,10 +139,7 @@ void main() {
     // Settled at return: the caller never sees a half-arrived conversation.
     expect(controller.transcript.items, hasLength(3));
     expect(controller.transcript.items.whereType<UserChatItem>().first.text, '那我们先看 ACP');
-    expect(
-      controller.transcript.items.whereType<AssistantChatItem>().first.text,
-      contains('好的，我来解释。'),
-    );
+    expect(controller.transcript.items.whereType<AssistantChatItem>().first.text, contains('好的，我来解释。'));
     expect(controller.replayCount, 4);
     expect(controller.replayDropped, 0);
     expect(controller.replayTruncated, isFalse);
@@ -166,9 +164,7 @@ void main() {
   });
 
   test('an answer without a replay payload still reopens, with an empty conversation', () async {
-    final _FakeTransport transport = ready(
-      load: <String, Object?>{'ok': true, 'sessionId': 'old-session'},
-    );
+    final _FakeTransport transport = ready(load: <String, Object?>{'ok': true, 'sessionId': 'old-session'});
     final AgyController controller = await started(transport);
     expect(await controller.loadSession('old-session'), isTrue);
     expect(controller.transcript.items, isEmpty);
@@ -197,7 +193,7 @@ void main() {
     );
     final AgyController controller = await started(transport);
     final Completer<AgyJson> held = Completer<AgyJson>();
-    transport.replies['prompt'] = <String, Object?>{};
+    transport.heldPrompt = held;
 
     // A turn that is still running: its answer is held, so the phase stays `busy`.
     final Future<bool> turn = controller.send('跑一下');
@@ -208,6 +204,9 @@ void main() {
     expect(transport.calls.where((c) => c.method == 'loadSession'), isEmpty);
     expect(controller.transcript.items, hasLength(1), reason: 'the running turn keeps its row');
     expect(held.isCompleted, isFalse);
+
+    // The turn ends where it always ends: the agent answers the prompt that was held.
+    held.complete(<String, Object?>{'ok': true, 'stopReason': 'end_turn'});
     await turn;
   });
 
@@ -221,8 +220,7 @@ void main() {
         <String, Object?>{'mimeType': 'image/png', 'data': 'iVBORw0KGgo='},
       ],
     );
-    final ({String method, AgyJson args}) call =
-        transport.calls.firstWhere((c) => c.method == 'prompt');
+    final ({String method, AgyJson args}) call = transport.calls.firstWhere((c) => c.method == 'prompt');
     expect(call.args['text'], '看图');
     expect(call.args['images'], <Map<String, Object?>>[
       <String, Object?>{'mimeType': 'image/png', 'data': 'iVBORw0KGgo='},
@@ -236,9 +234,12 @@ void main() {
     expect(await controller.send(''), isFalse);
     expect(transport.calls.where((c) => c.method == 'prompt'), isEmpty);
     expect(
-      await controller.send('', images: <Map<String, Object?>>[
-        <String, Object?>{'mimeType': 'image/png', 'data': 'AA=='},
-      ]),
+      await controller.send(
+        '',
+        images: <Map<String, Object?>>[
+          <String, Object?>{'mimeType': 'image/png', 'data': 'AA=='},
+        ],
+      ),
       isTrue,
     );
   });
