@@ -646,19 +646,16 @@ object AgyAcpHost {
         images: List<Map<String, Any?>> = emptyList(),
     ): Map<String, Any?> {
         if (!access.canAct(token)) return notOwner()
+        if (!access.inForeground()) return failure(AgyAcpCodes.NOT_FOREGROUND, "请在前台的 agy 会话发送消息")
         val session = live ?: return notRunning()
+        if (sessionId.isNullOrBlank() || sessionId != session.client.sessionId) {
+            return invalid("会话标识与当前会话不一致")
+        }
         val prompt = text?.takeIf { it.isNotBlank() }
         // A prompt is text, or an image the agent said it accepts, or both — never nothing.
         val blocks = imageBlocks(session, images)
         if (blocks == null) return invalid("图片格式不被接受")
         if (prompt == null && blocks.isEmpty()) return invalid("提示内容为空")
-        sessionId?.takeIf { it.isNotBlank() }?.let { expected ->
-            // A prompt belongs to the session the person is looking at: a different id is refused,
-            // never redirected into whatever session happens to be current.
-            if (session.client.sessionId != null && expected != session.client.sessionId) {
-                return invalid("会话标识与当前会话不一致")
-            }
-        }
         val call = runCatching { session.client.sendPrompt(prompt ?: "", blocks) }.getOrNull()
             ?: return failure(AgyAcpCodes.STATE, "agy 无法接收提示")
         val turn = (call as? AgyCall.Ok<*>)?.value as? AgyTurn
