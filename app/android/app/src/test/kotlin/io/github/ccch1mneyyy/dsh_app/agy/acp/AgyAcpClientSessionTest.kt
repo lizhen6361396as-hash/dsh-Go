@@ -220,6 +220,16 @@ class AgyAcpClientSessionTest {
     }
 
     @Test
+    fun aPromptForAnOldSessionDoesNotReachTheAgent() {
+        harness.startAgent()
+        harness.openSession()
+        val result = harness.client.sendPrompt("hello", expectedSession = "retired-session")
+        assertTrue(result is AgyCall.Err)
+        assertNull(harness.process.clientRecordOrNull(150))
+        assertEquals(AgyAcpClient.Phase.READY, harness.client.phase)
+    }
+
+    @Test
     fun resumeWithoutTheAgentsClaimWritesNothing() {
         harness.startAgent(loadSession = false)
         val refused = harness.client.resumeSession("s1")
