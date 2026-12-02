@@ -9,4 +9,4 @@ mkdir -p "$(dirname "$OUT")"
 "$KOTLINC" "$RUNTIME/DshProcess.kt" "$RUNTIME/LogRedactor.kt" "$RUNTIME/CrashClassifier.kt" "$RUNTIME/ProotTempFiles.kt" "$RUNTIME/LaunchDiagnostics.kt" "$RUNTIME/DirectLaunch.kt" "$RUNTIME/L2sMigration.kt" "$RUNTIME/RuntimeProcessOwnership.kt" "$RUNTIME/SpeechGuest.kt" "$RUNTIME/TawcrootLaunch.kt" "$RUNTIME/TawcrootLinks.kt" \
   "$HERE/cleanup-probe/AndroidContext.kt" "$HERE/cleanup-probe/AndroidOs.kt" \
   "$HERE/cleanup-probe/AndroidProcess.kt" "$HERE/cleanup-probe/UnusedPhoneContract.kt" \
-  "$HERE/startup-probe/"*.kt -include-runtime -d "$OUT"
+  "$HERE/pi-stub/"*.kt "$HERE/startup-probe/"*.kt -include-runtime -d "$OUT"
