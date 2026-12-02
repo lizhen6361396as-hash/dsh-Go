@@ -20,7 +20,10 @@ package io.github.ccch1mneyyy.dsh_app.agy
  * chat is open cannot steal the turn.
  */
 class AgyAcpOwnership {
+    @Volatile
     private var owner: Any? = null
+
+    @Volatile
     private var foreground = false
 
     /**

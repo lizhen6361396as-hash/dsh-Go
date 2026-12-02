@@ -424,7 +424,11 @@ class AgyAcpClient(
      * it from a worker thread. Nothing is retried: a failure is returned and the turn is over —
      * except a **timeout**, which closes the wait, not the turn: see [turn].
      */
-    fun sendPrompt(text: String, images: List<JSONObject> = emptyList()): AgyCall<AgyTurn> = sessionCall {
+    fun sendPrompt(
+        text: String,
+        images: List<JSONObject> = emptyList(),
+        expectedSession: String? = null,
+    ): AgyCall<AgyTurn> = sessionCall {
         val content = ArrayList<JSONObject>()
         if (text.isNotBlank()) content.add(AcpMessages.textBlock(text))
         // Image blocks are built by the caller (see `AgyImageContent`): nothing is invented here.
@@ -436,6 +440,9 @@ class AgyAcpClient(
         if (phase == Phase.DEAD) return AgyCall.Err(AgyFailure.Transport(closedDetail()))
         if (phase != Phase.READY || open == null) {
             return AgyCall.Err(AgyFailure.State("no session is ready for a turn (phase $phase)"))
+        }
+        if (expectedSession != null && expectedSession != open) {
+            return AgyCall.Err(AgyFailure.State("the session changed before the prompt was sent"))
         }
         phase = Phase.PROMPTING
         val startedTurn = turn.begin()

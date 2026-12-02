@@ -656,7 +656,7 @@ object AgyAcpHost {
         val blocks = imageBlocks(session, images)
         if (blocks == null) return invalid("图片格式不被接受")
         if (prompt == null && blocks.isEmpty()) return invalid("提示内容为空")
-        val call = runCatching { session.client.sendPrompt(prompt ?: "", blocks) }.getOrNull()
+        val call = runCatching { session.client.sendPrompt(prompt ?: "", blocks, expectedSession = sessionId) }.getOrNull()
             ?: return failure(AgyAcpCodes.STATE, "agy 无法接收提示")
         val turn = (call as? AgyCall.Ok<*>)?.value as? AgyTurn
             ?: return failureOf(call)
