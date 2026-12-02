@@ -507,6 +507,9 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 AgyEngineBar(controller: _agy, sparse: _agy.transcript.items.isEmpty),
+                // The bar's own gap, placed by the page: a gap inside the bar would
+                // measure as zero against the composer.
+                if (AgyEngineBar.neededFor(_agy)) const SizedBox(height: AgyEngineBar.gap),
                 // The bounded escalation: the agent ignored the stop, so the only thing left is
                 // the person's own process stop. It is offered, never pressed automatically.
                 if (_agy.stopEscalated && _agy.turnOpen)

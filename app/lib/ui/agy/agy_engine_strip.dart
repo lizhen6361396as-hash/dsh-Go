@@ -113,9 +113,9 @@ class AgyEngineBar extends StatelessWidget {
     return () => unawaited(agy.refresh());
   }
 
-  /// Space above the composer: the strip belongs to that block, not to the
-  /// transcript.
-  static const double _gap = 8;
+  /// Space between the strip and the composer: the page inserts it, so the two
+  /// boxes are genuinely apart (a gap inside the bar would measure as zero).
+  static const double gap = 8;
 
   @override
   Widget build(BuildContext context) {
@@ -125,18 +125,14 @@ class AgyEngineBar extends StatelessWidget {
     final bool danger = _danger(agy);
     final String label = _primaryLabel(agy);
     final VoidCallback act = _primaryAction(agy);
-    final EdgeInsets gap = const EdgeInsets.only(bottom: _gap);
 
-    return Padding(
-      padding: gap,
-      child: _Bar(
-        message: message,
-        label: label,
-        onAct: act,
-        onDiagnostics: () => unawaited(showAgyDiagnostics(context, agy)),
-        tone: _toneOf(agy),
-        danger: danger,
-      ),
+    return _Bar(
+      message: message,
+      label: label,
+      onAct: act,
+      onDiagnostics: () => unawaited(showAgyDiagnostics(context, agy)),
+      tone: _toneOf(agy),
+      danger: danger,
     );
   }
 }

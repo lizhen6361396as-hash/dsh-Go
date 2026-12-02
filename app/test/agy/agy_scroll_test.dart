@@ -253,9 +253,9 @@ void main() {
     expect(_keyOpacity(tester), 1, reason: 'reading the top of the thread offers the key');
 
     await tester.tap(find.byIcon(AppIcons.scrollToBottom));
-    // The jump is an animation plus a fade: pump real frames instead of settling on
-    // a list that may still be growing.
-    for (int i = 0; i < 20; i++) {
+    // The jump is an animation plus a fade: pump real frames until it has landed
+    // (a list that is still laying out can end a couple of pixels short).
+    for (int i = 0; i < 60 && _gap(tester).abs() >= 0.5; i++) {
       await tester.pump(const Duration(milliseconds: 32));
     }
     expect(_gap(tester).abs(), lessThan(1), reason: 'one tap lands at the newest row');

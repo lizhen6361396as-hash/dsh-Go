@@ -159,8 +159,9 @@ void main() {
     expect(piCell.left, greaterThan(dshCell.left));
     expect(agyCell.left, greaterThan(piCell.left), reason: 'the order is DSH · Pi · agy');
 
-    // The chosen cell owns the detail block underneath: DSH first, with its own
-    // 启动 · 停止 · 重启 and no Pi or agy block on screen.
+    // The chosen cell owns the detail block underneath. The card opens on the engine
+    // the chat shows (Pi wins the tie on Android), so DSH's is one tap away.
+    await select(tester, PiText.engineDsh);
     expect(find.byType(DshEngineDetail), findsOneWidget);
     expect(find.byType(PiEngineDetail), findsNothing);
     expect(find.text('启动'), findsOneWidget, reason: 'the DSH start');
@@ -189,6 +190,7 @@ void main() {
       phase: RuntimePhase.installed,
     );
     await mode(tester, h.container, dshOn: false, piOn: true);
+    await select(tester, PiText.engineDsh);
 
     expect(capsule(tester, '启动').onTap, isNotNull, reason: 'the DSH start is live: the DSH engine is down');
     expect(capsule(tester, '停止').onTap, isNull, reason: 'nothing to stop on the DSH side');
@@ -202,6 +204,7 @@ void main() {
     // is gone (a switch that is off needs no capsules).
     final ({ProviderContainer container, RecordingRuntime runtime}) h = await pump(tester);
     await mode(tester, h.container, dshOn: true, piOn: false);
+    await select(tester, PiText.engineDsh);
 
     expect(capsule(tester, '停止').onTap, isNotNull, reason: 'the DSH engine is running');
     expect(capsule(tester, '启动').onTap, isNull, reason: 'a running engine has nothing to start');

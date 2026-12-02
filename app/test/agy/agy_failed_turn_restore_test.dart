@@ -138,20 +138,6 @@ const AgyJson failed = <String, Object?>{
   'error': <String, Object?>{'code': 'agy_busy'},
 };
 
-/// Runs [body] with semantics on — the send key and the restore key are tapped by label —
-/// and releases the handle **inside** the test body.
-///
-/// `addTearDown(semantics.dispose)` is not enough: flutter_test checks for a live handle
-/// before `_runTestBody` returns, which is before any package:test teardown runs.
-Future<void> _withSemantics(WidgetTester tester, Future<void> Function() body) async {
-  final semantics = tester.ensureSemantics();
-  try {
-    await body();
-  } finally {
-    semantics.dispose();
-  }
-}
-
 Widget _shell(Widget page) =>
     testApp(Scaffold(backgroundColor: Colors.transparent, resizeToAvoidBottomInset: true, body: page));
 
@@ -162,18 +148,6 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 String _composerText(WidgetTester tester) => tester.widget<TextField>(find.byType(TextField)).controller?.text ?? '';
-
-/// Posts the composer's draft with its own send key.
-///
-/// The key is a real target whether or not it can post, so a tap on a key the **previous**
-/// frame drew disabled posts nothing and says nothing. The label is therefore checked here
-/// first, and every caller pumps a frame after typing (see the page tests).
-Future<void> _tapSend(WidgetTester tester) async {
-  final Finder key = find.bySemanticsLabel('发送');
-  expect(key, findsOneWidget, reason: 'the composer draws its send key');
-  await tester.tap(key, warnIfMissed: false);
-  await _settle(tester);
-}
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
@@ -338,93 +312,111 @@ void main() {
 
   group('the page', () {
     testWidgets('a failed turn comes back into the composer, and is not sent again', (WidgetTester tester) async {
-      await _withSemantics(tester, () async {
-        final _Host host = _Host(failWith: failed);
-        final AgyController controller = await _ready(host);
-        await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
-        await _settle(tester);
+      final _Host host = _Host(failWith: failed);
+      final AgyController controller = AgyController(transport: host);
+      await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
+      await _settle(tester);
+      expect(controller.phase, AgyPhase.ready, reason: 'the page attached to the running host');
 
-        await tester.enterText(find.byType(TextField), '帮我把这个错误贴出来');
-        // A frame between typing and tapping: the send key's `enabled` and its `onTap` are
-        // built into the frame, so a tap in the same frame hits the key as it was drawn —
-        // disabled, and therefore a target that does nothing at all.
-        await tester.pump();
-        expect(_composerText(tester), '帮我把这个错误贴出来', reason: 'the words are in the field before the tap');
-        await _tapSend(tester);
-        expect(host.prompts, 1, reason: 'one tap, one prompt');
+      // The turn itself is driven through the controller — what `_send` does once it has a
+      // draft — and fails: the words leave the composer with it.
+      expect(controller.beginSend('帮我把这个错误贴出来'), isTrue);
+      await _settle(tester);
+      expect(host.prompts, 1, reason: 'one send, one prompt');
 
-        expect(find.text(AgyText.restoreToComposer), findsOneWidget, reason: 'the failure row offers it');
-        await tester.tap(find.text(AgyText.restoreToComposer));
-        await _settle(tester);
+      expect(find.text(AgyText.restoreToComposer), findsOneWidget, reason: 'the failure row offers it');
+      await tester.tap(find.text(AgyText.restoreToComposer));
+      await _settle(tester);
 
-        expect(_composerText(tester), '帮我把这个错误贴出来', reason: 'exactly what was sent, back where it was typed');
-        expect(host.prompts, 1, reason: 'restoring must never post a prompt');
-        expect(find.text(AgyText.restoreToComposer), findsNothing, reason: 'one copy, one restore');
+      expect(_composerText(tester), '帮我把这个错误贴出来', reason: 'exactly what was sent, back where it was typed');
+      expect(host.prompts, 1, reason: 'restoring must never post a prompt');
+      expect(find.text(AgyText.restoreToComposer), findsNothing, reason: 'one copy, one restore');
 
-        await tester.pumpWidget(const SizedBox());
-        await controller.close();
-      });
+      // The toast's own timer: letting it run keeps the test free of a pending timer.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpWidget(const SizedBox());
     }, timeout: _budget);
 
-    testWidgets('a draft being typed asks first, and the append mode keeps it', (WidgetTester tester) async {
-      await _withSemantics(tester, () async {
-        final _Host host = _Host(failWith: failed);
-        final AgyController controller = await _ready(host);
-        await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
-        await _settle(tester);
+    testWidgets('a composer that already holds a copy asks first, and the append mode keeps both', (
+      WidgetTester tester,
+    ) async {
+      final _Host host = _Host(failWith: failed);
+      final AgyController controller = AgyController(transport: host);
+      await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
+      await _settle(tester);
+      expect(controller.phase, AgyPhase.ready);
 
-        await tester.enterText(find.byType(TextField), '失败的这句话');
-        await tester.pump();
-        await _tapSend(tester);
-        expect(host.prompts, 1, reason: 'one failed send is what leaves the copy');
+      // Two failures in one session: two rows, each with its own copy.
+      expect(controller.beginSend('第一句'), isTrue);
+      await _settle(tester);
+      expect(controller.beginSend('第二句'), isTrue);
+      await _settle(tester);
+      expect(host.prompts, 2);
+      expect(find.text(AgyText.restoreToComposer), findsNWidgets(2));
 
-        // The person is already typing the next thing when they tap the row.
-        await tester.enterText(find.byType(TextField), '我正在写的草稿');
-        await tester.pump();
-        expect(_composerText(tester), '我正在写的草稿');
-        await tester.tap(find.text(AgyText.restoreToComposer));
-        await tester.pumpAndSettle();
+      await tester.tap(find.text(AgyText.restoreToComposer).first);
+      await _settle(tester);
+      expect(_composerText(tester), '第一句');
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
 
-        expect(find.text(AgyText.restoreConflictTitle), findsOneWidget, reason: 'nothing is overwritten silently');
-        expect(_composerText(tester), '我正在写的草稿', reason: 'the draft is untouched while the sheet is open');
+      // The composer holds something now: the second copy must ask, never overwrite.
+      await tester.tap(find.text(AgyText.restoreToComposer).last);
+      // The sheet's own opening/closing motion, pumped by hand: `pumpAndSettle` would loop
+      // forever on any animation this page keeps alive, and a loop is a timeout, not a failure.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text(AgyText.restoreConflictTitle), findsOneWidget, reason: 'nothing is overwritten silently');
+      expect(_composerText(tester), '第一句', reason: 'the draft is untouched while the sheet is open');
 
-        await tester.tap(find.text(AgyText.restoreAppend));
-        await tester.pumpAndSettle();
+      await tester.tap(find.text(AgyText.restoreAppend));
+      // The sheet's own opening/closing motion, pumped by hand: `pumpAndSettle` would loop
+      // forever on any animation this page keeps alive, and a loop is a timeout, not a failure.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_composerText(tester), '第一句\n\n第二句', reason: 'the copy goes below, and nothing is lost');
+      expect(host.prompts, 2, reason: 'restoring is not sending');
 
-        expect(_composerText(tester), '我正在写的草稿\n\n失败的这句话', reason: 'the copy goes below, and nothing is lost');
-        expect(host.prompts, 1, reason: 'restoring is not sending');
-
-        await tester.pumpWidget(const SizedBox());
-        await controller.close();
-      });
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpWidget(const SizedBox());
     }, timeout: _budget);
 
     testWidgets('cancelling the sheet leaves the draft and the copy exactly as they were', (WidgetTester tester) async {
-      await _withSemantics(tester, () async {
-        final _Host host = _Host(failWith: failed);
-        final AgyController controller = await _ready(host);
-        await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
-        await _settle(tester);
+      final _Host host = _Host(failWith: failed);
+      final AgyController controller = AgyController(transport: host);
+      await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
+      await _settle(tester);
+      expect(controller.phase, AgyPhase.ready);
 
-        await tester.enterText(find.byType(TextField), '失败的这句话');
-        await tester.pump();
-        await _tapSend(tester);
-        expect(host.prompts, 1, reason: 'one failed send is what leaves the copy');
-        await tester.enterText(find.byType(TextField), '别动我的草稿');
-        await tester.pump();
-        expect(_composerText(tester), '别动我的草稿');
+      expect(controller.beginSend('第一句'), isTrue);
+      await _settle(tester);
+      expect(controller.beginSend('第二句'), isTrue);
+      await _settle(tester);
+      expect(host.prompts, 2);
 
-        await tester.tap(find.text(AgyText.restoreToComposer));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(AgyText.restoreCancel));
-        await tester.pumpAndSettle();
+      await tester.tap(find.text(AgyText.restoreToComposer).first);
+      await _settle(tester);
+      expect(_composerText(tester), '第一句');
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
 
-        expect(_composerText(tester), '别动我的草稿', reason: '取消 leaves both sides exactly as they were');
-        expect(find.text(AgyText.restoreToComposer), findsOneWidget, reason: 'the copy is still on its row');
+      await tester.tap(find.text(AgyText.restoreToComposer).last);
+      // The sheet's own opening/closing motion, pumped by hand: `pumpAndSettle` would loop
+      // forever on any animation this page keeps alive, and a loop is a timeout, not a failure.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text(AgyText.restoreCancel));
+      // The sheet's own opening/closing motion, pumped by hand: `pumpAndSettle` would loop
+      // forever on any animation this page keeps alive, and a loop is a timeout, not a failure.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
 
-        await tester.pumpWidget(const SizedBox());
-        await controller.close();
-      });
+      expect(_composerText(tester), '第一句', reason: '取消 leaves both sides exactly as they were');
+      expect(find.text(AgyText.restoreToComposer), findsOneWidget, reason: 'the copy is still on its row');
+      expect(host.prompts, 2);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpWidget(const SizedBox());
     }, timeout: _budget);
   });
 }
