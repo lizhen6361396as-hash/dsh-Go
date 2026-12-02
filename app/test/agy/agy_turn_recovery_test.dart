@@ -143,10 +143,12 @@ void main() {
     expect(controller.canSend, isFalse);
     expect(host.count('stop'), 0, reason: 'nothing is killed automatically');
 
-    // A late answer still settles it, and the escalation goes with the turn.
+    // An `idle` that arrives while our own prompt call is still out is not the end of the turn:
+    // that call's return is. The offered process stop therefore stands until then — it is not the
+    // page's place to withdraw it on a state event alone.
     host.turn('idle', stopReason: 'cancelled');
     await _tick();
-    expect(controller.stopEscalated, isFalse, reason: 'a prompt call is still out; it settles the turn');
+    expect(controller.stopEscalated, isTrue, reason: 'the escalation goes with the turn, not the event');
 
     host.prompt!.complete(<String, Object?>{'ok': true, 'stopReason': 'cancelled'});
     await _tick();
@@ -198,7 +200,10 @@ void main() {
     host.prompt = Completer<AgyJson>();
     controller.beginSend('第一轮');
     await _tick();
-    host.prompt!.complete(<String, Object?>{'ok': false, 'error': <String, Object?>{'code': 'agy_timeout'}});
+    host.prompt!.complete(<String, Object?>{
+      'ok': false,
+      'error': <String, Object?>{'code': 'agy_timeout'},
+    });
     await _tick();
     host.turn('idle', turnId: 1, stopReason: 'cancelled');
     await _tick();
@@ -210,7 +215,10 @@ void main() {
     await _tick();
     host.turn('prompting', turnId: 2);
     await _tick();
-    host.prompt!.complete(<String, Object?>{'ok': false, 'error': <String, Object?>{'code': 'agy_timeout'}});
+    host.prompt!.complete(<String, Object?>{
+      'ok': false,
+      'error': <String, Object?>{'code': 'agy_timeout'},
+    });
     await _tick();
     expect(controller.turnOpen, isTrue);
 
