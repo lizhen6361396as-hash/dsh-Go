@@ -220,6 +220,14 @@ void main() {
       moreOrLessEquals(noticeHeight, epsilon: 1),
       reason: 'exactly what the line needs, and not a pixel more',
     );
+    // The bounded bottom block must not reserve space it does not use: on a healthy portrait the
+    // composer still sits on the viewport floor and the transcript still meets it.
+    final Size viewport = tester.view.physicalSize / tester.view.devicePixelRatio;
+    expect(
+      afterComposer.bottom,
+      moreOrLessEquals(viewport.height - 24, epsilon: 2),
+      reason: 'the composer sits on the floor of the screen, no reserved gap below it',
+    );
     expect(afterThread.bottom, moreOrLessEquals(thread.bottom, epsilon: 0.5), reason: 'the bottom edge is pinned');
 
     await tester.pumpWidget(const SizedBox());
@@ -282,7 +290,15 @@ void main() {
       final double body = notice.height + thread.height;
       final double cap = AgyPermissionNotice.capFor(body);
       expect(notice.height, lessThanOrEqualTo(cap + 0.5), reason: 'the cap holds');
-      expect(thread.height, greaterThanOrEqualTo(96 - 0.5), reason: 'the conversation keeps its room');
+      // 96dp is what a normal phone gives the conversation; a viewport only 168dp tall cannot.
+      // What must hold everywhere: the line never takes the whole region, and the conversation
+      // keeps a strip.
+      expect(thread.height, greaterThan(0), reason: 'the conversation keeps a strip in $name');
+      expect(
+        notice.height,
+        lessThanOrEqualTo(body - 8 + 0.5),
+        reason: 'the line leaves the region a strip in $name',
+      );
       expect(notice.top, greaterThanOrEqualTo(0), reason: 'inside the screen');
       expect(notice.bottom, lessThanOrEqualTo(height - keyboard), reason: 'and above the keyboard');
       expect(

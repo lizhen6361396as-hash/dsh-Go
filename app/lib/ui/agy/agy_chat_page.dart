@@ -480,8 +480,12 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
   double _bottomBudget(BuildContext context) {
     final MediaQueryData media = MediaQuery.of(context);
     final double usable = media.size.height - media.viewInsets.bottom - media.padding.top;
+    // What the header may claim (two rows at a large text scale) and a readable strip of the
+    // conversation. Both are reserved here, so the block's ceiling can never be the reason the
+    // page's own column overflows.
+    const double headerReserve = 96;
     const double minBody = 64;
-    final double budget = usable - minBody;
+    final double budget = usable - headerReserve - minBody;
     return budget < 0 ? 0 : budget;
   }
 
@@ -538,14 +542,17 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
         // landscape phone with the keyboard up can leave less height than the header and this block
         // need together, and an unbounded block then overflows the page's own column. Squeezed, it
         // scrolls bottom-aligned, so the composer is still what sits nearest the keyboard while the
-        // conversation keeps a readable strip.
-        Flexible(
-          fit: FlexFit.loose,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: _bottomBudget(context)),
-            child: SingleChildScrollView(
-              reverse: true,
-              child: SafeArea(
+        // conversation keeps what is left.
+        //
+        // Deliberately **not** a `Flexible`: a flex sibling would take a share of the free space
+        // from the transcript even when the composer needs a fraction of it, which is exactly the
+        // blank gap this must not introduce in an ordinary portrait. It is a plain child with a
+        // ceiling, so `Expanded` below still receives everything the block does not use.
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: _bottomBudget(context)),
+          child: SingleChildScrollView(
+            reverse: true,
+            child: SafeArea(
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(AppSpace.floatInset, 4, AppSpace.floatInset, 8),
@@ -607,7 +614,6 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
               ],
             ),
           ),
-              ),
             ),
           ),
         ),
