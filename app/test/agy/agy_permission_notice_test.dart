@@ -123,7 +123,13 @@ Future<void> _teardown(WidgetTester tester, AgyController agy) async {
   agy.dispose();
 }
 
-ScrollPosition _list(WidgetTester tester) => tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+/// The transcript's own scroll position, by the page's stable key.
+///
+/// Not `Scrollable.first`: the sheet has a list of its own, and the composer keeps one behind its
+/// text field, so "the first scrollable in the tree" is a guess that only holds by accident.
+ScrollPosition _list(WidgetTester tester) => tester
+    .state<ScrollableState>(find.descendant(of: find.byKey(agyTranscriptKey), matching: find.byType(Scrollable)))
+    .position;
 
 Future<void> _turn(WidgetTester tester, AgyController agy, _Host host, String text) async {
   agy.beginSend(text);
