@@ -117,6 +117,10 @@ class AgyEngineBar extends StatelessWidget {
   /// boxes are genuinely apart (a gap inside the bar would measure as zero).
   static const double gap = 8;
 
+  /// Whether the bar draws anything for this state. The page asks before it inserts
+  /// [gap]: a healthy bar is a zero-height box, and a gap under one would be a hole.
+  static bool neededFor(AgyController agy) => _needed(agy);
+
   @override
   Widget build(BuildContext context) {
     final AgyController agy = controller;
