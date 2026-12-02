@@ -256,20 +256,25 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     _showJump.value = false;
     if (!_scroll.hasClients) return;
     final ScrollPosition position = _scroll.position;
-    if (position.maxScrollExtent - position.pixels <= 0.5) return;
+    final double target = position.maxScrollExtent;
+    if (target - position.pixels <= 0.5) return;
     unawaited(
       _scroll
           .animateTo(
-            position.maxScrollExtent,
+            target,
             duration: AppMotion.of(context, AppMotion.standard),
             curve: AppMotion.std,
           )
           .then((_) {
             if (!mounted || !_scroll.hasClients) return;
-            // The list can still be laying out (a stream appending a row, a taller
-            // line): the animation then ends a pixel or two short of the newest row.
-            // Landing on the end is the whole promise of this key, so finish the job.
             final ScrollPosition end = _scroll.position;
+            // A finger on the list interrupts the animation, and Flutter completes the
+            // future right there: the view then sits where the person put it, so this key
+            // keeps its promise only when the animation actually reached its target.
+            if ((end.pixels - target).abs() > 0.5) return;
+            // The list can still be laying out (a stream appending a row, a taller line):
+            // the animation then ends a pixel or two short of the newest row. Landing on
+            // the end is the whole promise of this key, so finish the job.
             if (end.maxScrollExtent - end.pixels > 0.5) end.jumpTo(end.maxScrollExtent);
           }),
     );
