@@ -415,6 +415,7 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
                   if (sheet.mounted) Navigator.of(sheet).pop();
                 },
               ),
+              AgyExecutionModeRow(controller: _agy),
               Text(AgyText.sessionLabel, style: theme.textTheme.titleMedium),
               const SizedBox(height: AppSpace.sm),
               Text(

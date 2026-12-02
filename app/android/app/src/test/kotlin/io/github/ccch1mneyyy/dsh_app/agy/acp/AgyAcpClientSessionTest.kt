@@ -296,6 +296,54 @@ class AgyAcpClientSessionTest {
     }
 
     @Test
+    fun modeChangesRequireTheIdleSessionAndAnExactReadback() {
+        fun catalog(current: String) = Agent.options(
+            Agent.selectOption("mode", "Mode", current, category = "mode", values = listOf(
+                "default" to "Default",
+                "plan" to "Plan",
+                "skip" to "Skip",
+            )),
+        )
+        harness.startAgent()
+        val opening = harness.async { harness.client.newSession("/test") }
+        val sessionRequest = harness.expectCall(AcpMessages.METHOD_NEW_SESSION)
+        harness.process.agentSends(Agent.resultRecord(sessionRequest, Agent.sessionNewWithOptions("s1", catalog("default"))))
+        assertTrue(opening.get(3, TimeUnit.SECONDS) is AgyCall.Ok<*>)
+        assertTrue(harness.client.setConfigOption("mode", "plan") is AgyCall.Err)
+        assertTrue(harness.client.setConfigOption("mode", "plan", "old") is AgyCall.Err)
+        assertTrue(harness.client.setConfigOption("mode", "skip", "s1") is AgyCall.Err)
+        assertTrue(harness.client.setConfigOption("mode", "auto", "s1") is AgyCall.Err)
+
+        val turn = harness.promptAsync("test")
+        val prompt = harness.expectCall(AcpMessages.METHOD_PROMPT)
+        assertTrue(harness.client.setConfigOption("mode", "plan", "s1") is AgyCall.Err)
+        harness.process.agentSends(Agent.resultRecord(prompt, Agent.promptDone("end_turn")))
+        assertTrue(turn.get(3, TimeUnit.SECONDS) is AgyCall.Ok<*>)
+
+        harness.process.agentSends(Agent.permissionRecord(500, "s1", listOf(Agent.option("once", "Allow once", "allow_once"))))
+        assertTrue(harness.waitUntil { harness.listener.permissions.size == 1 })
+        val approval = harness.listener.permissions.single()
+        assertTrue(harness.client.setConfigOption("mode", "plan", "s1") is AgyCall.Err)
+        assertNull(harness.process.clientRecordOrNull(150))
+        assertTrue(harness.client.answerPermission(approval.requestId, null, approval.generation) is AgyPermissionReply.Rejected)
+        assertEquals(500L, JSONObject(harness.process.awaitClientRecord()!!).getLong("id"))
+
+        val change = harness.async { harness.client.setConfigOption("mode", "plan", "s1") }
+        val changeRequest = harness.expectCall(AcpMessages.METHOD_SET_CONFIG_OPTION)
+        assertTrue(harness.client.newSession("/test") is AgyCall.Err)
+        assertTrue(harness.client.sendPrompt("test") is AgyCall.Err)
+        harness.process.agentSends(Agent.resultRecord(changeRequest, Agent.configOptionResult(catalog("default"))))
+        assertTrue(change.get(3, TimeUnit.SECONDS) is AgyCall.Err)
+        assertEquals("default", harness.client.configOptions().single().currentValue)
+
+        val next = harness.async { harness.client.setConfigOption("mode", "plan", "s1") }
+        val nextRequest = harness.expectCall(AcpMessages.METHOD_SET_CONFIG_OPTION)
+        harness.process.agentSends(Agent.resultRecord(nextRequest, Agent.configOptionResult(catalog("plan"))))
+        assertTrue(next.get(3, TimeUnit.SECONDS) is AgyCall.Ok<*>)
+        assertEquals("plan", harness.client.configOptions().single().currentValue)
+    }
+
+    @Test
     fun setConfigOptionSendsTheAdvertisedValueAndAdoptsTheCompleteAnswer() {
         harness.startAgent()
         val sessionId = openWithCatalog("s1")

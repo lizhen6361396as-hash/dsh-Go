@@ -706,24 +706,25 @@ object AgyAcpHost {
         val session = live ?: return notRunning()
         val option = configId?.takeIf { it.isNotBlank() } ?: return invalid("缺少配置项标识")
         val chosen = value?.takeIf { it.isNotBlank() } ?: return invalid("缺少配置项取值")
+        if (option == "mode" && !access.inForeground()) return notForeground()
         val current = session.client.sessionId
         if (current == null) return failure(AgyAcpCodes.NOT_RUNNING, "agy 还没有会话")
         // A session id that is not the live one is stale, not redirected: the choice belonged to a
         // session that is gone.
-        if (sessionId != null && sessionId.isNotBlank() && sessionId != current) {
-            return failure(AgyAcpCodes.CONFIG_STALE, "这个会话已经更换，模型没有改变")
+        if (sessionId != current) {
+            return failure(AgyAcpCodes.CONFIG_STALE, "请在当前会话中更改设置")
         }
-        val call = runCatching { session.client.setConfigOption(option, chosen) }.getOrNull()
+        val call = runCatching { session.client.setConfigOption(option, chosen, expectedSession = current) }.getOrNull()
             ?: return failure(AgyAcpCodes.STATE, "agy 当前无法更改这项设置")
         // Only the client's answer decides: on failure nothing here changes, and on success the
         // list is the one the client just adopted from the agent's own complete state.
         return when (call) {
             is AgyCall.Err -> failureOfConfig(call.failure)
-            else -> linkedMapOf(
+            is AgyCall.Ok -> linkedMapOf(
                 "ok" to true,
-                "sessionId" to session.client.sessionId,
+                "sessionId" to current,
                 "configId" to option,
-                "configOptions" to configOptionsJson(session.client.configOptions()),
+                "configOptions" to configOptionsJson(call.value),
                 "error" to null,
             )
         }

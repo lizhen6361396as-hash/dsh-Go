@@ -171,6 +171,28 @@ abstract final class AgyText {
   static String get modelBusyHint =>
       _en ? 'A turn is running. The model change applies to the next message.' : '这一轮还在生成，切换会在下一条消息生效。';
 
+  static String get executionModeTitle => _en ? 'Agent execution mode' : 'Agent 执行模式';
+  static String get executionModeHint => _en
+      ? 'agy applies its permission rules. Requests it sends still need your approval.'
+      : '由 agy 执行权限规则。它发出的授权请求仍由你逐条确认。';
+  static String get executionModeUnconfirmed => _en ? 'agy did not confirm this mode change.' : 'agy 未确认这次模式切换。';
+
+  static String executionModeLabel(String value) => switch (value) {
+    'default' => _en ? 'Default' : '默认（逐项审查）',
+    'accept-edits' => _en ? 'Accept edits' : '接受工作区编辑',
+    'auto' => _en ? 'Auto' : '自动判断',
+    'plan' => _en ? 'Plan' : '规划',
+    _ => value,
+  };
+
+  static String executionModeDescription(String value) => switch (value) {
+    'default' => _en ? 'Review edits and terminal commands.' : '审查文件修改和终端命令。',
+    'accept-edits' => _en ? 'Accept workspace edits and review terminal commands.' : '工作区编辑自动通过，终端命令仍需审查。',
+    'auto' => _en ? 'agy evaluates commands and asks about risky actions.' : '由 agy 判断命令风险，高风险操作会请求确认。',
+    'plan' => _en ? 'Explore and draft a plan before editing.' : '先探索并拟定计划，再开始编辑。',
+    _ => '',
+  };
+
   // Permission: one-time only, per request — and more than one can be pending at
   // once, because ACP never promised otherwise. The count is always the queue's.
   static String get permissionTitle => _en ? 'agy wants to run a tool' : 'agy 想运行一个工具';

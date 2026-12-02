@@ -290,6 +290,18 @@ class AgyAcpClient(
     private val threadsStarted = AtomicBoolean(false)
     private val pending = ConcurrentHashMap<Long, CompletableFuture<AcpRecord.Response>>()
     private val pendingPermissions = ConcurrentHashMap<String, PendingPermission>()
+    private val sessionCalls = java.util.concurrent.locks.ReentrantReadWriteLock()
+    private val executionModes = setOf("default", "accept-edits", "auto", "plan")
+
+    private inline fun <T> sessionCall(exclusive: Boolean = false, call: () -> AgyCall<T>): AgyCall<T> {
+        val gate = if (exclusive) sessionCalls.writeLock() else sessionCalls.readLock()
+        if (!gate.tryLock()) return AgyCall.Err(AgyFailure.State("another session operation is in progress"))
+        try {
+            return call()
+        } finally {
+            gate.unlock()
+        }
+    }
     private val events = LinkedBlockingQueue<Event>(config.maxQueuedEvents)
 
     /**
@@ -330,7 +342,7 @@ class AgyAcpClient(
         return AgyCall.Ok(info)
     }
 
-    fun newSession(cwd: String): AgyCall<String> {
+    fun newSession(cwd: String): AgyCall<String> = sessionCall {
         if (cwd.isBlank()) return AgyCall.Err(AgyFailure.State("a session needs a cwd"))
         val refusal = sessionOpenRefusal()
         if (refusal != null) return AgyCall.Err(refusal)
@@ -355,7 +367,7 @@ class AgyAcpClient(
      * the method is not probed hopefully, and this build never resumes on its own. Resuming is not
      * a turn: no prompt follows it, here or anywhere else.
      */
-    fun resumeSession(sessionId: String, cwd: String = "."): AgyCall<AgyLoadedSession> {
+    fun resumeSession(sessionId: String, cwd: String = "."): AgyCall<AgyLoadedSession> = sessionCall {
         if (!loadSessionAdvertised) {
             return AgyCall.Err(AgyFailure.State("the agent did not advertise session/load; it is not attempted"))
         }
@@ -412,7 +424,7 @@ class AgyAcpClient(
      * it from a worker thread. Nothing is retried: a failure is returned and the turn is over —
      * except a **timeout**, which closes the wait, not the turn: see [turn].
      */
-    fun sendPrompt(text: String, images: List<JSONObject> = emptyList()): AgyCall<AgyTurn> {
+    fun sendPrompt(text: String, images: List<JSONObject> = emptyList()): AgyCall<AgyTurn> = sessionCall {
         val content = ArrayList<JSONObject>()
         if (text.isNotBlank()) content.add(AcpMessages.textBlock(text))
         // Image blocks are built by the caller (see `AgyImageContent`): nothing is invented here.
@@ -514,25 +526,12 @@ class AgyAcpClient(
         }
     }
 
-    /**
-     * Changes one selector of the live session through ACP's `session/set_config_option`.
-     *
-     * The model picker is this call with `configId == "model"`; nothing here is model-specific.
-     * Two rules make the answer trustworthy:
-     *
-     *  - **Only what the agent advertised.** [configId] must be an option of this session's own
-     *    catalog and [value] must be one of that option's listed values — a typo, an old value or a
-     *    guess is refused before anything is written, so the wire never carries an invented id.
-     *  - **Only the agent's answer changes anything.** On any failure the previous catalog stays
-     *    exactly as it was and [phase] is untouched: a rejected selector change is not a broken
-     *    session, and a running turn keeps running.
-     *
-     * ACP allows a selector change while the agent is generating, so this is not gated on
-     * [Phase.PROMPTING]; the client's `control` thread issues it while the turn thread waits.
-     */
-    fun setConfigOption(configId: String, value: String): AgyCall<List<AgyConfigOption>> {
-        if (configId.isBlank()) return AgyCall.Err(AgyFailure.State("a configuration option needs an id"))
-        if (value.isBlank()) return AgyCall.Err(AgyFailure.State("a configuration option needs a value"))
+    /** Sets a supported, advertised selector. Only models may change during a turn. */
+    fun setConfigOption(
+        configId: String,
+        value: String,
+        expectedSession: String? = null,
+    ): AgyCall<List<AgyConfigOption>> = sessionCall(exclusive = configId == "mode") {
         if (phase == Phase.DEAD) return AgyCall.Err(AgyFailure.Transport(closedDetail()))
         val open = sessionId
         if (phase == Phase.NEW || open == null) {
@@ -540,6 +539,21 @@ class AgyAcpClient(
         }
         val option = configOptions.firstOrNull { it.id == configId }
             ?: return AgyCall.Err(AgyFailure.State("the session did not advertise option $configId"))
+        val isMode = configId == "mode"
+        if (isMode) {
+            if (expectedSession != open || phase != Phase.READY ||
+                turn.phase != AgyTurnMachine.Phase.IDLE || pendingPermissions.isNotEmpty()
+            ) return AgyCall.Err(AgyFailure.State("execution mode requires the current idle session without pending approvals"))
+            val current = option.currentValue
+            if (option.category != "mode" || value !in executionModes ||
+                current == null || current !in executionModes || option.valueOf(current) == null
+            ) return AgyCall.Err(AgyFailure.State("unsupported execution mode"))
+        } else if (option.id != "model" || (option.category != "model" && option.category != null)) {
+            return AgyCall.Err(AgyFailure.State("unsupported configuration selector"))
+        }
+        if (expectedSession != null && expectedSession != open) {
+            return AgyCall.Err(AgyFailure.State("the session changed before the selection was sent"))
+        }
         if (option.valueOf(value) == null) {
             return AgyCall.Err(AgyFailure.State("the session did not advertise value $value for $configId"))
         }
@@ -547,6 +561,10 @@ class AgyAcpClient(
         val reply = request(
             { id -> AcpMessages.setConfigOption(id, open, configId, value) },
             config.sessionTimeoutMs,
+            guard = if (isMode) ({
+                phase == Phase.READY && generation == stamp && pendingPermissions.isEmpty() &&
+                    configOptions.any { it === option }
+            }) else null,
         )
         val failure = reply.failure
         if (failure != null) return AgyCall.Err(failure)
@@ -557,11 +575,16 @@ class AgyAcpClient(
             return AgyCall.Err(AgyFailure.State("the session changed while the change was in flight"))
         }
         val result = reply.result
-            ?: return protocolFailure("session/set_config_option returned no result object")
+            ?: return AgyCall.Err(AgyFailure.Protocol("session/set_config_option returned no result object"))
         // The spec makes the answer the complete state, so it replaces the catalog wholesale: a
         // dependent option (a reasoning level that disappears with a model) is never left stale.
         val updated = AcpMessages.readConfigOptions(result)
-            ?: return protocolFailure("session/set_config_option returned no configOptions")
+            ?: return AgyCall.Err(AgyFailure.Protocol("session/set_config_option returned no configOptions"))
+        if (isMode && updated.none {
+            it.id == "mode" && it.category == "mode" && it.currentValue == value && it.valueOf(value) != null
+        }) {
+            return AgyCall.Err(AgyFailure.Protocol("session/set_config_option did not confirm the requested mode"))
+        }
         configOptions = updated
         return AgyCall.Ok(updated)
     }
@@ -678,11 +701,23 @@ class AgyAcpClient(
 
     // ---- requests -------------------------------------------------------------
 
-    private fun request(build: (Long) -> String, timeoutMs: Long, turnRequest: Boolean = false): Reply {
+    private fun request(
+        build: (Long) -> String,
+        timeoutMs: Long,
+        turnRequest: Boolean = false,
+        guard: (() -> Boolean)? = null,
+    ): Reply {
         val id = nextId.incrementAndGet()
         val future = CompletableFuture<AcpRecord.Response>()
         pending[id] = future
-        if (!send(build(id))) {
+        val sent = synchronized(writeLock) {
+            if (guard != null && !guard()) {
+                pending.remove(id)
+                return Reply.err(AgyFailure.State("the mode selection is no longer current"))
+            }
+            send(build(id))
+        }
+        if (!sent) {
             pending.remove(id)
             return Reply.err(AgyFailure.Transport(closedDetail()))
         }
@@ -958,7 +993,9 @@ class AgyAcpClient(
             options = prompt.options,
             durableOptions = prompt.durable.size,
         )
-        pendingPermissions[requestId] = PendingPermission(requestId, record.id, prompt, stamp)
+        synchronized(writeLock) {
+            pendingPermissions[requestId] = PendingPermission(requestId, record.id, prompt, stamp)
+        }
         schedulerOrCreate().schedule(
             Runnable { expirePermission(requestId) },
             config.permissionTimeoutMs,

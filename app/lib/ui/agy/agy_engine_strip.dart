@@ -241,6 +241,51 @@ class _StripKey extends StatelessWidget {
   }
 }
 
+/// Execution modes are advertised per session, and are picked inside the engine sheet.
+class AgyExecutionModeRow extends StatelessWidget {
+  const AgyExecutionModeRow({super.key, required this.controller});
+
+  final AgyController controller;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller,
+    builder: (BuildContext context, Widget? child) {
+      final AgyConfigOption? offered = controller.executionModeOption;
+      if (offered == null) return const SizedBox.shrink();
+      final String current = offered.currentValue!;
+      final String? error = controller.executionModeError;
+      final ThemeData theme = Theme.of(context);
+      return ExpansionTile(
+        key: const ValueKey<String>('agy-execution-mode'),
+        tilePadding: EdgeInsets.zero,
+        title: Text(AgyText.executionModeTitle),
+        subtitle: Text(AgyText.executionModeLabel(current)),
+        children: <Widget>[
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(AgyText.executionModeHint, style: theme.textTheme.bodySmall),
+          ),
+          if (controller.executionModeSwitching) const LinearProgressIndicator(),
+          if (error != null) Text(error, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+          for (final AgyConfigValue choice in controller.executionModeChoices)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(AgyText.executionModeLabel(choice.value)),
+              subtitle: Text(AgyText.executionModeDescription(choice.value)),
+              trailing: choice.value == current ? const Icon(AppIcons.selected) : null,
+              selected: choice.value == current,
+              enabled: controller.canSelectExecutionMode,
+              onTap: controller.canSelectExecutionMode
+                  ? () => unawaited(controller.selectExecutionMode(choice.value, offered: offered))
+                  : null,
+            ),
+        ],
+      );
+    },
+  );
+}
+
 /// 「诊断」: the host's own answer, as counts, booleans and a fixed vocabulary —
 /// never a raw line (a stderr line can quote a prompt or a credential).
 Future<void> showAgyDiagnostics(BuildContext context, AgyController controller) async {

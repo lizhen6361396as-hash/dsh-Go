@@ -163,6 +163,98 @@ void main() {
     return controller;
   }
 
+  group('advertised agy execution modes', () {
+    AgyJson modeAnswer({
+      String session = 's1',
+      String current = 'default',
+      List<String> values = const <String>['default', 'accept-edits', 'plan'],
+    }) => <String, Object?>{
+      'ok': true,
+      'sessionId': session,
+      'configOptions': <AgyJson>[
+        <String, Object?>{
+          'id': 'mode',
+          'name': 'Mode',
+          'category': 'mode',
+          'type': 'select',
+          'currentValue': current,
+          'options': <AgyJson>[
+            for (final String value in values) <String, Object?>{'value': value, 'name': value},
+          ],
+        },
+      ],
+    };
+
+    test('absent mode and unrelated planning/fast modes do not produce a picker', () async {
+      final AgyController noMode = await opened(transportWith());
+      expect(noMode.executionModeOption, isNull);
+      final AgyController planning = await opened(
+        transportWith(
+          newSession: modeAnswer(current: 'planning', values: <String>['planning', 'fast']),
+        ),
+      );
+      expect(planning.executionModeOption, isNull);
+    });
+
+    test('only advertised official values can be sent and only a readback changes the current choice', () async {
+      final _FakeTransport transport = transportWith(
+        newSession: modeAnswer(values: <String>['default', 'accept-edits', 'plan', 'fast']),
+      );
+      final AgyController controller = await opened(transport);
+      final AgyConfigOption offered = controller.executionModeOption!;
+      expect(controller.executionModeChoices.map((AgyConfigValue v) => v.value), <String>[
+        'default',
+        'accept-edits',
+        'plan',
+      ]);
+      expect(await controller.selectExecutionMode('auto', offered: offered), isFalse);
+      expect(await controller.selectExecutionMode('fast', offered: offered), isFalse);
+      expect(transport.calls.where((call) => call.method == 'setConfigOption'), isEmpty);
+
+      transport.configReply = Completer<AgyJson>();
+      final Future<bool> switching = controller.selectExecutionMode('accept-edits', offered: offered);
+      expect(controller.executionModeOption?.currentValue, 'default');
+      expect(controller.canSend, isFalse);
+      expect(await controller.send('blocked while switching'), isFalse);
+      expect(await controller.selectExecutionMode('plan', offered: offered), isFalse);
+      expect(transport.calls.last, (
+        method: 'setConfigOption',
+        args: <String, Object?>{'sessionId': 's1', 'configId': 'mode', 'value': 'accept-edits'},
+      ));
+      transport.configReply!.complete(modeAnswer(current: 'accept-edits'));
+      expect(await switching, isTrue);
+      expect(controller.executionModeOption?.currentValue, 'accept-edits');
+      expect(controller.canSend, isTrue);
+    });
+
+    test('a mismatched reply and a stale option from a different session cannot confirm a change', () async {
+      final _FakeTransport transport = transportWith(newSession: modeAnswer());
+      final AgyController controller = await opened(transport);
+      final AgyConfigOption offered = controller.executionModeOption!;
+      transport.replies['setConfigOption'] = modeAnswer(current: 'plan');
+      expect(await controller.selectExecutionMode('accept-edits', offered: offered), isFalse);
+      expect(controller.executionModeOption?.currentValue, 'default');
+      expect(controller.executionModeError, AgyText.executionModeUnconfirmed);
+      transport.replies['newSession'] = modeAnswer(session: 's2', values: <String>['default', 'auto']);
+      expect(await controller.newSession(), isTrue);
+      expect(controller.executionModeError, isNull);
+      expect(await controller.selectExecutionMode('accept-edits', offered: offered), isFalse);
+      expect(controller.executionModeChoices.map((AgyConfigValue v) => v.value), <String>['default', 'auto']);
+      expect(transport.calls.where((call) => call.method == 'setConfigOption'), hasLength(1));
+    });
+
+    test('a running turn prevents a mode change', () async {
+      final _FakeTransport transport = transportWith(newSession: modeAnswer())..prompt = Completer<AgyJson>();
+      final AgyController controller = await opened(transport);
+      final Future<bool> turn = controller.send('running');
+      expect(controller.canSelectExecutionMode, isFalse);
+      expect(await controller.selectExecutionMode('plan', offered: controller.executionModeOption!), isFalse);
+      expect(transport.calls.where((call) => call.method == 'setConfigOption'), isEmpty);
+      transport.prompt!.complete(<String, Object?>{'ok': true});
+      await turn;
+    });
+  });
+
   group('the catalog is the live session', () {
     test('a fresh session advertises its own models, and the picker reads them', () async {
       final _FakeTransport transport = transportWith();

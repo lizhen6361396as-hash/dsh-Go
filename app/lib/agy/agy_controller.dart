@@ -167,6 +167,8 @@ class AgyController extends ChangeNotifier {
 
   /// A `setConfigOption` call is in flight for the current selection.
   bool _modelSwitching = false;
+  Object? _executionModeRequest;
+  String? _executionModeError;
 
   /// Why the last switch did not happen, in the agent's own words when it gave any.
   String? _modelError;
@@ -291,7 +293,43 @@ class AgyController extends ChangeNotifier {
   /// The agent advertised official `session/load` (host `caps.loadSession`).
   bool get canLoadSession => _loadSessionAvailable;
 
-  bool get canSend => _phase == AgyPhase.ready && _sessionId != null;
+  bool get canSend => _phase == AgyPhase.ready && _sessionId != null && _executionModeRequest == null;
+
+  // These are the documented agy CLI execution modes. The list is a semantic
+  // filter, never a fallback catalog: ACP `category: mode` alone is only a hint.
+  static const Set<String> _agyExecutionModes = <String>{'default', 'accept-edits', 'auto', 'plan'};
+
+  static AgyConfigOption? _executionModeIn(List<AgyConfigOption> options) {
+    for (final AgyConfigOption option in options) {
+      if (option.id == 'mode' &&
+          option.category == 'mode' &&
+          _agyExecutionModes.contains(option.currentValue) &&
+          option.valueOf(option.currentValue!) != null) {
+        return option;
+      }
+    }
+    return null;
+  }
+
+  AgyConfigOption? get executionModeOption => _sessionId == null ? null : _executionModeIn(_configOptions);
+
+  List<AgyConfigValue> get executionModeChoices => <AgyConfigValue>[
+    for (final AgyConfigValue choice in executionModeOption?.options ?? const <AgyConfigValue>[])
+      if (_agyExecutionModes.contains(choice.value)) choice,
+  ];
+
+  bool get executionModeSwitching => _executionModeRequest != null;
+  String? get executionModeError => _executionModeError;
+
+  bool get canSelectExecutionMode =>
+      canSwitchSession &&
+      _phase == AgyPhase.ready &&
+      !_sessionOpening &&
+      !_sessionFailed &&
+      !_stopping &&
+      !hasPendingPermission &&
+      !_modelSwitching &&
+      executionModeOption != null;
 
   // ── the session's own selectors (the model picker) ──────────────────────────
   //
@@ -379,13 +417,15 @@ class AgyController extends ChangeNotifier {
   ///
   /// [newSession] and [loadSession] both consult it, so any entry point — the page, the session
   /// sheet, a drawer — gets the same refusal instead of a cleared transcript mid-answer.
-  bool get canSwitchSession => !_disposed && !_closing && !_turnOpen && !_turnInFlight && _phase != AgyPhase.busy;
+  bool get canSwitchSession =>
+      !_disposed && !_closing && !_turnOpen && !_turnInFlight && !executionModeSwitching && _phase != AgyPhase.busy;
 
   /// The selection the person can make right now.
   bool get canSelectModel =>
       !_disposed &&
       !_closing &&
       !_modelSwitching &&
+      !executionModeSwitching &&
       _sessionId != null &&
       modelPhase == AgyModelPhase.ready &&
       modelChoices.isNotEmpty;
@@ -744,6 +784,8 @@ class AgyController extends ChangeNotifier {
     _configAnswered = false;
     _modelSwitching = false;
     _modelError = null;
+    _executionModeRequest = null;
+    _executionModeError = null;
   }
 
   /// Adopts the selectors of **an answer that arrived**. `null` means that answer carried no
@@ -776,7 +818,7 @@ class AgyController extends ChangeNotifier {
     final String? session = _sessionId;
     if (_disposed || _closing) return false;
     if (option == null || session == null) return false;
-    if (_modelSwitching) return false;
+    if (_modelSwitching || executionModeSwitching) return false;
     if (option.valueOf(value) == null) {
       _modelError = AgyText.modelNotListed;
       notifyListeners();
@@ -831,6 +873,52 @@ class AgyController extends ChangeNotifier {
     }
   }
 
+  /// Sets one explicitly chosen execution mode through the live ACP session.
+  Future<bool> selectExecutionMode(String value, {required AgyConfigOption offered}) async {
+    final String? session = _sessionId;
+    if (session == null || !canSelectExecutionMode || !identical(offered, executionModeOption)) return false;
+    if (!_agyExecutionModes.contains(value) || offered.valueOf(value) == null) return false;
+    if (offered.currentValue == value) return true;
+
+    final Object request = Object();
+    final int op = _op;
+    final int generation = _generation;
+    bool stillCurrent() =>
+        identical(_executionModeRequest, request) &&
+        !_staleOp(op) &&
+        _sessionId == session &&
+        _generation == generation;
+
+    _executionModeRequest = request;
+    _executionModeError = null;
+    notifyListeners();
+    try {
+      final AgyCallResult result = AgyCallResult.from(
+        await transport.call('setConfigOption', <String, Object?>{
+          'sessionId': session,
+          'configId': offered.id,
+          'value': value,
+        }),
+      );
+      if (!stillCurrent()) return false;
+      final List<AgyConfigOption>? confirmed = result.configOptions;
+      if (!result.ok || confirmed == null || _executionModeIn(confirmed)?.currentValue != value) {
+        _executionModeError = AgyText.executionModeUnconfirmed;
+        return false;
+      }
+      _adoptConfigOptions(confirmed);
+      return true;
+    } on PlatformException {
+      if (stillCurrent()) _executionModeError = AgyText.executionModeUnconfirmed;
+      return false;
+    } finally {
+      if (identical(_executionModeRequest, request)) {
+        _executionModeRequest = null;
+        if (!_disposed) notifyListeners();
+      }
+    }
+  }
+
   /// A brand-new session. The page's one explicit "new session" action; it
   /// never loads old history and never re-sends it.
   Future<bool> newSession({String? cwd}) async {
@@ -847,6 +935,7 @@ class AgyController extends ChangeNotifier {
     _configOptions = const <AgyConfigOption>[];
     _configAnswered = false;
     _modelError = null;
+    _executionModeError = null;
     _replayCount = 0;
     _replayDropped = 0;
     _sessionOpening = true;
@@ -903,6 +992,7 @@ class AgyController extends ChangeNotifier {
     _configOptions = const <AgyConfigOption>[];
     _configAnswered = false;
     _modelError = null;
+    _executionModeError = null;
     _replayCount = 0;
     _replayDropped = 0;
     _sessionOpening = true;
@@ -1032,7 +1122,7 @@ class AgyController extends ChangeNotifier {
     List<Map<String, Object?>> images = const <Map<String, Object?>>[],
     List<DraftAttachment> pictures = const <DraftAttachment>[],
   ]) {
-    if (_disposed || _closing) return null;
+    if (_disposed || _closing || executionModeSwitching) return null;
     final String trimmed = text.trim();
     final String? session = _sessionId;
     // An image with no words is still a prompt; nothing at all is not.
