@@ -160,9 +160,15 @@ void main() {
       addTearDown(container.dispose);
       final List<DraftAttachment> batch = <DraftAttachment>[image('a.png', 32)];
       container.read(agySentImagesProvider.notifier).remember(7, batch);
-      expect(container.read(agySentImagesProvider)[7], same(batch));
+      // The same pictures come back in the same order (`DraftAttachment` has no value equality, so
+      // the elements themselves are compared).
+      expect(container.read(agySentImagesProvider)[7], equals(batch));
       expect(container.read(agySentImagesProvider.notifier).of(7).single.name, 'a.png');
       expect(container.read(agySentImagesProvider.notifier).of(8), isEmpty);
+      // What was sent is a copy: emptying the tray list afterwards cannot rewrite the record.
+      batch.clear();
+      expect(container.read(agySentImagesProvider).keys, contains(7));
+      expect(container.read(agySentImagesProvider.notifier).of(7), hasLength(1));
     });
 
     test('old batches are dropped so the page cannot grow without a bound', () {
