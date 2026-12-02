@@ -248,15 +248,25 @@ void main() {
     await _seed(tester, agy, host);
 
     await _at(tester, 0.1);
-    expect(_keyOpacity(tester), 1);
+    // The key fades in on one frame; tap only once it is offered.
+    await tester.pump();
+    expect(_keyOpacity(tester), 1, reason: 'reading the top of the thread offers the key');
 
     await tester.tap(find.byIcon(AppIcons.scrollToBottom));
-    await tester.pumpAndSettle();
+    // The jump is an animation plus a fade: pump real frames instead of settling on
+    // a list that may still be growing.
+    for (int i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 32));
+    }
     expect(_gap(tester).abs(), lessThan(1), reason: 'one tap lands at the newest row');
     expect(_keyOpacity(tester), 0, reason: 'and the key goes away when the end is on screen');
 
-    // Following is armed again: the next row is followed without another tap.
-    await _turn(tester, agy, host, 'after the jump');
+    // Following is armed again: the next row is followed without another tap. The
+    // row is added straight to the transcript, so this measures the page's rule and
+    // not a fake host's turn plumbing.
+    agy.transcript.addUser('after the jump');
+    agy.notifyListeners();
+    await _settle(tester);
     expect(_gap(tester).abs(), lessThan(1), reason: 'following is re-armed');
 
     await tester.pumpWidget(const SizedBox());

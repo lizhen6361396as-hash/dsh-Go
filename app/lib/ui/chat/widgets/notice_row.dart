@@ -214,7 +214,6 @@ class ErrorBanner extends StatelessWidget {
     this.onDismiss,
     this.info = false,
     this.action,
-    this.extraAction,
     this.maxLines = 3,
   });
 
@@ -222,10 +221,6 @@ class ErrorBanner extends StatelessWidget {
   final VoidCallback? onDismiss;
   final bool info;
   final NoticeAction? action;
-
-  /// A second key beside [action] (agy's 「诊断」). Optional: with none, the banner
-  /// is exactly the one the DSH chat has always drawn.
-  final NoticeAction? extraAction;
   final int? maxLines;
 
   @override
@@ -269,14 +264,6 @@ class ErrorBanner extends StatelessWidget {
                   style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: onContainer),
                   onPressed: action.onPressed,
                   child: Text(action.label),
-                ),
-              // A second key beside the first (agy's 「诊断」): drawn after it, same
-              // style, so a banner with two keys still reads as one line.
-              if (extraAction case final extraAction?)
-                TextButton(
-                  style: TextButton.styleFrom(minimumSize: const Size(48, 48), foregroundColor: onContainer),
-                  onPressed: extraAction.onPressed,
-                  child: Text(extraAction.label),
                 ),
               if (onDismiss != null)
                 IconButton(

@@ -26,7 +26,6 @@ import 'package:dsh_app/agy/agy_wire.dart';
 import 'package:dsh_app/ui/agy/agy_chat_page.dart';
 import 'package:dsh_app/ui/agy/agy_engine_strip.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
-import 'package:dsh_app/ui/chat/widgets/notice_row.dart' show ErrorBanner;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,16 +117,11 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'no overflow at ${width.toInt()}dp / ${scale}x');
       expect(find.byType(AgyEngineBar), findsOneWidget);
 
-      // The sentence itself (the banner's message paragraph, not the keys'
-      // labels): it is drawn with a line limit, and the strip has a ceiling, so a
-      // long explanation cannot grow the block without end.
+      // The sentence itself, by its key (each key's label is its own Text): it is
+      // drawn with a line limit, and the strip has a ceiling, so a long
+      // explanation cannot grow the block without end.
       final RenderParagraph message = tester.renderObject<RenderParagraph>(
-        find
-            .descendant(
-              of: find.descendant(of: find.byType(AgyEngineBar), matching: find.byType(ErrorBanner)),
-              matching: find.byType(RichText),
-            )
-            .first,
+        find.descendant(of: find.byKey(agyEngineMessageKey), matching: find.byType(RichText)).first,
       );
       expect(message.maxLines, 2, reason: 'the text gives way, not the controls');
       expect(

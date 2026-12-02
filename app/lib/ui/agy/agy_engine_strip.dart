@@ -32,11 +32,14 @@ import 'package:flutter/material.dart';
 import '../../agy/agy_controller.dart';
 import '../../agy/agy_text.dart';
 import '../../agy/agy_wire.dart';
-import '../chat/widgets/notice_row.dart' show ErrorBanner;
 import '../common/status_dot.dart';
 import '../theme/app_icons.dart';
 import '../theme/shapes.dart';
 import '../theme/theme.dart';
+
+/// The state sentence inside the strip: keyed so a test measures *this* paragraph
+/// (and its `maxLines`) instead of whichever `RichText` happens to come first.
+const Key agyEngineMessageKey = ValueKey<String>('agy-engine-message');
 
 /// agy's engine line for the chat page.
 class AgyEngineBar extends StatelessWidget {
@@ -124,19 +127,6 @@ class AgyEngineBar extends StatelessWidget {
     final VoidCallback act = _primaryAction(agy);
     final EdgeInsets gap = const EdgeInsets.only(bottom: _gap);
 
-    if (danger && message != null) {
-      // The app's own inline banner (the one a DSH turn failure draws), with the
-      // key that acts and 「诊断」 beside it.
-      return Padding(
-        padding: gap,
-        child: ErrorBanner(
-          message: message,
-          maxLines: 2,
-          action: (label: label, onPressed: act),
-          extraAction: (label: AgyText.diagnostics, onPressed: () => unawaited(showAgyDiagnostics(context, agy))),
-        ),
-      );
-    }
     return Padding(
       padding: gap,
       child: _Bar(
@@ -201,6 +191,7 @@ class _Bar extends StatelessWidget {
                 Expanded(
                   child: Text(
                     message,
+                    key: agyEngineMessageKey,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
