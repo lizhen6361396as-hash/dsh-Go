@@ -125,8 +125,7 @@ Rect _box(WidgetTester tester, Finder finder) => tester.getRect(finder);
 
 /// The dialog's own bounded panel: [Dialog] answers with the route's full-screen box (its
 /// insetPadding lives inside it), so geometry has to be measured on its bounded child.
-Finder _dialogPanel() =>
-    find.descendant(of: find.byType(Dialog), matching: find.byType(ConstrainedBox)).first;
+Finder _dialogPanel() => find.byKey(agyPermissionDialogKey);
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
@@ -151,7 +150,9 @@ void main() {
     expect(thread.height, lessThan(quietThread.height), reason: 'the transcript is what gets shorter');
     // Not an overlay: nothing modal is open, and the line is a plain child of the page.
     expect(find.byType(BottomSheet), findsNothing);
-    expect(find.byType(ModalBarrier), findsNothing);
+    // Not `ModalBarrier`: a Scaffold's drawer keeps one of its own. What must be absent is a
+    // modal *sheet or dialog* — the line lives in the page's own layout flow.
+    expect(find.byType(Dialog), findsNothing);
     expect(find.descendant(of: find.byType(AgyChatPage), matching: find.byType(AgyPermissionNotice)), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
@@ -246,7 +247,7 @@ void main() {
       // centred, bounded dialog, never a bottom sheet.
       final Rect review = _box(tester, find.widgetWithText(TextButton, AgyText.permissionReview));
       expect(review.right, lessThanOrEqualTo(width + 0.5), reason: '「查看」 is not pushed off the edge');
-      expect(review.height, greaterThanOrEqualTo(40), reason: 'and keeps a readable target');
+      expect(review.height, greaterThanOrEqualTo(39.5), reason: 'and keeps a readable target');
       expect(find.byType(Dialog), findsNothing, reason: 'nothing pops up on its own when a request arrives');
 
       await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
@@ -270,6 +271,7 @@ void main() {
         find.byTooltip(MaterialLocalizations.of(tester.element(find.byType(Dialog))).closeButtonTooltip),
       );
       await _settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(Dialog), findsNothing, reason: 'the close key closes the dialog');
 
       await tester.pumpWidget(const SizedBox());

@@ -37,6 +37,10 @@ import '../theme/theme.dart';
 ///
 /// Draws nothing at all while no request is pending, so a healthy page keeps the exact
 /// geometry it had before this widget existed.
+/// The dialog's own bounded panel. Tests measure this, never `Dialog` itself: a [Dialog]
+/// answers with the route's full-screen box (its `insetPadding` lives inside it).
+const Key agyPermissionDialogKey = ValueKey<String>('agy-permission-dialog');
+
 class AgyPermissionNotice extends StatefulWidget {
   const AgyPermissionNotice({super.key, required this.controller, this.clock, this.maxHeight});
 
@@ -309,9 +313,13 @@ class _PermissionDialogState extends State<_PermissionDialog> {
     final DshColors dsh = DshColors.of(context);
     final List<AgyPermissionEvent> pending = widget.controller.pendingPermissions;
     final DateTime now = _now();
-    // Bounded twice: a share of the screen, and an absolute ceiling, so it stays a dialog
-    // and never becomes a page.
-    final double dialogCap = MediaQuery.sizeOf(context).height * 0.6;
+    // Bounded twice: a share of the height **actually left** (the keyboard's inset is not
+    // room), and an absolute ceiling, so it stays a dialog and never becomes a page. Sizing
+    // from the whole screen instead is what let a landscape phone with the keyboard up
+    // overflow by a title row.
+    final MediaQueryData media = MediaQuery.of(context);
+    final double available = media.size.height - media.viewInsets.bottom;
+    final double dialogCap = available * 0.6;
     return Dialog(
       // Centred: equal insets above and below (the keyboard is handled by the caller, which
       // pads this dialog out of the way), never wider than a reading column, never flush with
@@ -319,6 +327,7 @@ class _PermissionDialogState extends State<_PermissionDialog> {
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
+        key: agyPermissionDialogKey,
         constraints: BoxConstraints(maxWidth: 460, maxHeight: dialogCap > 480 ? 480 : dialogCap),
         child: Column(
           mainAxisSize: MainAxisSize.min,
