@@ -365,7 +365,7 @@ void main() {
       // The sheet's own opening/closing motion, pumped by hand: `pumpAndSettle` would loop
       // forever on any animation this page keeps alive, and a loop is a timeout, not a failure.
       await tester.pump();
-      await tester.pump(AppMotion.standard);
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text(AgyText.restoreConflictTitle), findsOneWidget, reason: 'nothing is overwritten silently');
       expect(_composerText(tester), '第一句', reason: 'the draft is untouched while the sheet is open');
 
@@ -373,7 +373,7 @@ void main() {
       // The sheet's own opening/closing motion, pumped by hand: `pumpAndSettle` would loop
       // forever on any animation this page keeps alive, and a loop is a timeout, not a failure.
       await tester.pump();
-      await tester.pump(AppMotion.standard);
+      await tester.pump(const Duration(milliseconds: 400));
       expect(_composerText(tester), '第一句\n\n第二句', reason: 'the copy goes below, and nothing is lost');
       expect(host.prompts, 2, reason: 'restoring is not sending');
 
@@ -404,12 +404,12 @@ void main() {
       // The sheet's own opening/closing motion, pumped by hand: `pumpAndSettle` would loop
       // forever on any animation this page keeps alive, and a loop is a timeout, not a failure.
       await tester.pump();
-      await tester.pump(AppMotion.standard);
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.text(AgyText.restoreCancel));
       // The sheet's own opening/closing motion, pumped by hand: `pumpAndSettle` would loop
       // forever on any animation this page keeps alive, and a loop is a timeout, not a failure.
       await tester.pump();
-      await tester.pump(AppMotion.standard);
+      await tester.pump(const Duration(milliseconds: 400));
 
       expect(_composerText(tester), '第一句', reason: '取消 leaves both sides exactly as they were');
       expect(find.text(AgyText.restoreToComposer), findsOneWidget, reason: 'the copy is still on its row');
