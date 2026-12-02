@@ -458,7 +458,7 @@ class _RequestRowState extends State<_RequestRow> {
                 target.replaceAll(RegExp(r'\s+'), ' '),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(color: dsh.textSecondary, height: 1.4),
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1.4),
               ),
             ),
           Semantics(
@@ -484,7 +484,7 @@ class _RequestRowState extends State<_RequestRow> {
                     else
                       Text(
                         english ? 'No additional target or details were provided.' : '授权请求未附其他目标或详情。',
-                        style: theme.textTheme.bodySmall?.copyWith(color: dsh.textSecondary),
+                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
                   ],
                 ),
