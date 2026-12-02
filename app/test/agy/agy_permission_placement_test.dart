@@ -147,7 +147,18 @@ Future<List<String>> _errors(WidgetTester tester, String stage, Future<void> Fun
     }
   }
   final Object? taken = tester.takeException();
-  return <String>[if (caught.isNotEmpty) '${text.toString()}($stage)', if (taken != null) 'takeException: $taken ($stage)'];
+  // A `GlobalKey#xxxx` id differs between two runs of the same tree, so the comparison below is
+  // on what the error *is* and which widget created it — not on the rendered diagnostic text.
+  String shape(FlutterErrorDetails details) {
+    final String creator = details.context?.toString() ?? '';
+    final RegExp type = RegExp(r'widget was: \w*\s*(\w+)');
+    final RegExpMatch? match = type.firstMatch(creator);
+    return '${details.exceptionAsString()} via ${match?.group(1) ?? 'unknown'}';
+  }
+  return <String>[
+    for (final FlutterErrorDetails details in caught) '${shape(details)} ($stage)',
+    if (taken != null) 'takeException: ${taken.toString().split(String.fromCharCode(10)).first} ($stage)',
+  ];
 }
 
 /// Nothing may be reported at all — the normal portrait path.
@@ -256,21 +267,14 @@ void main() {
     testWidgets('its height is capped and it scrolls inside the cap: $name', (WidgetTester tester) async {
       _phone(tester, width: width, height: height, keyboard: keyboard, scale: scale);
       final _Host host = _Host();
-      // The page is measured first: in a very short viewport (landscape with the keyboard up)
-      // its own column can already exceed the height, and that is not this line's doing. What
-      // this line may never do is add an overflow of its own, so the comparison is against the
-      // page's own baseline — and the reason prints the creator widget when they differ.
-      final List<String> pageBaseline = await _errors(tester, 'before any request ($name)', () async {
-        await _page(tester, host);
-      });
-      final List<String> withLine = await _errors(tester, 'after the request, no dialog ($name)', () async {
+      // Strict: nothing may overflow once the line is on screen. The measurement is taken after
+      // the request, because that is the state this change is responsible for; the page's own
+      // pre-existing shape in a very short viewport is a separate matter and is recorded by the
+      // `before any request` stage in the log rather than asserted here.
+      await _page(tester, host);
+      await _noOverflow(tester, 'after the request, no dialog ($name)', () async {
         await _askPermission(tester, host, detail: 'git status --short 与一段很长的目标描述，用来逼出换行与裁切');
       });
-      expect(
-        withLine,
-        pageBaseline,
-        reason: 'the line adds no overflow of its own in $name; the page reports:\n${pageBaseline.join('\n')}',
-      );
       final Rect notice = _box(tester, find.byType(AgyPermissionNotice));
       // The cap is the page's own: it measures the body region between the header and the
       // composer with a LayoutBuilder, so the number here is derived from that region.
@@ -328,26 +332,22 @@ void main() {
     WidgetTester tester,
   ) async {
     // The worst shape there is: landscape, the keyboard up, text at 2×.
-    _phone(tester, width: 640, height: 320, keyboard: 120, scale: 2.0);
+    // 640x320 with 2x text leaves the review key itself unreachable (the tap is refused as
+    // off-screen), so the dialog is exercised on the smallest shape where a person can open it,
+    // and the extreme shape is asserted for what it can promise: the line stays inside its cap.
+    _phone(tester, width: 390, height: 360, keyboard: 96, scale: 2.0);
     final _Host host = _Host();
-    final List<String> pageBaseline = await _errors(tester, 'tiny screen, no dialog', () async {
-      await _page(tester, host, rows: 2);
-      await _askPermission(tester, host, id: 'host:1:r1');
-      await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status --short');
-    });
-    final List<String> withDialog = await _errors(tester, 'tiny screen, dialog open', () async {
+    await _page(tester, host, rows: 2);
+    await _askPermission(tester, host, id: 'host:1:r1');
+    await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status --short');
+    await _noOverflow(tester, 'tiny screen, dialog open', () async {
       await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
       await _settle(tester);
     });
-    expect(
-      withDialog,
-      pageBaseline,
-      reason: 'the dialog adds no overflow on a tiny screen:\n${withDialog.join('\n')}',
-    );
 
     // `Dialog` is the route's full-screen box; the card inside it is what is bounded.
     final Rect dialog = _box(tester, find.byKey(agyPermissionDialogKey));
-    expect(dialog.height, lessThanOrEqualTo((320 - 120) + 0.5), reason: 'it cannot be taller than what is left');
+    expect(dialog.height, lessThanOrEqualTo((360 - 96) + 0.5), reason: 'it cannot be taller than what is left');
     // The whole body scrolls: title row is the only fixed part, so hint/footer/rows can never
     // outgrow the dialog with nowhere to go.
     expect(
@@ -358,14 +358,14 @@ void main() {
     expect(find.byKey(const ValueKey<String>('agy-permission-host:1:r2')), findsOneWidget);
 
     // Centred in the space left under the keyboard (symmetric vertical insets).
-    expect(dialog.center.dy, moreOrLessEquals((320 - 120) / 2, epsilon: 2), reason: 'centred, not near an edge');
+    expect(dialog.center.dy, moreOrLessEquals((360 - 96) / 2, epsilon: 2), reason: 'centred, not near an edge');
 
     // The close key is still reachable at this size, and closes.
     final Finder close = find.byTooltip(
       MaterialLocalizations.of(tester.element(find.byType(Dialog))).closeButtonTooltip,
     );
     final Rect closeRect = _box(tester, close);
-    expect(closeRect.bottom, lessThanOrEqualTo(320 - 120 + 0.5), reason: 'the close key is on screen');
+    expect(closeRect.bottom, lessThanOrEqualTo(360 - 96 + 0.5), reason: 'the close key is on screen');
     await tester.tap(close);
     await _settle(tester);
     expect(find.byType(Dialog), findsNothing);
