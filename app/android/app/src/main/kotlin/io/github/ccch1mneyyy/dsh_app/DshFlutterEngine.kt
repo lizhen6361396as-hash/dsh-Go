@@ -59,11 +59,11 @@ object DshFlutterEngine {
             engine.plugins.add(io.github.ccch1mneyyy.dsh_app.companion.CompanionEmbeddingPlugin())
             engine.plugins.add(io.github.ccch1mneyyy.dsh_app.companion.CompanionNoticesPlugin())
             engine.plugins.add(io.github.ccch1mneyyy.dsh_app.companion.CompanionAlwaysOnPlugin())
-            // Pi rpc subprocess seam (`dsh/pi` + `dsh/pi/events`): its own child in the same
-            // rootfs, independent of the engine's lifecycle.
-            engine.plugins.add(io.github.ccch1mneyyy.dsh_app.pi.PiPlugin())
+            // DSH on/off switch on the Pi-era channel (`dsh/pi` + `dsh/pi/mode`): the Pi engine
+            // itself is gone, so this is a switch and a readback and nothing else.
+            engine.plugins.add(io.github.ccch1mneyyy.dsh_app.pi.ModePlugin())
             // agy ACP session (`dsh/agy_acp` + `dsh/agy_acp/events`): its own stock `agy acp`
-            // child in the same rootfs, independent of both DSH and Pi.
+            // child in the same rootfs, independent of the DSH engine's lifecycle.
             engine.plugins.add(io.github.ccch1mneyyy.dsh_app.agy.AgyAcpPlugin())
             // A disconnect can arrive after MainActivity has detached from this cached engine.
             MethodChannel(

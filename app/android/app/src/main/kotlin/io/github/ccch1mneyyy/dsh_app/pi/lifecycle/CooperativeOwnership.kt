@@ -5,9 +5,9 @@ package io.github.ccch1mneyyy.dsh_app.pi.lifecycle
  *
  * The engine's cleanup decides "this process is mine" from a broad rule: a proot child carrying
  * `--rootfs=<rootfs>`, or anything whose cwd/argv lies inside the rootfs, plus every descendant.
- * That rule is right for the engine's own children and wrong for one case: a Pi host the app
- * deliberately runs inside the same rootfs. Killing it on every engine start/stop/reset makes
- * "independent mode" impossible; exempting everything would make the cleanup useless.
+ * That rule is right for the engine's own children and wrong for one case: a host the app
+ * deliberately runs inside the same rootfs — the agy ACP session. Killing it on every engine
+ * start/stop/reset makes the feature impossible; exempting everything would make the cleanup useless.
  *
  * So the exemption is **cooperative** and as narrow as the identity it describes:
  *
@@ -16,8 +16,8 @@ package io.github.ccch1mneyyy.dsh_app.pi.lifecycle
  *    the engine's normal cleanup applies again;
  *  - it covers exactly one identity: the recorded pid **and** its kernel start time (a reused PID
  *    is not exempt), and only that process's descendants — a host's own children are its own;
- *  - it is written by the side that started the host and read read-only by the engine. The engine
- *    never invents an exemption, never adopts the host, and never writes the record.
+ *  - it is written by the side that started the host (`agy.AgyAcpRecord`) and read read-only by the
+ *    engine. The engine never invents an exemption, never adopts the host, and never writes the record.
  *
  * Everything else — the engine's own proot child, a stale engine process, any other `--rootfs`
  * child — is owned exactly as before. `RuntimeProcessOwnership.owned` takes the map this object

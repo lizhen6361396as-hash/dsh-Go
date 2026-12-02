@@ -1,14 +1,11 @@
 package io.github.ccch1mneyyy.dsh_app.pi.lifecycle
 
 /**
- * One of the two local engines. Since v30 this is a **direction** type, not a master/child choice:
+ * A local engine name, kept because it is **stored vocabulary**.
  *
- *  - as a *direction* it names which side a delegation belongs to — [DSH] means "the DSH chat is
- *    the master and the child is Pi", [PI] means the mirror image ([other]);
- *  - as a *switch name* it is the engine whose on/off state [EngineSwitches] carries.
- *
- * There is no "the selected engine" any more: the two engines are independent switches and may run
- * at the same time. Nothing here decides that one of them must not exist.
+ * [DSH] is the engine this build runs. [PI] is the engine this build no longer has: the word survives
+ * because the switches, the v29 `mode` key and the channel's argument all still spell it, and a build
+ * that dropped the spelling would have to guess what an old preference meant.
  */
 enum class EngineMode(val wire: String) {
     DSH("dsh"),
@@ -23,12 +20,11 @@ enum class EngineMode(val wire: String) {
 }
 
 /**
- * The legacy delegation-policy vocabulary, **derived and never chosen** since v30.
+ * The legacy delegation-policy vocabulary, **derived and never chosen**.
  *
- * A person no longer picks "independent" or "cooperative": the delegate channel exists exactly while
- * both engine switches are on ([EngineSwitches.delegateAvailable]). The enum survives for two
- * honest reasons: it is the value the app still *projects* into the old preference key so an older
- * build (or a rollback) reads a coherent state, and the wire words are part of the v5 contract.
+ * Delegation itself is removed with Pi, so nothing here describes a capability. The enum survives for
+ * one reason: [ModeStore] still *projects* it into the old `policy` preference key, so an older build
+ * (or a rollback) reads a coherent state instead of a stale one, and a person's file keeps its shape.
  */
 enum class DelegationPolicy(val wire: String) {
     /** One engine only. The delegate channel is disabled and no child is ever spawned. */
@@ -43,12 +39,11 @@ enum class DelegationPolicy(val wire: String) {
 }
 
 /**
- * The two independent switches, and when the last one moved.
+ * The stored switches, and when the last one moved.
  *
- * They are *independent*: either may be on alone, both may be on together, both may be off. Turning
- * one off never touches the other (see `AppModeController.setEngine`). Delegation is **derived**, not
- * stored: it is available exactly while both are on, so there is no third preference to get out of
- * step with them.
+ * The only switch this build can move is [dshOn]. [piOn] is read back and written through so an
+ * upgraded installation's preference keeps its meaning, and [ModeStore] reports it as `false`
+ * everywhere because no Pi process can exist any more (see `PiModeAvailability`).
  */
 data class EngineSwitches(
     val dshOn: Boolean = true,
@@ -116,7 +111,8 @@ data class ModeState(
     val mode: EngineMode get() = switches.mode
     val policy: DelegationPolicy get() = switches.policy
 
-    /** True only while both switches are on. Derived, never persisted. */
+    /** Legacy view of a capability this build no longer has; kept because the switch map still reports
+     *  the field, and it is `false` by construction (Pi is never on). */
     val delegationAllowed: Boolean get() = switches.delegateAvailable
 
     fun isOn(engine: EngineMode): Boolean = switches.isOn(engine)
@@ -124,13 +120,13 @@ data class ModeState(
 
 /** Codes the channel and the UI see. A refusal is a code, never a silent no-op. */
 object ModeCode {
-    /** The request is allowed / the delegation capability exists. */
+    /** The request was allowed: the single switch that can move is DSH, and the engine is up. */
     const val ALLOWED = "mode_allowed"
 
-    /** The switch was turned on (and, for DSH, the engine is up). */
+    /** The switch was turned on and the engine is up. */
     const val ENGINE_STARTED = "engine_started"
 
-    /** The switch was turned off (and, for Pi, the host is gone). */
+    /** The switch was turned off and the engine is gone. */
     const val ENGINE_STOPPED = "engine_stopped"
 
     /** That side was already in the requested state: nothing was done. */
@@ -142,34 +138,28 @@ object ModeCode {
     /** The switch was turned off but that side would not stop; the switch is back on. */
     const val ENGINE_STOP_FAILED = "engine_stop_failed"
 
-    /** A turn or a delegation is in flight; the person has to confirm the change. */
+    /**
+     * A turn or a delegation is in flight; the person has to confirm the change.
+     *
+     * No longer emitted: the turn counter went with the Pi engine, so nothing can observe work in
+     * flight. The word stays because it is part of the published code set the UI matches on.
+     */
     const val ENGINE_BUSY = "engine_busy"
 
     /** That side cannot be started or stopped right now (not installed, installing, unsaveable). */
     const val ENGINE_UNAVAILABLE = "engine_unavailable"
-
-    /**
-     * The other switch is off, so there is no delegate channel and no child.
-     *
-     * The wire value keeps its v5 spelling (`…_independent`) because it is part of the published
-     * contract the Flutter side matches on; only its meaning moved from "policy is Independent" to
-     * "not both engines are on".
-     */
-    const val DELEGATE_DISABLED = "delegate_disabled_independent"
-
-    /** Both switches are on but the tool is not really mounted/ready. */
-    const val DELEGATE_UNAVAILABLE = "delegate_unavailable"
 }
 
-/** One ordered step of a switch, for the channel's `result.steps`. */
+/**
+ * One ordered step of a switch, for the channel's `result.steps`.
+ *
+ * The Pi-era steps (`stop-host`, `verify-host-gone`, `cancel-delegations`, `reconcile-mount`) are gone
+ * with the moves that produced them; the four below are what a DSH switch is made of.
+ */
 object EngineStep {
     const val PERSIST = "persist"
-    const val CANCEL_DELEGATIONS = "cancel-delegations"
     const val START_ENGINE = "start-engine"
     const val VERIFY_ENGINE = "verify-engine"
     const val STOP_ENGINE = "stop-engine"
     const val VERIFY_ENGINE_STOPPED = "verify-engine-stopped"
-    const val STOP_HOST = "stop-host"
-    const val VERIFY_HOST_GONE = "verify-host-gone"
-    const val RECONCILE_MOUNT = "reconcile-mount"
 }

@@ -10,9 +10,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import io.github.ccch1mneyyy.dsh_app.pi.AppModeController
-import io.github.ccch1mneyyy.dsh_app.pi.PiLifecycle
-import io.github.ccch1mneyyy.dsh_app.pi.lifecycle.ResetGuard
+import io.github.ccch1mneyyy.dsh_app.pi.LegacyPi
+import io.github.ccch1mneyyy.dsh_app.pi.ModeStore
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
 import io.github.ccch1mneyyy.dsh_app.phone.DiagnosticsTool
 import org.json.JSONArray
@@ -173,11 +172,10 @@ class RuntimeController private constructor(private val app: Context) : DshProce
         "dshVersion" to runCatching { manifest.dshVersion }.getOrNull(),
         "nodeVersion" to runCatching { manifest.nodeVersion }.getOrNull(),
         "phase" to phase.wire,
-        // The compatibility projection (an older reader's "which engine owns the chat") plus the two
-        // switches that actually decide it.
-        "engineMode" to AppModeController.state(app).mode.wire,
-        "dshOn" to AppModeController.state(app).dshOn,
-        "piOn" to AppModeController.state(app).piOn,
+        // The switch the app still owns. Pi is gone from this build, so the Pi-era projection
+        // (`engineMode`, `piOn`) left the status map with it; a reader that wants the full switches
+        // asks the `dsh/pi` channel's `mode`, which is where they live.
+        "dshOn" to ModeStore.read(app).dshOn,
         "baseUrl" to baseUrl,
         "token" to token,
         "managedSkillGeneration" to managedSkillGate.generationFor(token),
@@ -344,13 +342,6 @@ class RuntimeController private constructor(private val app: Context) : DshProce
     ) {
         pendingPhoneStorage = phoneStorage
         pendingVisualReplies = visualReplies
-        // The engine's own switch is the only thing that decides whether it may run. The guard stays
-        // as the last line of defence for every caller (app, LaunchStart, notification, tile, link),
-        // but it no longer refuses by mode: DSH and Pi are independent switches and may run together.
-        if (AppModeController.blocksDshStart(app)) {
-            note("[dsh-app] engine start refused: no switch allows it")
-            return
-        }
         if (phase == Phase.RUNNING || phase == Phase.STARTING) {
             serviceRecovery.request(RuntimeServiceRecovery.Snapshot(phoneStorage, visualReplies), pendingEnv.isNotEmpty(), newStart = false)
             return
@@ -377,7 +368,6 @@ class RuntimeController private constructor(private val app: Context) : DshProce
      * phone-storage mount or the visual-replies preference.
      */
     @Synchronized internal fun restartForModeSwitch(): Boolean {
-        if (AppModeController.blocksDshStart(app)) return false
         if (phase == Phase.RUNNING || phase == Phase.STARTING) return true
         val options = serviceRecovery.optionsForStart(recreated = false) ?: return false
         start(
@@ -390,10 +380,6 @@ class RuntimeController private constructor(private val app: Context) : DshProce
     }
 
     @Synchronized internal fun prepareServiceStart(recreated: Boolean): Boolean {
-        if (AppModeController.blocksDshStart(app)) {
-            note("[dsh-app] service start refused: no switch allows it")
-            return false
-        }
         if (resetting || phase == Phase.INSTALLING || phase == Phase.STOPPING) return false
         val options = serviceRecovery.optionsForStart(recreated) ?: run {
             if (recreated) note("[dsh-app] service recreation skipped: no recoverable launch options")
@@ -612,13 +598,6 @@ class RuntimeController private constructor(private val app: Context) : DshProce
     }
 
     @Synchronized internal fun startProcess() {
-        // Last line of defence, whatever path reached here — and no longer a mode check: the two
-        // engines are independent switches, so nothing but the switch itself refuses a start.
-        if (AppModeController.blocksDshStart(app)) {
-            note("[dsh-app] engine process not started: no switch allows it")
-            DshService.stopSelfIfRunning(app, runGen, serviceRecovery.runStopOwner)
-            return
-        }
         if (process != null || phase == Phase.INSTALLING || phase == Phase.STOPPING) return
         serviceRecovery.beginRun()
         lastLaunch = null
@@ -856,10 +835,10 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                     p.stop()
                     check(p.awaitExit(15_000)) { "runtime stop incomplete; retry reset after cleanup" }
                 }
-                // The Pi host is exempt from the engine's cleanup on purpose, so with both switches
-                // on it would still be running on the tree this reset deletes. Stop it first — and
-                // refuse the reset if it will not go (see ResetGuard).
-                stopPiHostForRuntimeRewrite("reset")
+                // A Pi-era process recorded by an older build may still be running on exactly this
+                // tree (the old Pi host was exempt from the engine's cleanup). End the recorded
+                // identities before the rewrite, and refuse the rewrite if a verified one will not go.
+                stopRecordedPiForRuntimeRewrite("reset")
                 // A finished waiter may have reported incomplete cleanup. Captured identities
                 // outlive its launcher; do not retire their rootfs while any still remain.
                 val cleanup = DshProcess(app, manifest, installer.rootfs, this).reapStrays()
@@ -917,28 +896,20 @@ class RuntimeController private constructor(private val app: Context) : DshProce
     }
 
     /**
-     * Stops the Pi host before a rootfs rewrite (reset or reinstall), and refuses the rewrite when it
-     * will not stop.
+     * Ends any recorded Pi-era process before a rootfs rewrite (reset or reinstall).
      *
-     * Why here: the host is an **independent** process that the engine's cleanup deliberately leaves
-     * alone ([CooperativeExemptions]) — that exemption is what keeps it alive across an engine restart.
-     * With both switches on, "reset the runtime" therefore deleted the rootfs under a live Pi host.
-     * The arbitration refuses a *new* Pi start while the tree is being rewritten (rule 7); this is the
-     * other half: the host that is already running.
+     * Why here: the old Pi host was an **independent** process the engine's cleanup deliberately left
+     * alone, so a "reset the runtime" on such a phone deleted the tree underneath a live process.
+     * [LegacyPi] ends exactly the recorded identities (pid + kernel start time + uid, re-confirmed as
+     * this app's PRoot child) and clears their records.
      *
-     * Order, not a comment: [ResetGuard.steps] — stop, wait until the record is gone, then rewrite.
-     * A host that survives the stop throws, so the caller's own failure path reports it and nothing is
-     * half-deleted.
+     * A verified process that will not stop throws, so the caller's own failure path reports it and
+     * nothing is half-deleted.
      */
-    private fun stopPiHostForRuntimeRewrite(reason: String) {
-        val piOn = runCatching { AppModeController.state(app).piOn }.getOrDefault(false)
-        if (ResetGuard.STOP_HOST !in ResetGuard.steps(piOn)) return
-        note("[dsh-app] $reason: stopping the Pi host first (it runs on this rootfs)")
-        val stopped = runCatching { PiLifecycle.stopHost(app) }.getOrDefault(false)
-        val gone = stopped || runCatching { PiLifecycle.readRecord(app) == null }.getOrDefault(false)
-        ResetGuard.refusal(piOn = true, hostGone = gone)?.let { code ->
-            throw IllegalStateException("the Pi host is still running ($code); retry after it stops")
-        }
+    private fun stopRecordedPiForRuntimeRewrite(reason: String) {
+        val refusal = runCatching { LegacyPi.stopRecorded(app) }.getOrNull() ?: return
+        note("[dsh-app] $reason: a recorded Pi-era process is still running ($refusal)")
+        throw IllegalStateException("a recorded Pi process is still running ($refusal); retry after it stops")
     }
 
     fun recentLogs(lines: Int): List<String> = runtimeLogs.recent(lines)
@@ -1354,11 +1325,6 @@ class RuntimeController private constructor(private val app: Context) : DshProce
 
     /** Starts again right away; [startProcess] picks the mode. [how] names it if that fails. */
     private fun restartNow(how: String) {
-        if (AppModeController.blocksDshStart(app)) {
-            note("[dsh-app] automatic restart skipped: no switch allows it")
-            setPhase(Phase.INSTALLED)
-            return
-        }
         val gen = runGen
         main.post {
             if (gen != runGen || stopGen >= gen) return@post

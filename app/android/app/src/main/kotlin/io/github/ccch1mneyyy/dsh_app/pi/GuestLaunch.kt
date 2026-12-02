@@ -5,14 +5,15 @@ import io.github.ccch1mneyyy.dsh_app.runtime.RuntimeManifest
 import java.io.File
 
 /**
- * The PRoot prefix both Pi's host and the delegated DSH child are started with.
+ * The PRoot prefix every in-rootfs guest child is started with.
  *
  * It is the runtime's **own** launch argv up to its `/usr/bin/env`, with the placeholders expanded
  * exactly as the engine expands them, so the binds, loader and flags stay the runtime's own and a
  * later launcher switch needs no second argv builder. Only the guest command differs per child.
  *
- * Extracted from `PiProcess` (which is otherwise unchanged) so the DSH child of the Pi-master
- * direction cannot drift into a second, subtly different proot invocation.
+ * It was extracted from the Pi engine's process, which is gone; the agy ACP session
+ * (`agy.AgyAcpProcess`) is the caller now, and it must not drift into a second, subtly different
+ * proot invocation.
  */
 internal object GuestLaunch {
     fun expand(context: Context, rootfs: File, tmp: File, value: String): String = value

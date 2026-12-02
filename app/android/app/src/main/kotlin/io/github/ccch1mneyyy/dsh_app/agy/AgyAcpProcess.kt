@@ -63,9 +63,8 @@ internal class AgyAcpProcess(
             env[name] = io.github.ccch1mneyyy.dsh_app.pi.GuestLaunch.expand(appContext, rootfs, tmp, value)
         }
         val started = builder.start()
-        // `Process.pid()` is a Java 9 addition the Android SDK does not carry (the same reason
-        // PiProcess and DshAcpChild resolve it from /proc), so the identity of the child just
-        // spawned comes from the runtime's own ownership scan.
+        // `Process.pid()` is a Java 9 addition the Android SDK does not carry, so the identity of the
+        // child just spawned comes from the runtime's own ownership scan.
         val pid = resolveChildPid() ?: run {
             runCatching { started.destroyForcibly() }
             throw AgyAcpFailure(AgyAcpCodes.IDENTITY_UNKNOWN)
