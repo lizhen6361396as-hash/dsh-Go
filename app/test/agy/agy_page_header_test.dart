@@ -87,7 +87,9 @@ Future<AgyController> _pumpPage(WidgetTester tester, _Host host) async {
   final AgyController agy = AgyController(transport: host);
   await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: agy, embedded: true)));
   await _settle(tester);
-  agy.transcript.addUser('看看这张图');
+  for (int i = 0; i < 3; i++) {
+    agy.transcript.addUser('第 $i 条：看看这张图');
+  }
   agy.notifyListeners();
   await _settle(tester);
   return agy;
@@ -161,8 +163,9 @@ void main() {
     ) async {
       _phone(tester, width: width, height: height, scale: scale);
 
-      // Baseline: the same page, healthy, with nothing to say.
-      await _pumpPage(tester, _Host(const <String, Object?>{'ok': true, 'state': 'stopped'}));
+      // Baseline: the same page, healthy — the one state where the strip draws
+      // nothing, so every number below is exactly what the strip takes away.
+      await _pumpPage(tester, _Host(const <String, Object?>{'ok': true, 'state': 'running', 'sessionId': 's1'}));
       final Rect quietComposer = tester.getRect(find.byType(Composer));
       final Rect quietThread = tester.getRect(find.byKey(agyTranscriptKey));
       await tester.pumpWidget(const SizedBox());
@@ -184,10 +187,15 @@ void main() {
         moreOrLessEquals(AgyEngineBar.gap, epsilon: 0.5),
         reason: 'the 8dp gap really sits between the two boxes',
       );
+      // The strip sits *between* the two, and the transcript is what yields:
+      // its bottom edge stops at the strip and it still occupies real space.
+      expect(strip.height, greaterThan(0), reason: 'the sentence really is on screen');
+      expect(thread.height, greaterThan(0), reason: 'the conversation is still drawn');
+      expect(thread.bottom, lessThanOrEqualTo(strip.top + 0.5), reason: 'the transcript never runs under the strip');
       expect(
-        quietThread.height - thread.height,
+        quietThread.bottom - thread.bottom,
         moreOrLessEquals(strip.height + AgyEngineBar.gap, epsilon: 1),
-        reason: 'the transcript is what gives way',
+        reason: 'the room came out of the transcript, not out of the composer',
       );
 
       await tester.pumpWidget(const SizedBox());
