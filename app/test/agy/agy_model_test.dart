@@ -217,10 +217,12 @@ void main() {
       expect(controller.canSend, isFalse);
       expect(await controller.send('blocked while switching'), isFalse);
       expect(await controller.selectExecutionMode('plan', offered: offered), isFalse);
-      expect(transport.calls.last, (
-        method: 'setConfigOption',
-        args: <String, Object?>{'sessionId': 's1', 'configId': 'mode', 'value': 'accept-edits'},
-      ));
+      expect(transport.calls.last.method, 'setConfigOption');
+      expect(transport.calls.last.args, <String, Object?>{
+        'sessionId': 's1',
+        'configId': 'mode',
+        'value': 'accept-edits',
+      });
       transport.configReply!.complete(modeAnswer(current: 'accept-edits'));
       expect(await switching, isTrue);
       expect(controller.executionModeOption?.currentValue, 'accept-edits');
