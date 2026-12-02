@@ -9,6 +9,10 @@
 // pictures appear as removable thumbnails above the field, an empty field becomes sendable, the
 // send carries `{mimeType, data}` and clears the tray — and when the agent did not advertise image
 // prompts, the key explains that instead of opening a picker.
+//
+// Semantics is a resource of each test body: it is switched on inside the body and disposed in a
+// `finally`. flutter_test verifies the handles **before** `addTearDown` callbacks run, so a handle
+// left to a teardown fails the test it was meant to help.
 library;
 
 import 'dart:convert';
@@ -125,14 +129,8 @@ class _ComposerHostState extends ConsumerState<_ComposerHost> {
   }
 }
 
-/// Pumps the host with the capability and picker the test wants, and turns semantics on so the
-/// accessible labels a screen reader uses are the ones under test.
-Future<SemanticsHandle> _pump(
-  WidgetTester tester, {
-  required AgyImageCapability capability,
-  _FakePicker? picker,
-}) async {
-  final SemanticsHandle semantics = tester.ensureSemantics();
+/// Pumps the host with the capability and picker the test wants.
+Future<void> _mount(WidgetTester tester, {required AgyImageCapability capability, _FakePicker? picker}) async {
   await tester.pumpWidget(
     testApp(
       const _ComposerHost(),
@@ -148,7 +146,6 @@ Future<SemanticsHandle> _pump(
     ),
   );
   await tester.pumpAndSettle();
-  return semantics;
 }
 
 List<_Sent> _sentOf(WidgetTester tester) => tester.state<_ComposerHostState>(find.byType(_ComposerHost)).sent;
@@ -177,106 +174,130 @@ Finder _trayThumbs() => find.descendant(of: find.byType(ComposerTray), matching:
 
 void main() {
   testWidgets('picked pictures become removable thumbnails above the field', (WidgetTester tester) async {
-    final SemanticsHandle semantics = await _pump(
-      tester,
-      capability: AgyImageCapability.supported,
-      picker: _FakePicker(<DraftAttachment>[picture('a.png'), picture('b.png')]),
-    );
-    addTearDown(semantics.dispose);
+    final semantics = tester.ensureSemantics();
+    try {
+      await _mount(
+        tester,
+        capability: AgyImageCapability.supported,
+        picker: _FakePicker(<DraftAttachment>[picture('a.png'), picture('b.png')]),
+      );
 
-    expect(find.byType(ComposerTray), findsNothing, reason: 'nothing picked yet: no tray at all');
-    await _pickFromGallery(tester);
-    expect(find.byType(ComposerTray), findsOneWidget);
-    expect(_trayThumbs(), findsNWidgets(2), reason: 'one thumbnail per picture, from the bytes the picker returned');
+      expect(find.byType(ComposerTray), findsNothing, reason: 'nothing picked yet: no tray at all');
+      await _pickFromGallery(tester);
+      expect(find.byType(ComposerTray), findsOneWidget);
+      expect(_trayThumbs(), findsNWidgets(2), reason: 'one thumbnail per picture, from the bytes the picker returned');
 
-    // Accessible controls: each remove badge says what it removes.
-    expect(find.bySemanticsLabel('移除「a.png」'), findsOneWidget);
-    expect(find.bySemanticsLabel('移除「b.png」'), findsOneWidget);
+      // Accessible controls: each remove badge says what it removes.
+      expect(find.bySemanticsLabel('移除「a.png」'), findsOneWidget);
+      expect(find.bySemanticsLabel('移除「b.png」'), findsOneWidget);
 
-    // Removing one leaves the other.
-    await tester.tap(find.bySemanticsLabel('移除「a.png」'));
-    await tester.pumpAndSettle();
-    expect(_trayThumbs(), findsOneWidget);
-    expect(find.bySemanticsLabel('移除「a.png」'), findsNothing);
+      // Removing one leaves the other.
+      await tester.tap(find.bySemanticsLabel('移除「a.png」'));
+      await tester.pumpAndSettle();
+      expect(_trayThumbs(), findsOneWidget);
+      expect(find.bySemanticsLabel('移除「a.png」'), findsNothing);
+    } finally {
+      semantics.dispose();
+    }
   });
 
   testWidgets('pictures alone make an empty field sendable, and the send carries them', (WidgetTester tester) async {
-    final SemanticsHandle semantics = await _pump(
-      tester,
-      capability: AgyImageCapability.supported,
-      picker: _FakePicker(<DraftAttachment>[picture('a.png')]),
-    );
-    addTearDown(semantics.dispose);
+    final semantics = tester.ensureSemantics();
+    try {
+      await _mount(
+        tester,
+        capability: AgyImageCapability.supported,
+        picker: _FakePicker(<DraftAttachment>[picture('a.png')]),
+      );
 
-    // Nothing typed and nothing picked: the key is there, and a tap posts nothing.
-    await _tapSend(tester);
-    expect(_sentOf(tester), isEmpty, reason: 'an empty draft is not a turn');
+      // Nothing typed and nothing picked: the key is there, and a tap posts nothing.
+      await _tapSend(tester);
+      expect(_sentOf(tester), isEmpty, reason: 'an empty draft is not a turn');
 
-    await _pickFromGallery(tester);
-    await _tapSend(tester);
+      await _pickFromGallery(tester);
+      await _tapSend(tester);
 
-    final _Sent sent = _sentOf(tester).single;
-    expect(sent.text, isEmpty, reason: 'a picture with no words is a whole prompt');
-    expect(sent.images, hasLength(1));
-    expect(sent.images.single['mimeType'], 'image/png');
-    expect(base64Decode(sent.images.single['data']! as String), hasLength(1024));
+      final _Sent sent = _sentOf(tester).single;
+      expect(sent.text, isEmpty, reason: 'a picture with no words is a whole prompt');
+      expect(sent.images, hasLength(1));
+      expect(sent.images.single['mimeType'], 'image/png');
+      expect(base64Decode(sent.images.single['data']! as String), hasLength(1024));
 
-    // Accepted: the tray empties, and a second tap posts nothing again.
-    expect(find.byType(ComposerTray), findsNothing);
-    await _tapSend(tester);
-    expect(_sentOf(tester), hasLength(1));
+      // Accepted: the tray empties, and a second tap posts nothing again.
+      expect(find.byType(ComposerTray), findsNothing);
+      await _tapSend(tester);
+      expect(_sentOf(tester), hasLength(1));
+    } finally {
+      semantics.dispose();
+    }
   });
 
   testWidgets('an agent that did not advertise image prompts explains instead of picking', (WidgetTester tester) async {
-    final _FakePicker picker = _FakePicker(<DraftAttachment>[picture('a.png')]);
-    final SemanticsHandle semantics = await _pump(tester, capability: AgyImageCapability.unsupported, picker: picker);
-    addTearDown(semantics.dispose);
+    final semantics = tester.ensureSemantics();
+    try {
+      final _FakePicker picker = _FakePicker(<DraftAttachment>[picture('a.png')]);
+      await _mount(tester, capability: AgyImageCapability.unsupported, picker: picker);
 
-    await _tapAdd(tester);
-    expect(picker.pickCalls, 0, reason: 'nothing may be picked against an unadvertised capability');
-    expect(find.text(AgyAttachmentText.unsupported), findsOneWidget);
-    expect(find.byType(ComposerTray), findsNothing);
+      await _tapAdd(tester);
+      expect(picker.pickCalls, 0, reason: 'nothing may be picked against an unadvertised capability');
+      expect(find.text(AgyAttachmentText.unsupported), findsOneWidget);
+      expect(find.byType(ComposerTray), findsNothing);
+    } finally {
+      semantics.dispose();
+    }
   });
 
   testWidgets('an unanswered capability asks the person to start agy', (WidgetTester tester) async {
-    final _FakePicker picker = _FakePicker(<DraftAttachment>[picture('a.png')]);
-    final SemanticsHandle semantics = await _pump(tester, capability: AgyImageCapability.unknown, picker: picker);
-    addTearDown(semantics.dispose);
+    final semantics = tester.ensureSemantics();
+    try {
+      final _FakePicker picker = _FakePicker(<DraftAttachment>[picture('a.png')]);
+      await _mount(tester, capability: AgyImageCapability.unknown, picker: picker);
 
-    await _tapAdd(tester);
-    expect(picker.pickCalls, 0);
-    expect(find.text(AgyAttachmentText.unknown), findsOneWidget);
+      await _tapAdd(tester);
+      expect(picker.pickCalls, 0);
+      expect(find.text(AgyAttachmentText.unknown), findsOneWidget);
+    } finally {
+      semantics.dispose();
+    }
   });
 
   testWidgets('a picture over the budget is refused with a sentence, not silently', (WidgetTester tester) async {
-    final SemanticsHandle semantics = await _pump(
-      tester,
-      capability: AgyImageCapability.supported,
-      picker: _FakePicker(<DraftAttachment>[picture('huge.png', bytes: agyMaxImageBytes + 1)]),
-    );
-    addTearDown(semantics.dispose);
+    final semantics = tester.ensureSemantics();
+    try {
+      await _mount(
+        tester,
+        capability: AgyImageCapability.supported,
+        picker: _FakePicker(<DraftAttachment>[picture('huge.png', bytes: agyMaxImageBytes + 1)]),
+      );
 
-    await _pickFromGallery(tester);
-    expect(find.text(AgyAttachmentText.tooLarge('huge.png')), findsOneWidget);
-    expect(find.byType(ComposerTray), findsNothing);
-    await _tapSend(tester);
-    expect(_sentOf(tester), isEmpty, reason: 'an oversized pick leaves nothing to send');
+      await _pickFromGallery(tester);
+      expect(find.text(AgyAttachmentText.tooLarge('huge.png')), findsOneWidget);
+      expect(find.byType(ComposerTray), findsNothing);
+      await _tapSend(tester);
+      expect(_sentOf(tester), isEmpty, reason: 'an oversized pick leaves nothing to send');
+    } finally {
+      semantics.dispose();
+    }
   });
 
   testWidgets('the ＋ panel offers photos only, and the camera tile takes a photo', (WidgetTester tester) async {
-    final _FakePicker picker = _FakePicker(<DraftAttachment>[picture('shot.png')]);
-    final SemanticsHandle semantics = await _pump(tester, capability: AgyImageCapability.supported, picker: picker);
-    addTearDown(semantics.dispose);
+    final semantics = tester.ensureSemantics();
+    try {
+      final _FakePicker picker = _FakePicker(<DraftAttachment>[picture('shot.png')]);
+      await _mount(tester, capability: AgyImageCapability.supported, picker: picker);
 
-    await _tapAdd(tester);
-    expect(find.text('相册'), findsOneWidget);
-    expect(find.text('拍照'), findsOneWidget, reason: "the camera is a DSH composer action too");
-    expect(find.text('文件'), findsNothing, reason: "agy's prompt here carries pictures and text");
+      await _tapAdd(tester);
+      expect(find.text('相册'), findsOneWidget);
+      expect(find.text('拍照'), findsOneWidget, reason: 'the camera is a DSH composer action too');
+      expect(find.text('文件'), findsNothing, reason: "agy's prompt here carries pictures and text");
 
-    await tester.tap(find.text('拍照'));
-    await tester.pumpAndSettle();
-    expect(picker.photoCalls, 1);
-    expect(find.byType(ComposerTray), findsOneWidget);
-    expect(find.descendant(of: find.byType(ComposerTray), matching: find.byIcon(AppIcons.close)), findsOneWidget);
+      await tester.tap(find.text('拍照'));
+      await tester.pumpAndSettle();
+      expect(picker.photoCalls, 1);
+      expect(find.byType(ComposerTray), findsOneWidget);
+      expect(find.descendant(of: find.byType(ComposerTray), matching: find.byIcon(AppIcons.close)), findsOneWidget);
+    } finally {
+      semantics.dispose();
+    }
   });
 }
