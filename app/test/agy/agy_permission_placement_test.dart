@@ -123,6 +123,34 @@ Future<void> _askPermission(WidgetTester tester, _Host host, {String id = 'host:
 
 Rect _box(WidgetTester tester, Finder finder) => tester.getRect(finder);
 
+/// Runs [body] with the framework's error handler captured, then asserts nothing was reported.
+///
+/// `takeException()` answers with a bare `FlutterError`; the widget that created the overflowing
+/// RenderFlex lives in the details' context and information collector, so those are printed. A
+/// bare "a RenderFlex overflowed" is not a diagnosis.
+Future<void> _noOverflow(WidgetTester tester, String stage, Future<void> Function() body) async {
+  final List<FlutterErrorDetails> caught = <FlutterErrorDetails>[];
+  final FlutterExceptionHandler? previous = FlutterError.onError;
+  FlutterError.onError = (FlutterErrorDetails details) => caught.add(details);
+  try {
+    await body();
+  } finally {
+    FlutterError.onError = previous;
+  }
+  final Object? taken = tester.takeException();
+  final String where = caught.map((FlutterErrorDetails d) {
+    final StringBuffer text = StringBuffer()..writeln(d.exceptionAsString());
+    if (d.context != null) text.writeln(d.context.toString());
+    final Iterable<DiagnosticsNode>? info = d.informationCollector?.call();
+    for (final DiagnosticsNode node in info ?? const <DiagnosticsNode>[]) {
+      text.writeln(node.toStringDeep());
+    }
+    return text.toString();
+  }).join('\n');
+  expect(caught, isEmpty, reason: 'nothing overflows $stage:\n$where');
+  expect(taken, isNull, reason: 'nothing overflows $stage');
+}
+
 /// The dialog's own bounded panel: [Dialog] answers with the route's full-screen box (its
 /// insetPadding lives inside it), so geometry has to be measured on its bounded child.
 Finder _dialogPanel() => find.byKey(agyPermissionDialogKey);
@@ -223,10 +251,12 @@ void main() {
     testWidgets('its height is capped and it scrolls inside the cap: $name', (WidgetTester tester) async {
       _phone(tester, width: width, height: height, keyboard: keyboard, scale: scale);
       final _Host host = _Host();
-      await _page(tester, host);
-      await _askPermission(tester, host, detail: 'git status --short 与一段很长的目标描述，用来逼出换行与裁切');
-
-      expect(tester.takeException(), isNull, reason: 'no overflow in $name');
+      await _noOverflow(tester, 'before any request ($name)', () async {
+        await _page(tester, host);
+      });
+      await _noOverflow(tester, 'after the request, no dialog ($name)', () async {
+        await _askPermission(tester, host, detail: 'git status --short 与一段很长的目标描述，用来逼出换行与裁切');
+      });
       final Rect notice = _box(tester, find.byType(AgyPermissionNotice));
       // The cap is the page's own: it measures the body region between the header and the
       // composer with a LayoutBuilder, so the number here is derived from that region.
@@ -288,10 +318,10 @@ void main() {
     await _askPermission(tester, host, id: 'host:1:r1');
     await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status --short');
 
-    await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
-    await _settle(tester);
-
-    expect(tester.takeException(), isNull, reason: 'nothing overflows when the body does not fit');
+    await _noOverflow(tester, 'with the dialog open on a tiny screen', () async {
+      await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
+      await _settle(tester);
+    });
     final Rect dialog = _box(tester, _dialogPanel());
     expect(dialog.height, lessThanOrEqualTo((320 - 120) + 0.5), reason: 'it cannot be taller than what is left');
     // The whole body scrolls: title row is the only fixed part, so hint/footer/rows can never

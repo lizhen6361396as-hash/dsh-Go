@@ -319,7 +319,12 @@ class _PermissionDialogState extends State<_PermissionDialog> {
     // overflow by a title row.
     final MediaQueryData media = MediaQuery.of(context);
     final double available = media.size.height - media.viewInsets.bottom;
-    final double dialogCap = available * 0.6;
+    // Never more than the room the insets leave: a cap computed from the screen alone is a
+    // constraint the dialog cannot honour, and the overflow lands on its content.
+    const double insets = 48;
+    final double room = available - insets;
+    final double share = available * 0.6;
+    final double dialogCap = share < room ? share : room;
     return Dialog(
       // Centred: equal insets above and below (the keyboard is handled by the caller, which
       // pads this dialog out of the way), never wider than a reading column, never flush with
@@ -328,7 +333,10 @@ class _PermissionDialogState extends State<_PermissionDialog> {
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         key: agyPermissionDialogKey,
-        constraints: BoxConstraints(maxWidth: 460, maxHeight: dialogCap > 480 ? 480 : dialogCap),
+        constraints: BoxConstraints(
+          maxWidth: 460,
+          maxHeight: dialogCap > 480 ? 480 : (dialogCap < 0 ? 0 : dialogCap),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
