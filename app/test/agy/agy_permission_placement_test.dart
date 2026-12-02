@@ -314,6 +314,14 @@ void main() {
       expect(review.height, greaterThanOrEqualTo(39.5), reason: 'and keeps a readable target');
       expect(find.byType(Dialog), findsNothing, reason: 'nothing pops up on its own when a request arrives');
 
+      // Squeezed, the line's content scrolls, so the key is reached the way a person reaches it:
+      // scroll the line, then tap. Tapping an un-scrolled key in a 24dp line is a refused hit test.
+      await tester.dragUntilVisible(
+        find.widgetWithText(TextButton, AgyText.permissionReview),
+        find.descendant(of: find.byType(AgyPermissionNotice), matching: find.byType(SingleChildScrollView)),
+        const Offset(0, -40),
+      );
+      await _settle(tester);
       await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
       await _settle(tester);
       expect(find.text(AgyText.permissionSheetTitle), findsOneWidget, reason: 'one tap, the list is there');
