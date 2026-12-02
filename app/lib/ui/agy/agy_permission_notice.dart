@@ -38,13 +38,27 @@ import '../theme/theme.dart';
 /// Draws nothing at all while no request is pending, so a healthy page keeps the exact
 /// geometry it had before this widget existed.
 class AgyPermissionNotice extends StatefulWidget {
-  const AgyPermissionNotice({super.key, required this.controller, this.clock});
+  const AgyPermissionNotice({super.key, required this.controller, this.clock, this.maxHeight});
 
   final AgyController controller;
 
   /// Test seam: the deadline is the host's epoch milliseconds, so a widget test can move
   /// "now" without waiting five real minutes.
   final DateTime Function()? clock;
+
+  /// The tallest this line may get, from the space the page really has for it (the page
+  /// measures the body region between the header and the composer with a
+  /// [LayoutBuilder]). Null: fall back to [maxHeightOf] for a standalone use.
+  final double? maxHeight;
+
+  /// The cap for a body region of [available] logical pixels: a third of it, floored so
+  /// the line is never crushed and topped so it never becomes a panel. A landscape phone
+  /// with the keyboard up has very little left, and that is exactly the case this is for.
+  static double capFor(double available) {
+    if (available <= 0) return 0;
+    final double cap = available * 0.35;
+    return cap < 44 ? 44 : (cap > 200 ? 200 : cap);
+  }
 
   /// The tallest this line may get, from the space actually left on screen: what the
   /// page has after the status bar and the keyboard, capped so a small landscape phone
@@ -112,12 +126,18 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
     });
   }
 
+  /// 查看 opens the list of pending requests as a **centred, bounded dialog**.
+  ///
+  /// Not a bottom sheet: the user's words were 「底部的授权面板挡住内容」, and a sheet that
+  /// grows from the bottom edge is the same complaint one tap later. It is also only ever
+  /// opened by this key — the page never opens it on its own when a request arrives.
   Future<void> _open() async {
-    await showModalBottomSheet<void>(
+    // The tap says "let me decide", not "let me type": put the field's keyboard away so
+    // the dialog is not squeezed behind it.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await showDialog<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (BuildContext sheet) => _PermissionSheet(controller: widget.controller, clock: widget.clock),
+      builder: (BuildContext dialog) => _PermissionDialog(controller: widget.controller, clock: widget.clock),
     );
   }
 
@@ -151,7 +171,7 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
             ),
           ),
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: AgyPermissionNotice.maxHeightOf(context)),
+            constraints: BoxConstraints(maxHeight: widget.maxHeight ?? AgyPermissionNotice.maxHeightOf(context)),
             // Squeezed (large text, a landscape phone, the keyboard up): the line scrolls
             // inside its cap instead of overflowing or growing into the conversation.
             child: SingleChildScrollView(
@@ -217,22 +237,23 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
   }
 }
 
-/// Every pending request, oldest first, each with its own deadline and its own keys.
+/// Every pending request, oldest first, each with its own deadline and its own keys, in a
+/// centred dialog with its own close key.
 ///
 /// The list and the pinned line read the same queue, so a row can never outlive the
 /// request it answers: answering one row removes exactly that row (the controller is the
 /// one that decides), and an expiry takes the row it names.
-class _PermissionSheet extends StatefulWidget {
-  const _PermissionSheet({required this.controller, this.clock});
+class _PermissionDialog extends StatefulWidget {
+  const _PermissionDialog({required this.controller, this.clock});
 
   final AgyController controller;
   final DateTime Function()? clock;
 
   @override
-  State<_PermissionSheet> createState() => _PermissionSheetState();
+  State<_PermissionDialog> createState() => _PermissionDialogState();
 }
 
-class _PermissionSheetState extends State<_PermissionSheet> {
+class _PermissionDialogState extends State<_PermissionDialog> {
   Timer? _tick;
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
@@ -267,20 +288,31 @@ class _PermissionSheetState extends State<_PermissionSheet> {
     final DshColors dsh = DshColors.of(context);
     final List<AgyPermissionEvent> pending = widget.controller.pendingPermissions;
     final DateTime now = _now();
-    return SafeArea(
-      top: false,
+    return Dialog(
+      // Centred and bounded: inset from every edge, never wider than a reading column.
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.72),
+        constraints: const BoxConstraints(maxWidth: 460),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
-              child: Text(AgyText.permissionSheetTitle, style: theme.textTheme.titleMedium),
+              padding: const EdgeInsets.fromLTRB(20, 6, 6, 0),
+              child: Row(
+                children: <Widget>[
+                  Expanded(child: Text(AgyText.permissionSheetTitle, style: theme.textTheme.titleMedium)),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                    icon: const Icon(AppIcons.close),
+                  ),
+                ],
+              ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, AppSpace.xs, 20, 0),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
               child: Text(
                 AgyText.permissionSheetHint,
                 style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
@@ -296,10 +328,12 @@ class _PermissionSheetState extends State<_PermissionSheet> {
                 ),
               )
             else
+              // The list scrolls inside the dialog: the dialog itself never grows past the
+              // screen, however many requests the agent is waiting on.
               Flexible(
                 child: ListView.builder(
                   shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                   itemCount: pending.length,
                   itemBuilder: (BuildContext context, int index) {
                     final AgyPermissionEvent request = pending[index];

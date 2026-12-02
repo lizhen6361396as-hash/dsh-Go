@@ -265,24 +265,18 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
     final double target = position.maxScrollExtent;
     if (target - position.pixels <= 0.5) return;
     unawaited(
-      _scroll
-          .animateTo(
-            target,
-            duration: AppMotion.of(context, AppMotion.standard),
-            curve: AppMotion.std,
-          )
-          .then((_) {
-            if (!mounted || !_scroll.hasClients) return;
-            final ScrollPosition end = _scroll.position;
-            // A finger on the list interrupts the animation, and Flutter completes the
-            // future right there: the view then sits where the person put it, so this key
-            // keeps its promise only when the animation actually reached its target.
-            if ((end.pixels - target).abs() > 0.5) return;
-            // The list can still be laying out (a stream appending a row, a taller line):
-            // the animation then ends a pixel or two short of the newest row. Landing on
-            // the end is the whole promise of this key, so finish the job.
-            if (end.maxScrollExtent - end.pixels > 0.5) end.jumpTo(end.maxScrollExtent);
-          }),
+      _scroll.animateTo(target, duration: AppMotion.of(context, AppMotion.standard), curve: AppMotion.std).then((_) {
+        if (!mounted || !_scroll.hasClients) return;
+        final ScrollPosition end = _scroll.position;
+        // A finger on the list interrupts the animation, and Flutter completes the
+        // future right there: the view then sits where the person put it, so this key
+        // keeps its promise only when the animation actually reached its target.
+        if ((end.pixels - target).abs() > 0.5) return;
+        // The list can still be laying out (a stream appending a row, a taller line):
+        // the animation then ends a pixel or two short of the newest row. Landing on
+        // the end is the whole promise of this key, so finish the job.
+        if (end.maxScrollExtent - end.pixels > 0.5) end.jumpTo(end.maxScrollExtent);
+      }),
     );
   }
 
@@ -499,22 +493,33 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
           onSession: _showSessionSheet,
           onNewSession: () => unawaited(_newSession()),
         ),
-        // 待处理的授权:在布局流里,header 之下、transcript 之上 —— 不是浮层,也不在
-        // 输入条上方盖住内容。空队列时高度为 0,不占位;高度有上限,挤压时内部滚动。
-        AgyPermissionNotice(controller: _agy),
         Expanded(
-          child: Stack(
-            children: <Widget>[
-              _body(),
-              // 回到底端: the chat's own key, drawn only while the newest row is
-              // out of sight, floated just above the composer so a keyboard, a
-              // short thread or a narrow phone never has to be handled specially.
-              Positioned(
-                right: AppSpace.floatInset + 4,
-                bottom: 8,
-                child: _JumpToLatest(visible: _showJump, onTap: _jumpToLatest),
-              ),
-            ],
+          // 正文区:header 与 composer 之间的全部空间。这里放一个 LayoutBuilder,授权条
+          // 的高度上限就来自「真正剩下的空间」(已扣掉键盘),而不是 MediaQuery 估算。
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints body) => Column(
+              children: <Widget>[
+                // 待处理的授权:在布局流里,header 之下、transcript 之上 —— 不是浮层,
+                // 也不在输入条上方盖住内容。空队列时高度为 0,不占位;封顶内滚动。
+                AgyPermissionNotice(controller: _agy, maxHeight: AgyPermissionNotice.capFor(body.maxHeight)),
+                Expanded(
+                  child: Stack(
+                    children: <Widget>[
+                      _body(),
+                      // 回到底端: the chat's own key, drawn only while the newest row
+                      // is out of sight, floated just above the composer so a keyboard,
+                      // a short thread or a narrow phone never has to be handled
+                      // specially.
+                      Positioned(
+                        right: AppSpace.floatInset + 4,
+                        bottom: 8,
+                        child: _JumpToLatest(visible: _showJump, onTap: _jumpToLatest),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         SafeArea(
@@ -547,10 +552,7 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
                           ),
                         ),
                         const SizedBox(width: AppSpace.sm),
-                        TextButton(
-                          onPressed: () => unawaited(_agy.shutdown()),
-                          child: Text(AgyText.stopAgy),
-                        ),
+                        TextButton(onPressed: () => unawaited(_agy.shutdown()), child: Text(AgyText.stopAgy)),
                       ],
                     ),
                   ),

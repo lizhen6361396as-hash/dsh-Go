@@ -220,7 +220,10 @@ void main() {
 
       expect(tester.takeException(), isNull, reason: 'no overflow in $name');
       final Rect notice = _box(tester, find.byType(AgyPermissionNotice));
-      final double cap = AgyPermissionNotice.maxHeightOf(tester.element(find.byType(AgyPermissionNotice)));
+      // The cap is the page's own: it measures the body region between the header and the
+      // composer with a LayoutBuilder, so the number here is derived from that region.
+      final Rect thread = _box(tester, find.byKey(agyTranscriptKey));
+      final double cap = AgyPermissionNotice.capFor(notice.height + thread.height);
       expect(notice.height, lessThanOrEqualTo(cap + 0.5), reason: 'the cap holds');
       expect(notice.top, greaterThanOrEqualTo(0), reason: 'inside the screen');
       expect(notice.bottom, lessThanOrEqualTo(height - keyboard), reason: 'and above the keyboard');
@@ -230,19 +233,56 @@ void main() {
         reason: 'its content scrolls inside the cap instead of overflowing',
       );
 
-      // Still reachable: the key is on screen and one tap opens the exact list.
+      // Still reachable: the key is on screen and one tap opens the exact list — as a
+      // centred, bounded dialog, never a bottom sheet.
       final Rect review = _box(tester, find.widgetWithText(TextButton, AgyText.permissionReview));
       expect(review.right, lessThanOrEqualTo(width + 0.5), reason: '「查看」 is not pushed off the edge');
       expect(review.height, greaterThanOrEqualTo(40), reason: 'and keeps a readable target');
+      expect(find.byType(Dialog), findsNothing, reason: 'nothing pops up on its own when a request arrives');
+
       await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
       await _settle(tester);
       expect(find.text(AgyText.permissionSheetTitle), findsOneWidget, reason: 'one tap, the list is there');
+      expect(find.byType(Dialog), findsOneWidget, reason: 'a centred dialog, not a bottom sheet');
+      expect(find.byType(BottomSheet), findsNothing, reason: 'the bottom of the screen stays free');
+      final Rect dialog = _box(tester, find.byType(Dialog));
+      expect(dialog.center.dx, moreOrLessEquals(width / 2, epsilon: 1), reason: 'centred horizontally');
+      expect(dialog.top, greaterThan(0), reason: 'inset from the top');
+      expect(dialog.bottom, lessThan(height), reason: 'and from the bottom');
+      expect(dialog.width, lessThanOrEqualTo(460.5), reason: 'bounded width');
+
+      // A close key of its own, and it closes.
+      await tester.tap(
+        find.byTooltip(MaterialLocalizations.of(tester.element(find.byType(Dialog))).closeButtonTooltip),
+      );
+      await _settle(tester);
+      expect(find.byType(Dialog), findsNothing, reason: 'the close key closes the dialog');
 
       await tester.pumpWidget(const SizedBox());
     }, timeout: const Timeout(Duration(minutes: 1)));
   }
 
-  testWidgets('the sheet answers exactly the request it names', (WidgetTester tester) async {
+  testWidgets('tapping 查看 puts the keyboard away before the dialog opens', (WidgetTester tester) async {
+    _phone(tester);
+    final _Host host = _Host();
+    await _page(tester, host);
+    await _askPermission(tester, host);
+
+    // The person was typing: focus the field so the test's keyboard is really up.
+    await tester.tap(find.byType(TextField));
+    await _settle(tester);
+    expect(tester.testTextInput.isVisible, isTrue, reason: 'the field has the keyboard');
+
+    await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
+    await _settle(tester);
+
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse, reason: 'the keyboard goes away for the decision');
+
+    await tester.pumpWidget(const SizedBox());
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
+  testWidgets('the dialog answers exactly the request it names', (WidgetTester tester) async {
     _phone(tester);
     final _Host host = _Host();
     await _page(tester, host);
