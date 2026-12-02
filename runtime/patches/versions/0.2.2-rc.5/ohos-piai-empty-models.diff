@@ -28,3 +28,79 @@
  /**
  * Create the static, single-protocol provider used by configured custom routes.
  * @param input - provider identity, models, authentication, and protocol implementation.
+@@ -1117,6 +1107,27 @@
+ 		throw new Error(`llm-pi-ai: provider "${provider}" header "${name}" is not valid for Fetch; use a valid HTTP field name and a single-line value representable as bytes`);
+ 	}
+ }
++// Google documents these as client orchestration services, separate from Gemini and Vertex model APIs:
++// https://antigravity.google/docs/enterprise
++// https://docs.cloud.google.com/gemini/docs/codeassist/set-up-gemini
++const RUNTIME_ONLY_PROVIDER_HOSTS = new Set([
++	"businessaicode.googleapis.com",
++	"businessaicode.us.rep.googleapis.com",
++	"businessaicode.eu.rep.googleapis.com",
++	"businessaicode.mtls.googleapis.com",
++	"cloudcode-pa.googleapis.com"
++]);
++const RUNTIME_ONLY_PROVIDER_MESSAGE = "This Google service requires its official client. Use Antigravity mode for Antigravity.";
++function isRuntimeOnlyProviderEndpoint(baseURL) {
++	if (baseURL === void 0) return false;
++	let parsed;
++	try {
++		parsed = new URL(baseURL);
++	} catch {
++		return false; // Let the existing endpoint validation report malformed URLs.
++	}
++	return RUNTIME_ONLY_PROVIDER_HOSTS.has(parsed.hostname.replace(/\.$/, ""));
++}
+ /**
+ * Resolve scalar defaults and materialize each route's serviceable models.
+ * Deferred catalog validation retains diagnostics without deleting configured
+@@ -1154,6 +1165,7 @@
+ 		let piProvider;
+ 		let catalogError;
+ 		try {
++			if (isRuntimeOnlyProviderEndpoint(source.baseURL)) throw new PiAiCatalogError(RUNTIME_ONLY_PROVIDER_MESSAGE);
+ 			catalog = resolveRouteModels({
+ 				provider,
+ 				...source.api === void 0 ? {} : { api: source.api },
+@@ -1165,6 +1177,7 @@
+ 				defaultContextWindow: source.defaultContextWindow ?? 1e6,
+ 				defaultMaxTokens: source.defaultMaxTokens ?? 128e3
+ 			}, validation);
++			if (catalog.models.some((model) => isRuntimeOnlyProviderEndpoint(model.baseUrl))) throw new PiAiCatalogError(RUNTIME_ONLY_PROVIDER_MESSAGE);
+ 			catalogError = catalog.modelErrors.values().next().value;
+ 			piProvider = buildProvider({
+ 				provider,
+@@ -2145,6 +2158,7 @@
+ 		if (failure !== void 0) throw new LlmError(failure, "INVALID_CONFIG");
+ 		const resolved = snapshot.models.getModel(provider, model);
+ 		if (resolved === void 0) throw new LlmError(`pi-ai provider "${provider}" has no configured model "${model}"`, "UNKNOWN_MODEL");
++		if (isRuntimeOnlyProviderEndpoint(resolved.baseUrl)) throw new LlmError(RUNTIME_ONLY_PROVIDER_MESSAGE, "INVALID_CONFIG");
+ 		return resolved;
+ 	}
+ 	providerInfo(provider) {
+@@ -2160,6 +2174,7 @@
+ 		return Promise.resolve().then(async () => {
+ 			const snapshot = this.current();
+ 			const profile = this.profileOf(snapshot, provider);
++			if (profile.piProvider === void 0 && profile.catalogError === RUNTIME_ONLY_PROVIDER_MESSAGE) return [];
+ 			try {
+ 				await this.config.resolveApiKey(provider, profile);
+ 			} catch (error) {
+@@ -2735,6 +2750,7 @@
+ *   refuses or fails the request, or the reply is not a model listing.
+ */
+ async function discoverModels(request, storedProfile) {
++	if (isRuntimeOnlyProviderEndpoint(request.baseURL)) throw new LlmError(RUNTIME_ONLY_PROVIDER_MESSAGE, "DISCOVERY_UNSUPPORTED");
+ 	if (request.provider !== void 0) {
+ 		const installed = catalogModels(request.provider);
+ 		if (installed.size > 0) return [...installed.values()].map((model) => ({
+@@ -3291,6 +3307,7 @@
+ 		if (provider === void 0) return void 0;
+ 		const profile = profiles().get(provider);
+ 		if (profile === void 0) return void 0;
++		if (profile.catalogError === RUNTIME_ONLY_PROVIDER_MESSAGE) throw new LlmError(RUNTIME_ONLY_PROVIDER_MESSAGE, "DISCOVERY_UNSUPPORTED");
+ 		return {
+ 			headers: profile.headers,
+ 			resolveApiKey: () => resolveApiKey(provider, profile)

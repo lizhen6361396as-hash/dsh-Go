@@ -1079,7 +1079,7 @@
       },
       "0.2.2-rc.5": {
         "node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": {
-          "after": "b4c1d4ad7ed3b9d09557ce1a5e01e31e43f13fe9e16ffc1c6c5447d35c4dcfcf",
+          "after": "96d94818f618df5bf4e7b5316f29ab9ccec4395f2e02c9f68c6610b2477ba800",
           "before": "f13126a8a007b3e062100b1f7106e542dd7bd09857a9d84073516df04df92665"
         }
       }
