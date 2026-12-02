@@ -339,7 +339,7 @@ void main() {
   group('the page', () {
     testWidgets('a failed turn comes back into the composer, and is not sent again', (WidgetTester tester) async {
       await _withSemantics(tester, () async {
-        final _Host host = _Host(failed);
+        final _Host host = _Host(failWith: failed);
         final AgyController controller = await _ready(host);
         await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
         await _settle(tester);
@@ -368,7 +368,7 @@ void main() {
 
     testWidgets('a draft being typed asks first, and the append mode keeps it', (WidgetTester tester) async {
       await _withSemantics(tester, () async {
-        final _Host host = _Host(failed);
+        final _Host host = _Host(failWith: failed);
         final AgyController controller = await _ready(host);
         await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
         await _settle(tester);
@@ -401,7 +401,7 @@ void main() {
 
     testWidgets('cancelling the sheet leaves the draft and the copy exactly as they were', (WidgetTester tester) async {
       await _withSemantics(tester, () async {
-        final _Host host = _Host(failed);
+        final _Host host = _Host(failWith: failed);
         final AgyController controller = await _ready(host);
         await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: controller, embedded: true)));
         await _settle(tester);
