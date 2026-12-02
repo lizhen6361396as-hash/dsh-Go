@@ -314,7 +314,9 @@ void main() {
       expect(review.height, greaterThanOrEqualTo(39.5), reason: 'and keeps a readable target');
       expect(find.byType(Dialog), findsNothing, reason: 'nothing pops up on its own when a request arrives');
 
-      await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
+      final Finder reviewKey = find.widgetWithText(TextButton, AgyText.permissionReview).hitTestable();
+      expect(reviewKey, findsOneWidget, reason: 'the key is pinned where it can be touched in $name');
+      await tester.tap(reviewKey);
       await _settle(tester);
       expect(find.text(AgyText.permissionSheetTitle), findsOneWidget, reason: 'one tap, the list is there');
       expect(find.byType(Dialog), findsOneWidget, reason: 'a centred dialog, not a bottom sheet');
@@ -359,15 +361,12 @@ void main() {
       await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status --short');
     });
     final List<String> withDialog = await _errors(tester, 'tiny screen, dialog open', () async {
-      // At 2x text in this shape the line's own content scrolls, so the key has to be brought
-      // into view first — exactly what a person does. Tapping blindly is a refused hit test.
-      await tester.dragUntilVisible(
-        find.widgetWithText(TextButton, AgyText.permissionReview),
-        find.descendant(of: find.byType(AgyPermissionNotice), matching: find.byType(SingleChildScrollView)),
-        const Offset(0, -40),
-      );
-      await _settle(tester);
-      await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
+      // The key is pinned outside the summary that scrolls, so it must be hit-testable where it
+      // is: no scrolling, no dragging. A refused hit test here is the bug this asserts against.
+      final Finder reviewKey =
+          find.widgetWithText(TextButton, AgyText.permissionReview).hitTestable();
+      expect(reviewKey, findsOneWidget, reason: 'the key is pinned where it can be touched');
+      await tester.tap(reviewKey);
       await _settle(tester);
     });
     expect(
