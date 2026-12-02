@@ -129,6 +129,10 @@ AgyJson _toolCall(String session, int seq) => <String, Object?>{
 };
 
 /// The answer every page test gives a prompt: the host refuses it before agy is reached.
+/// A page test that hangs is a failure, not a ten-minute wait: the sheet, the send key and
+/// the notice row are all widgets this file drives by hand.
+const Timeout _budget = Timeout(Duration(minutes: 1));
+
 const AgyJson failed = <String, Object?>{
   'ok': false,
   'error': <String, Object?>{'code': 'agy_busy'},
@@ -360,7 +364,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await controller.close();
       });
-    });
+    }, timeout: _budget);
 
     testWidgets('a draft being typed asks first, and the append mode keeps it', (WidgetTester tester) async {
       await _withSemantics(tester, () async {
@@ -393,7 +397,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await controller.close();
       });
-    });
+    }, timeout: _budget);
 
     testWidgets('cancelling the sheet leaves the draft and the copy exactly as they were', (WidgetTester tester) async {
       await _withSemantics(tester, () async {
@@ -421,6 +425,6 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await controller.close();
       });
-    });
+    }, timeout: _budget);
   });
 }
