@@ -416,6 +416,8 @@ void main() {
     expect(closeRect.bottom, lessThanOrEqualTo(360 - 96 + 0.5), reason: 'the close key is on screen');
     await tester.tap(close);
     await _settle(tester);
+    // A dialog leaves through its own pop animation: 96ms of frames is not always the whole of it.
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(Dialog), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
