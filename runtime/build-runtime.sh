@@ -65,6 +65,14 @@ UBUNTU_MIRROR="https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/r
 NODE_MIRROR="https://npmmirror.com/mirrors/node"
 NPM_REGISTRY="https://registry.npmmirror.com"
 TERMUX_REPO="https://packages.termux.dev/apt/termux-main"
+# The upstream pool drops superseded Termux builds, so a version that is still pinned below can
+# 404 on the primary while mirrors keep serving the exact file. Same-version mirrors are tried in
+# order; the sha256 pin still decides, so a mirror that serves different bytes is refused.
+TERMUX_REPO_MIRRORS=(
+  "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main"
+  "https://mirror.sjtu.edu.cn/termux/apt/termux-main"
+  "https://mirrors.bfsu.edu.cn/termux/apt/termux-main"
+)
 UBUNTU_ARCHIVE_AMD64="https://mirrors.tuna.tsinghua.edu.cn/ubuntu"        # InRelease verified with gpgv
 UBUNTU_ARCHIVE_ARM64="https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports"
 UBUNTU_DEB_FALLBACK="https://launchpad.net/ubuntu/+archive/primary/+files"
@@ -106,9 +114,12 @@ case "$RUNTIME_INPUT_STORE_URL" in
   *) die "RUNTIME_INPUT_STORE_URL must be an HTTPS or absolute file:// URL" ;;
 esac
 
-# fetch URL DEST [expected-sha256] [fallback-url]: verified cache, origin, then retained bytes.
+# fetch URL DEST [expected-sha256] [fallback-url...]: verified cache, origin, each fallback,
+# then the retained bytes.
 fetch() {
   local url="$1" dest="$2" want="${3:-}"
+  local -a alternates=()
+  if (( $# > 3 )); then alternates=("${@:4}"); fi
   mkdir -p "$(dirname "$dest")" || die "cannot create download directory for $dest"
   if [[ -f "$dest" && -n "$want" && "$(sha256 "$dest")" == "$want" ]]; then return 0; fi
   if [[ -f "$dest" && -z "$want" ]]; then return 0; fi
@@ -118,7 +129,7 @@ fetch() {
   if [[ -n "$want" && -n "$RUNTIME_INPUT_STORE_URL" ]]; then
     retained="${RUNTIME_INPUT_STORE_URL%/}/sha256-$want"
   fi
-  for candidate in "$url" "${4:-}" "$retained"; do
+  for candidate in "$url" "${alternates[@]}" "$retained"; do
     [[ -n "$candidate" ]] || continue
     log "download $candidate"
     if curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 -sS -o "$dest.part" "$candidate"; then
@@ -189,7 +200,11 @@ termux_deb() {  # $1 = package, $2 = version, $3 = termux arch; echoes path
     [[ -n "$rec" ]] || die "Termux index no longer has $pkg $ver for $arch (bump the pin in build-runtime.sh)"
     file="$(sed -n 's/^Filename: //p' <<<"$rec")"; pin="$(sed -n 's/^SHA256: //p' <<<"$rec")"
   fi
-  fetch "$TERMUX_REPO/$file" "$dest" "$pin"
+  # Same-version mirrors only help when the primary has dropped this exact file; a mirror that
+  # carries a different build of the same name is refused by the sha256 check in fetch.
+  local m ; local -a mirrors=()
+  for m in "${TERMUX_REPO_MIRRORS[@]}"; do mirrors+=("$m/$file"); done
+  fetch "$TERMUX_REPO/$file" "$dest" "$pin" "${mirrors[@]}"
   printf '%s' "$dest"
 }
 

@@ -348,17 +348,81 @@ os.replace(sys.argv[1], sys.argv[2])
             for arch in ("aarch64", "x86_64"):
                 with self.subTest(pkg=pkg, arch=arch):
                     name = f"{pkg}_{version}_{arch}.deb"
-                    primary = f"https://packages.termux.dev/apt/termux-main/pool/main/{pool}/{pkg}/{name}"
+                    urls = self.termux_urls(pool, pkg, name)
                     cas = f"{self.store}/sha256-{self.sha}"
-                    self.routes = {primary: [22, "404"], cas: [0, self.payload]}
+                    self.routes = {urls[0]: [22, "404"], cas: [0, self.payload]}
                     before = len(self.calls())
-                    entry = ('PIN["$TEST_NAME"]="$EXPECTED"\n'
-                             f'value="$(termux_deb {pkg} {version} {arch})"\nprintf "%s" "$value"')
-                    result = self.run_shell(entry, dict(TEST_NAME=name, EXPECTED=self.sha,
-                                                       RUNTIME_INPUT_STORE_URL=self.store))
+                    result = self.run_shell(self.termux_entry(pkg, version, arch),
+                                            dict(TEST_NAME=name, EXPECTED=self.sha,
+                                                 RUNTIME_INPUT_STORE_URL=self.store))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(Path(result.stdout).read_text(), self.payload)
-                    self.assertEqual(self.calls()[before:], [primary, cas])
+                    # A dropped upstream file now tries every same-version mirror before the store.
+                    self.assertEqual(self.calls()[before:], urls + [cas])
+
+    def test_termux_pinned_deb_is_taken_from_the_primary_when_it_still_has_it(self):
+        name = "proot_5.1.107.102_aarch64.deb"
+        urls = self.termux_urls("p", "proot", name)
+        self.routes = {urls[0]: [0, self.payload]}
+        dest, result = self.termux_deb()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(dest.read_text(), self.payload)
+        self.assertEqual(self.calls(), urls[:1])
+
+    def test_termux_dropped_version_falls_back_to_same_version_mirrors_in_order(self):
+        name = "proot_5.1.107.102_aarch64.deb"
+        urls = self.termux_urls("p", "proot", name)
+        self.routes = {urls[0]: [22, "404"], urls[1]: [22, "404"], urls[2]: [0, self.payload]}
+        dest, result = self.termux_deb()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(dest.read_text(), self.payload)
+        self.assertEqual(self.calls(), urls[:3], "stop at the first mirror holding the pinned bytes")
+        self.assertFalse(Path(str(dest) + ".part").exists())
+
+    def test_termux_mirror_with_different_bytes_is_refused_by_the_pin(self):
+        name = "proot_5.1.107.102_aarch64.deb"
+        urls = self.termux_urls("p", "proot", name)
+        self.routes = {urls[0]: [22, "404"], urls[1]: [0, "a different build of the same name\n"]}
+        dest, result = self.termux_deb()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("sha256 mismatch", result.stderr)
+        self.assertEqual(self.calls(), urls[:2], "a wrong body is fatal, not a reason to try more mirrors")
+        self.assertFalse(dest.exists())
+        self.assertFalse(Path(str(dest) + ".part").exists())
+
+    def test_termux_failure_names_the_primary_and_every_mirror(self):
+        name = "proot_5.1.107.102_aarch64.deb"
+        urls = self.termux_urls("p", "proot", name)
+        self.routes = {url: [22, "404"] for url in urls}
+        dest, result = self.termux_deb(store=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("download failed", result.stderr)
+        self.assertIn("自留回落不可用", result.stderr)
+        self.assertEqual(self.calls(), urls)
+        self.assertFalse(dest.exists())
+
+    # packages.termux.dev rotates old pool entries away; the mirrors below keep the same layout.
+    TERMUX_OFFICIAL = "https://packages.termux.dev/apt/termux-main"
+    TERMUX_MIRRORS = ("https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main",
+                      "https://mirror.sjtu.edu.cn/termux/apt/termux-main",
+                      "https://mirrors.bfsu.edu.cn/termux/apt/termux-main")
+
+    def termux_urls(self, pool, pkg, name):
+        return [f"{base}/pool/main/{pool}/{pkg}/{name}"
+                for base in (self.TERMUX_OFFICIAL, *self.TERMUX_MIRRORS)]
+
+    @staticmethod
+    def termux_entry(pkg, version, arch):
+        return ('PIN["$TEST_NAME"]="$EXPECTED"\n'
+                f'value="$(termux_deb {pkg} {version} {arch})"\nprintf "%s" "$value"')
+
+    def termux_deb(self, store=True):
+        name = "proot_5.1.107.102_aarch64.deb"
+        env = {"TEST_NAME": name, "EXPECTED": self.sha}
+        if store:
+            env["RUNTIME_INPUT_STORE_URL"] = self.store
+        result = self.run_shell(self.termux_entry("proot", "5.1.107.102", "aarch64"), env)
+        return self.cache / "termux" / name, result
 
     def test_unknown_overrides_still_resolve_original_metadata(self):
         mirror = "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release"
