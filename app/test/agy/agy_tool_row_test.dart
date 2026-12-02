@@ -213,9 +213,43 @@ void main() {
     await _pump(tester, item);
 
     expect(find.text(appL10n.commonEdit), findsOneWidget);
+    expect(find.text(appL10n.chatChanges), findsOneWidget);
+    expect(find.byTooltip(appL10n.commonDetails), findsOneWidget);
+    expect(find.byType(DiffView), findsNothing);
     await _tap(tester, find.text(appL10n.commonEdit));
     expect(find.byType(DiffView), findsOneWidget, reason: 'the shared diff renderer draws the change');
+    expect(find.byTooltip(appL10n.commonCollapse), findsOneWidget);
     expect(find.text(appL10n.chatNoOutput), findsNothing);
+    await _tap(tester, find.text(appL10n.commonEdit));
+    await tester.pump(const Duration(milliseconds: 320));
+    expect(find.byType(DiffView), findsNothing);
+  });
+
+  testWidgets('a partial ACP diff gives a missing target and labels the preview', (WidgetTester tester) async {
+    final ToolChatItem item = _fold(<String, Object?>{
+      'sessionUpdate': 'tool_call',
+      'toolCallId': 'call-partial-diff',
+      'title': 'tool',
+      'kind': 'edit',
+      'status': 'completed',
+      'content': <Object?>[
+        <String, Object?>{
+          'kind': 'diff',
+          'path': '../lib/auth.dart',
+          'oldText': 'a\n',
+          'newText': 'b\n',
+          'truncated': true,
+        },
+      ],
+    });
+    final Finder previewLabel = find.text('差异预览仅包含部分内容。');
+    await _pump(tester, item);
+    expect(_target('../lib/auth.dart'), findsOneWidget);
+    expect(previewLabel, findsNothing);
+    await _tap(tester, _target('../lib/auth.dart'));
+    expect(previewLabel, findsOneWidget);
+    final DiffView diffView = tester.widget<DiffView>(find.byType(DiffView));
+    expect(diffView.maxHeight, 280);
   });
 
   testWidgets('completed with ACP content text: the agent\'s own output is the row\'s result', (
@@ -271,6 +305,7 @@ void main() {
     await _pump(tester, item);
 
     expect(item.status, ToolStatus.failed);
+    expect(find.text(appL10n.commonFailed), findsOneWidget);
     expect(find.text(appL10n.chatNoOutput), findsNothing);
 
     await _tap(tester, find.text(appL10n.botsGlyphRun));
@@ -309,6 +344,7 @@ void main() {
       ),
     );
     expect(find.text(appL10n.botsGlyphRun), findsOneWidget);
+    expect(find.text(appL10n.commonRunning), findsOneWidget);
     expect(find.text(appL10n.chatNoOutput), findsNothing);
 
     await tester.pumpWidget(
@@ -324,6 +360,28 @@ void main() {
     );
     await _frames(tester);
     expect(find.text(appL10n.commonWaitingApproval), findsOneWidget);
+  });
+
+  testWidgets('a narrow row keeps its target and disclosure at large text scale', (WidgetTester tester) async {
+    usePhoneView(tester);
+    tester.view.physicalSize = const Size(480, 1688);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final ToolChatItem item = ToolChatItem(
+      callId: 'call-narrow',
+      name: 'Switch prepare a long named task',
+      arguments: '{"mode":"plan"}',
+      status: ToolStatus.awaitingApproval,
+      meta: const <String, Object?>{'agyKind': 'switch_mode'},
+    );
+    await tester.pumpWidget(_row(item));
+    await _frames(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(_target('prepare a long named task')).width, greaterThan(0));
+    expect(find.byTooltip(appL10n.commonDetails), findsOneWidget);
+    await _tap(tester, find.byTooltip(appL10n.commonDetails));
+    expect(find.byTooltip(appL10n.commonCollapse), findsOneWidget);
   });
 
   testWidgets('a tool update never rewrites the assistant body', (WidgetTester tester) async {

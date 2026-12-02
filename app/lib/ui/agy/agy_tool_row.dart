@@ -25,7 +25,6 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 
 import '../../l10n/l10n.dart';
-import '../theme/app_icons.dart';
 import '../chat/render/long_text.dart';
 import '../chat/tool_view.dart';
 import '../chat/widgets/approval_card.dart';
@@ -34,6 +33,7 @@ import '../chat/widgets/tool_row.dart' show ToolDetail;
 import '../common/expand_reveal.dart';
 import '../common/tool_glyph.dart';
 import '../fx/orbs/thinking_orb.dart';
+import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'agy_tool_label.dart';
 
@@ -65,79 +65,138 @@ class _AgyToolRowState extends State<AgyToolRow> {
     return null;
   }
 
-  /// Real output the agent sent for this call. `null`-free by construction: the
-  /// shared [ToolDetail] decides how to draw each shape.
-  bool get _hasResult {
-    final ToolView v = view;
-    if (v.failureText?.trim().isNotEmpty ?? false) return true;
-    if (v.resultText.trim().isNotEmpty) return true;
-    if (v.hasImages) return true;
-    if (v.diff?.isNotEmpty ?? false) return true;
-    if (v.readWindow != null) return true;
-    if (v.writtenContent?.isNotEmpty ?? false) return true;
-    return false;
+  /// Use a structured path only if the title had no target and all diff blocks
+  /// identify the same file. Never pick one path to represent a multi-file call.
+  String? _diffTarget() {
+    final Object? meta = widget.item.meta;
+    if (meta is! Map || meta['diffs'] is! List) return null;
+    String? target;
+    for (final Object? block in meta['diffs'] as List) {
+      if (block is! Map || block['path'] is! String) return null;
+      final String path = (block['path'] as String).trim();
+      if (path.isEmpty || (target != null && path != target)) return null;
+      target = path;
+    }
+    return target;
   }
 
-  bool get _hasArguments {
-    final String raw = widget.item.arguments.trim();
-    return raw.isNotEmpty && raw != '{}';
+  bool get _partialDiff {
+    final Object? meta = widget.item.meta;
+    if (meta is! Map || meta['diffs'] is! List) return false;
+    return (meta['diffs'] as List).any((Object? block) => block is Map && block['truncated'] == true);
   }
-
-  /// A finished call with nothing to show still says why it is empty — but only
-  /// on request, and only with what is proven: agy sent no detail, which is not
-  /// the same claim as "the tool produced no output".
-  bool get _hasEmptyNote => widget.item.status == ToolStatus.failed && !_hasResult;
-
-  bool get _expandable => _hasResult || _hasArguments || _hasEmptyNote;
 
   @override
   Widget build(BuildContext context) {
     final ToolChatItem item = widget.item;
     final ToolView v = view;
     final AgyToolLine line = agyToolLine(title: item.name.trim().isEmpty ? null : item.name, kind: _kind);
-    final String? target = line.target;
+    final String? target = line.target ?? _diffTarget();
     final DshColors dsh = DshColors.of(context);
-    final bool open = _expandable && _open;
+    final Color targetColor = Theme.of(context).colorScheme.onSurfaceVariant;
+    final l10n = context.l10n;
+    final bool shownDiff =
+        item.status == ToolStatus.succeeded && v.failureText == null && (v.diff?.isNotEmpty ?? false);
+    final bool hasResult =
+        (v.failureText?.trim().isNotEmpty ?? false) ||
+        v.resultText.trim().isNotEmpty ||
+        v.hasImages ||
+        (v.diff?.isNotEmpty ?? false) ||
+        v.readWindow != null ||
+        (v.writtenContent?.isNotEmpty ?? false);
+    final String arguments = item.arguments.trim();
+    final bool hasArguments = arguments.isNotEmpty && arguments != '{}';
+    // A failed call can explain that agy sent no details even without a result.
+    final bool expandable = hasResult || hasArguments || item.status == ToolStatus.failed;
+    final bool open = expandable && _open;
+    final bool partialDiff = shownDiff && _partialDiff;
+    final String? status = switch (item.status) {
+      ToolStatus.streaming || ToolStatus.running => l10n.commonRunning,
+      ToolStatus.awaitingApproval => l10n.commonWaitingApproval,
+      ToolStatus.failed => l10n.commonFailed,
+      ToolStatus.denied => l10n.commonDeclined,
+      ToolStatus.cancelled => l10n.commonCancelled,
+      ToolStatus.succeeded => shownDiff ? l10n.chatChanges : null,
+    };
+    final Widget? trail = _trail(context, status);
 
     final Widget header = Semantics(
-      button: _expandable,
-      expanded: _expandable ? open : null,
-      label: <String>[line.verb, ?target].join(' '),
+      button: expandable,
+      expanded: expandable ? open : null,
+      label: <String>[line.verb, ?target, ?status].join(', '),
       child: StreamRowFrame(
-        onTap: _expandable ? () => setState(() => _open = !_open) : null,
-        child: Row(
-          children: <Widget>[
-            ToolGlyph(name: line.glyph, size: StreamRow.lead),
-            const SizedBox(width: StreamRow.gap),
-            Text(line.verb, style: StreamRow.label(context)),
-            if (target != null && target.isNotEmpty) ...<Widget>[
-              const StreamDot(),
-              Expanded(
-                child: Text(
-                  target,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppType.mono(size: 12.5, color: dsh.textTertiary, height: 1.3),
-                ),
-              ),
-            ] else
-              const Spacer(),
-            if (_trail(context) case final Widget trail) ...<Widget>[const SizedBox(width: 8), trail],
-            if (_expandable) ...<Widget>[const SizedBox(width: 4), StreamChevron(open: open)],
-          ],
+        onTap: expandable ? () => setState(() => _open = !_open) : null,
+        child: ExcludeSemantics(
+          child: LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: <Widget>[
+                ToolGlyph(name: line.glyph, size: StreamRow.lead),
+                const SizedBox(width: StreamRow.gap),
+                if (target != null) ...<Widget>[
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.25),
+                    child: Text(
+                      line.verb,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: StreamRow.label(context),
+                    ),
+                  ),
+                  const StreamDot(),
+                  Expanded(
+                    child: Text(
+                      target,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.mono(size: 12.5, color: targetColor, height: 1.3),
+                    ),
+                  ),
+                ] else
+                  Expanded(
+                    child: Text(
+                      line.verb,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: StreamRow.label(context),
+                    ),
+                  ),
+                if (trail != null) ...<Widget>[
+                  const SizedBox(width: 8),
+                  ConstrainedBox(constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.38), child: trail),
+                ],
+                if (expandable) ...<Widget>[
+                  const SizedBox(width: 4),
+                  Tooltip(message: open ? l10n.commonCollapse : l10n.commonDetails, child: StreamChevron(open: open)),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
 
-    final Widget? body = _expandable
+    final Widget? body = expandable
         ? Padding(
             padding: const EdgeInsets.only(top: 4, bottom: 8),
-            child: _hasResult
-                ? ToolDetail(view: v)
-                : _hasArguments
+            child: hasResult
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (partialDiff)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            AppLocale.isEnglish ? 'Diff preview is incomplete.' : '差异预览仅包含部分内容。',
+                            style: StreamRow.detail(context),
+                          ),
+                        ),
+                      ToolDetail(view: v),
+                    ],
+                  )
+                : hasArguments
                 ? LongTextWell(
-                    title: context.l10n.chatParameters,
+                    title: l10n.chatParameters,
                     text: v.prettyArguments,
                     style: AppType.monoSmall(color: dsh.codeWellFg),
                     maxHeight: 280,
@@ -162,24 +221,31 @@ class _AgyToolRowState extends State<AgyToolRow> {
     );
   }
 
-  /// Row-end state. Success is quiet — a finished call says nothing, exactly as
-  /// the CLI's own line does — so only the states a person must act on draw.
-  Widget? _trail(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
+  /// Quiet on ordinary success. A diff advertises the available detail without
+  /// presenting exact line totals for a bounded diff preview.
+  Widget? _trail(BuildContext context, String? status) {
+    if (status == null) return null;
     final DshColors dsh = DshColors.of(context);
-    final TextStyle? label = theme.textTheme.labelSmall?.copyWith(fontSize: 12);
-    return switch (widget.item.status) {
+    final ToolStatus state = widget.item.status;
+    final Color color = switch (state) {
+      ToolStatus.failed => dsh.danger,
+      ToolStatus.awaitingApproval || ToolStatus.denied => dsh.warning,
+      _ => dsh.textTertiary,
+    };
+    final Widget label = Text(
+      status,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(fontSize: 12, color: color),
+    );
+    final Widget? glyph = switch (state) {
       ToolStatus.streaming ||
       ToolStatus.running => const ThinkingOrb(state: OrbState.solving, size: OrbSize.px20, displaySize: 18),
-      ToolStatus.awaitingApproval => Text(
-        context.l10n.commonWaitingApproval,
-        style: label?.copyWith(color: dsh.warning),
-      ),
-      ToolStatus.failed => Icon(AppIcons.failed, size: 16, color: dsh.danger),
-      ToolStatus.denied => Text(context.l10n.commonDeclined, style: label?.copyWith(color: dsh.warning)),
-      ToolStatus.cancelled => Text(context.l10n.commonCancelled, style: label?.copyWith(color: dsh.textTertiary)),
-      ToolStatus.succeeded => null,
+      ToolStatus.failed => Icon(AppIcons.failed, size: 16, color: color),
+      _ => null,
     };
+    if (glyph == null) return label;
+    return Row(mainAxisSize: MainAxisSize.min, children: [glyph, const SizedBox(width: 4), Flexible(child: label)]);
   }
 
   /// A terminal call with no detail at all: one quiet sentence, naming whose
