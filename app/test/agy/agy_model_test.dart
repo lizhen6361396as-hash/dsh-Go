@@ -28,6 +28,9 @@ class _FakeTransport implements AgyTransport {
 
   /// Thrown instead of answering, the way a broken channel behaves.
   Object? configError;
+
+  /// Holds the `newSession` answer, so a test can look at the state before it arrives.
+  Completer<AgyJson>? newSessionReply;
   Completer<AgyJson>? prompt;
 
   bool running = false;
@@ -41,6 +44,7 @@ class _FakeTransport implements AgyTransport {
       running = false;
       hostSession = null;
     }
+    if (method == 'newSession' && newSessionReply != null) return newSessionReply!.future;
     if (method == 'setConfigOption') {
       final Object? thrown = configError;
       if (thrown != null) throw thrown;
@@ -181,6 +185,24 @@ void main() {
       expect(controller.modelReason, AgyText.modelReasonNoSession);
       expect(controller.modelChoices, isEmpty);
       expect(controller.canSelectModel, isFalse);
+    });
+
+    test('before the session answers the picker is loading, not "advertised nothing"', () async {
+      final _FakeTransport transport = transportWith();
+      transport.newSessionReply = Completer<AgyJson>();
+      final AgyController controller = AgyController(transport: transport);
+      await controller.open();
+      final Future<void> starting = controller.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(controller.sessionId, isNull);
+      expect(controller.modelPhase, AgyModelPhase.loading);
+      expect(controller.modelReason, AgyText.modelReasonLoading);
+
+      transport.newSessionReply!.complete(_sessionAnswer(sessionId: 's1'));
+      await starting;
+      expect(controller.modelPhase, AgyModelPhase.ready);
+      expect(controller.modelReason, isNull);
     });
 
     test('a session that advertises no model selector says so', () async {

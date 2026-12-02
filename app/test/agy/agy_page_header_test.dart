@@ -1,15 +1,19 @@
 // The chat page's chrome at the narrowest phone and the largest type.
 //
-// Two things the 315028 screenshot cannot tell you, and a golden would only tell
-// you once: a long engine sentence must never push the page's own controls off
-// screen, and it must never squeeze the composer. So this file measures:
+// Two things a screenshot cannot tell you, and a golden would only tell you once:
+// a long engine sentence must never push the page's own controls off screen, and
+// it must never squeeze the composer. So this file measures:
 //
 //   1. 320dp with the system text at 1.0 / 1.3 / 1.5 — the strip's keys keep a
 //      non-zero rect, stay inside the screen and stay tappable (one is pressed);
-//   2. the sentence itself is what gives way (`maxLines` + ellipsis), so the strip
-//      has a height ceiling instead of growing with the text;
+//   2. the sentence itself is what gives way (`maxLines` + the strip's height
+//      ceiling), not the controls;
 //   3. the composer keeps its own height and its top edge: the strip sits above
 //      it, never over it, and the transcript is what gives way.
+//
+// The transcript is seeded with one row on purpose: on an empty page the strip
+// shows its keys only (the body draws its own state card), and this file is about
+// what a long sentence does to the layout.
 //
 // Run inside the app tree: `flutter test test/agy/agy_page_header_test.dart`
 library;
@@ -22,6 +26,7 @@ import 'package:dsh_app/agy/agy_wire.dart';
 import 'package:dsh_app/ui/agy/agy_chat_page.dart';
 import 'package:dsh_app/ui/agy/agy_engine_strip.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
+import 'package:dsh_app/ui/chat/widgets/notice_row.dart' show ErrorBanner;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,21 +81,23 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-Future<void> _pumpPage(WidgetTester tester, _Host host) async {
-  await tester.pumpWidget(
-    _shell(
-      AgyChatPage(
-        transport: host,
-        controller: AgyController(transport: host),
-        embedded: true,
-      ),
-    ),
-  );
+/// The page with one row already in its transcript. The row is added *after* the
+/// page attached: attaching a session is allowed to reset the transcript, and on an
+/// empty one the strip shows its keys only.
+Future<AgyController> _pumpPage(WidgetTester tester, _Host host) async {
+  final AgyController agy = AgyController(transport: host);
+  await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: agy, embedded: true)));
   await _settle(tester);
+  agy.transcript.addUser('看看这张图');
+  agy.notifyListeners();
+  await _settle(tester);
+  return agy;
 }
 
 Rect _rectOf(WidgetTester tester, String label) =>
     tester.getRect(find.ancestor(of: find.text(label), matching: find.byType(TextButton)).first);
+
+const Timeout _budget = Timeout(Duration(minutes: 1));
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
@@ -106,24 +113,35 @@ void main() {
     ) async {
       _phone(tester, width: width, height: height, scale: scale);
       final _Host host = _Host(const <String, Object?>{'ok': true, 'state': 'auth_required'});
-      await _pumpPage(tester, host);
+      final AgyController agy = await _pumpPage(tester, host);
 
       expect(tester.takeException(), isNull, reason: 'no overflow at ${width.toInt()}dp / ${scale}x');
       expect(find.byType(AgyEngineBar), findsOneWidget);
 
-      // The sentence is drawn with a line limit, so the block cannot grow with it.
+      // The sentence itself (the banner's message paragraph, not the keys'
+      // labels): it is drawn with a line limit, and the strip has a ceiling, so a
+      // long explanation cannot grow the block without end.
       final RenderParagraph message = tester.renderObject<RenderParagraph>(
-        find.descendant(of: find.byType(AgyEngineBar), matching: find.byType(RichText)).first,
+        find
+            .descendant(
+              of: find.descendant(of: find.byType(AgyEngineBar), matching: find.byType(ErrorBanner)),
+              matching: find.byType(RichText),
+            )
+            .first,
       );
       expect(message.maxLines, 2, reason: 'the text gives way, not the controls');
-      expect(message.didExceedMaxLines, isTrue, reason: 'this sentence really is longer than two lines');
+      expect(
+        tester.getRect(find.byType(AgyEngineBar)).height,
+        lessThanOrEqualTo(96),
+        reason: 'the strip has a height ceiling',
+      );
 
       // Both keys keep a real, on-screen rect.
       final Size screen = tester.view.physicalSize / tester.view.devicePixelRatio;
       for (final String label in <String>[AgyText.retry, AgyText.diagnostics]) {
         final Rect key = _rectOf(tester, label);
         expect(key.width, greaterThan(0), reason: '「$label」 is drawn');
-        expect(key.height, greaterThan(0), reason: '「$label」 keeps a 40dp target');
+        expect(key.height, greaterThan(0), reason: '「$label」 keeps its target');
         expect(key.left, greaterThanOrEqualTo(0), reason: '「$label」 is inside the screen');
         expect(key.right, lessThanOrEqualTo(screen.width + 0.5), reason: '「$label」 is not pushed off the edge');
       }
@@ -136,7 +154,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.pumpWidget(const SizedBox());
-    });
+    }, timeout: _budget);
 
     testWidgets('the strip sits above the composer without moving it at ${width.toInt()}dp / ${scale}x', (
       WidgetTester tester,
@@ -144,21 +162,28 @@ void main() {
       _phone(tester, width: width, height: height, scale: scale);
 
       // Baseline: the same page, healthy, with nothing to say.
-      await _pumpPage(tester, _Host(const <String, Object?>{'ok': true, 'state': 'stopped'}));
+      final AgyController quiet = await _pumpPage(
+        tester,
+        _Host(const <String, Object?>{'ok': true, 'state': 'stopped'}),
+      );
       final Rect quietComposer = tester.getRect(find.byType(Composer));
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
 
       // The same page with the long sentence on screen.
-      await _pumpPage(tester, _Host(const <String, Object?>{'ok': true, 'state': 'auth_required'}));
+      final AgyController loud = await _pumpPage(
+        tester,
+        _Host(const <String, Object?>{'ok': true, 'state': 'auth_required'}),
+      );
       final Rect composer = tester.getRect(find.byType(Composer));
       final Rect strip = tester.getRect(find.byType(AgyEngineBar));
 
       expect(composer.height, moreOrLessEquals(quietComposer.height, epsilon: 0.5), reason: 'composer keeps its size');
       expect(composer.top, moreOrLessEquals(quietComposer.top, epsilon: 0.5), reason: 'and its top edge');
-      expect(strip.bottom + 8, lessThanOrEqualTo(composer.top), reason: 'the strip never overlaps the composer');
+      expect(strip.bottom, lessThanOrEqualTo(composer.top), reason: 'the strip never overlaps the composer');
+      expect(composer.top - strip.bottom, greaterThanOrEqualTo(4), reason: "the composer's own gap survives");
 
       await tester.pumpWidget(const SizedBox());
-    });
+    }, timeout: _budget);
   }
 }

@@ -55,6 +55,9 @@ import '../theme/theme.dart';
 import 'agy_engine_section.dart';
 import 'pi_engine_section.dart';
 
+/// The header cell of one engine, by key: `engine-cell-dsh` / `-pi` / `-agy`.
+Key engineCellKey(EngineCell cell) => ValueKey<String>('engine-cell-${cell.name}');
+
 /// Which engine's detail the card shows. A pure UI choice, and local to this
 /// widget: nothing outside reads it, and it is not persisted — the page opens on
 /// whichever engine the chat is showing.
@@ -216,7 +219,14 @@ class _Cells extends StatelessWidget {
           for (int i = 0; i < cells.length; i++) ...<Widget>[
             if (i > 0) const SizedBox(width: gap),
             Expanded(
-              child: _Cell(data: cells[i], active: cells[i].cell == chosen, onTap: () => onPick(cells[i].cell)),
+              child: _Cell(
+                // One stable key per engine: a test measures the cell, not the
+                // first Text that happens to carry the same word.
+                key: engineCellKey(cells[i].cell),
+                data: cells[i],
+                active: cells[i].cell == chosen,
+                onTap: () => onPick(cells[i].cell),
+              ),
             ),
           ],
         ],
@@ -226,7 +236,7 @@ class _Cells extends StatelessWidget {
 }
 
 class _Cell extends StatelessWidget {
-  const _Cell({required this.data, required this.active, required this.onTap});
+  const _Cell({super.key, required this.data, required this.active, required this.onTap});
 
   final _CellData data;
   final bool active;

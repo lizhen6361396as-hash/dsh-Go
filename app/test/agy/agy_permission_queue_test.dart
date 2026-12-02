@@ -96,7 +96,10 @@ void main() {
   });
 
   test('the earliest deadline is the one the timer arms for', () {
-    final AgyPermissionQueue queue = AgyPermissionQueue();
+    // The clock is the queue's own: a deadline is an epoch millisecond, and a test that used the
+    // real clock would be handing it timestamps in 1970 — refused as already past, so nothing
+    // would ever be armed.
+    final AgyPermissionQueue queue = AgyPermissionQueue(clockMs: () => 1000);
     expect(queue.nextDeadlineMs, isNull, reason: 'nothing pending, nothing to arm');
 
     queue.add(_request('r1', expiresAtMs: 9000));
