@@ -16,14 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agy/agy_mode.dart';
 import '../../l10n/l10n.dart';
 import '../../notify/chat_alerts.dart' show approvalText, questionText;
-import '../../pi_core/attachments/pi_attachment.dart';
-import '../../pi_core/attachments/pi_draft_clear.dart';
-import '../../pi_core/chat/pi_models.dart';
-import '../../pi_mode/pi_chat_state.dart';
-import '../../pi_mode/pi_draft_migration.dart';
-import '../../pi_mode/pi_engine.dart';
-import '../../pi_mode/pi_mode_controller.dart';
-import '../../pi_mode/pi_mode_strings.dart';
+import '../../state/draft_clear.dart';
 import '../../runtime/local_footprint.dart' show RuntimeMissing;
 import '../../runtime/runtime_bridge.dart' show RuntimePhase;
 import '../../runtime/runtime_state.dart' show localRuntimeProvider;
@@ -117,8 +110,6 @@ import 'mention/mention_controller.dart';
 import 'mention/mention_picker.dart';
 import 'mention/mention_text_controller.dart';
 import 'model_sheet.dart';
-import 'pi_chat_view.dart';
-import 'pi_model_sheet.dart';
 import 'run_info.dart';
 import 'slash_palette.dart';
 import 'trajectory_sheet.dart';
@@ -180,8 +171,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_routeCurrent) return;
       _endInteraction?.call();
-      // Pi mode shows a local conversation: nothing to activate on the engine.
-      if (ref.read(piEngineActiveProvider)) return;
       final sessionId = ref.read(currentSessionProvider);
       if (sessionId == null) return;
       _endInteraction = ref.read(chatProvider(sessionId).notifier).beginInteraction(() {
@@ -356,11 +345,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   void _saveDraft() {
     _draftStore.save(_draftKey, _input.text, _drafts);
-    // A draft makes this conversation the one to reopen, even if nothing was
-    // ever sent: the selection is written now, not when a message lands.
-    if (ref.read(piEngineActiveProvider) && _input.text.trim().isNotEmpty) {
-      unawaited(piMode.noteDraftActivity());
-    }
   }
 
   /// Attachments first: setting the text saves both.
@@ -375,117 +359,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   void _reportVoice() => _voiceFlag.set(_voice.active);
 
-  /// The composer draft key for a conversation: the Pi conversation's own slot
-  /// while Pi is the engine, the DSH session (or the new-chat key) otherwise.
+  /// The composer draft key for a conversation: the DSH session, or the
+  /// new-chat key before one exists.
   ///
-  /// Pi's slots are `pi:<conversationId>` (piMode.composerDraftKey), so every
-  /// kept Pi conversation has its own draft and none of them can land in a DSH
-  /// conversation's slot — DSH ids are opaque Host tokens and never start
-  /// `pi:`.
-  String _draftKeyFor(String? sessionId) =>
-      ref.read(piEngineActiveProvider) ? piMode.composerDraftKey : (sessionId ?? 'new');
-
-  /// The header's status line while Pi is the engine: which kernel is online.
-  ///
-  /// Only Pi's own `get_state` answer can say 「Pi 在线」: the DSH engine being
-  /// up, a Host being connected or a warm runtime is never consulted here, so
-  /// the line cannot claim Pi is online because DSH is.
-  HeaderStatus _piHeaderStatus(PiChatSnapshot? pi) {
-    if (pi == null) return const HeaderStatus(StatusTone.busy, '');
-    return switch (pi.kernel) {
-      PiKernel.failed => HeaderStatus(StatusTone.error, PiText.kernelFailed),
-      PiKernel.starting => HeaderStatus(StatusTone.busy, PiText.kernelStarting),
-      PiKernel.offline => HeaderStatus(StatusTone.busy, PiText.kernelOffline),
-      PiKernel.online =>
-        pi.running
-            ? HeaderStatus(StatusTone.ok, '${PiText.kernelOnline} · ${PiText.streaming}')
-            : pi.connectedWithoutModels
-            ? HeaderStatus(StatusTone.warn, PiText.kernelOnlineNoModels)
-            : HeaderStatus(StatusTone.ok, PiText.kernelOnline),
-    };
-  }
-
-  /// Sends what is in the composer to Pi.
-  ///
-  /// Attachments are Pi's now (contract v4): an image rides in the `prompt`
-  /// record when it fits the bridge's cap, anything else is staged into Pi's own
-  /// inbox and named in the prompt, and what Pi cannot consume is reported by
-  /// the session as a notice. The DSH-only ways of sending (`/` commands,
-  /// queueing) stay refused with a line that says why.
-  Future<void> _sendToPi() async {
-    final String typed = _input.text.trim();
-    if (typed.isEmpty) {
-      // An attachment rides on a prompt: Pi's `prompt` needs a message, and a
-      // file with no instruction is not a request. Say so and keep the tray.
-      if (_drafts.isNotEmpty) _toast(PiText.attachmentsNeedText);
-      return;
-    }
-    if (typed.startsWith('/')) {
-      _toast(PiText.commandsUnavailable);
-      return;
-    }
-    final PiChatSnapshot pi = ref.read(piChatProvider);
-    // One rule for the button, the composer and this path (piSendBlock).
-    switch (pi.sendBlock) {
-      case PiSendBlock.handover:
-        _toast(PiText.handoverBusy);
-        return;
-      case PiSendBlock.unverified:
-        // Fail-closed: Pi may be holding a conversation this app cannot name.
-        _toast(PiText.unverifiedSendBlocked);
-        return;
-      case PiSendBlock.notReady:
-        _toast(PiText.notReady);
-        return;
-      case PiSendBlock.noModels:
-        _toast(PiText.noModelAtAll);
-        _openPiSetupSheet();
-        return;
-      case PiSendBlock.noModelSelected:
-        // Pi has models, none chosen: the picker is one tap away, and the
-        // message stays in the composer while it is open.
-        _toast(PiText.selectModelFirst);
-        _openPiModelSheet();
-        return;
-      case null:
-        break;
-    }
-    // The rows above the composer are this device's copy and Pi does not have
-    // them: ask before a prompt goes to a model without them. The text stays in
-    // the composer either way.
-    //
-    // Not asked when the native conversation cannot be vouched for: the send is
-    // refused whatever the answer is, so the question would be an affordance
-    // that cannot work. The unconfirmed card above the transcript offers the
-    // restart instead, and it is the only way back.
-    if (pi.needsContextConsent && !pi.diverged) {
-      final bool send = await _confirmPiSendWithoutHistory();
-      if (!send) return;
-      piMode.acknowledgeHistoryOnly();
-    }
-    // Only the picked bytes travel: `_drafts` is what the ＋ menu put there.
-    final List<PiAttachment> attachments = <PiAttachment>[
-      for (final DraftAttachment draft in _drafts) PiAttachment.inspect(name: draft.name, bytes: draft.bytes),
-    ];
-    // Pi downgrades an image to a placeholder for a model without image input;
-    // the person is told before it leaves, and the session reports it after.
-    if (!pi.acceptsImages && attachments.any((PiAttachment a) => a.kind == PiAttachmentKind.image)) {
-      _toast(PiText.attachmentsImageUnsupported);
-    }
-    // Dispatch first, clear second: a refused send (no session, transport gone,
-    // an image the model cannot take, a controller that said no) must leave the
-    // text and the tray exactly where they were — and it must not have staged a
-    // byte, which is the controller's own rule.
-    //
-    // What is cleared is **this snapshot**, not whatever the composer holds when
-    // the await returns: switching conversation, master or engine, or typing and
-    // picking during the send, must never be undone by it.
-    final String sendKey = _draftKey;
-    final Set<int> submitted = <int>{for (final DraftAttachment draft in _drafts) draft.id};
-    final bool sent = await piMode.send(typed, attachments: attachments);
-    if (!mounted || !sent) return;
-    _clearSubmitted(sendKey: sendKey, text: typed, attachmentIds: submitted);
-  }
+  /// A kept Pi draft slot (`pi:local`, `pi:<conversationId>`) stays in the draft
+  /// store untouched: nothing reads it any more, and nothing here can put its
+  /// text into a DSH conversation.
+  String _draftKeyFor(String? sessionId) => sessionId ?? 'new';
 
   /// Removes exactly what was sent, from exactly the slot it was sent from.
   ///
@@ -495,10 +375,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   ///   draft of the old slot is corrected, so coming back to it does not show
   ///   the message twice.
   void _clearSubmitted({required String sendKey, required String text, required Set<int> attachmentIds}) {
-    // The decision itself is pure and tested (`piDraftClear`): same slot clears
+    // The decision itself is pure and tested (`draftClear`): same slot clears
     // only what was submitted and only text that was not edited; another slot
     // clears nothing in the composer.
-    final PiDraftClear clear = piDraftClear(
+    final DraftClear clear = draftClear(
       submittedKey: sendKey,
       submittedText: text,
       submittedAttachmentIds: attachmentIds,
@@ -530,73 +410,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     } else {
       _draftStore.save(sendKey, textLeft, left);
     }
-  }
-
-  /// 「不带历史发送？」: the one place that decides it, with Pi's own words.
-  Future<bool> _confirmPiSendWithoutHistory() async {
-    final bool? send = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: Text(PiText.consentTitle),
-        content: Text(PiText.consentBody),
-        actions: <Widget>[
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(PiText.consentCancel)),
-          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(PiText.consentSend)),
-        ],
-      ),
-    );
-    return send ?? false;
-  }
-
-  /// Pi's model picker: Pi's list, Pi's `set_model`, no credential anywhere.
-  ///
-  /// The sheet reads the Pi snapshot itself, so a re-read inside it lands
-  /// immediately; only the two actions cross back here.
-  void _openPiModelSheet() {
-    if (!ref.read(piChatProvider).canPickModel) {
-      _openPiSetupSheet();
-      return;
-    }
-    unawaited(
-      showPiModelSheet(
-        context,
-        onPick: (PiModel model) async {
-          final bool ok = await piMode.selectModel(model);
-          if (!mounted) return ok;
-          if (!ok) _toast(piMode.modelError ?? PiText.modelSwitchFailed);
-          return ok;
-        },
-        onReload: () async {
-          await piMode.reloadModels();
-          if (!mounted) return;
-          final PiChatSnapshot pi = ref.read(piChatProvider);
-          if (pi.modelsError case final String error?) _toast(error);
-        },
-      ),
-    );
-  }
-
-  /// The setup card: Pi is up and its own config offers no model.
-  void _openPiSetupSheet() {
-    unawaited(
-      showPiSetupSheet(
-        context,
-        onReload: () async {
-          await piMode.reloadModels();
-          if (!mounted) return;
-          final PiChatSnapshot pi = ref.read(piChatProvider);
-          _toast(
-            pi.modelsError ?? (pi.models.isEmpty ? PiText.noModelAtAll : '${pi.models.length} ${PiText.modelsCount}'),
-          );
-        },
-      ),
-    );
-  }
-
-  /// 「停止」 while Pi generates: Pi's own abort. The DSH engine is not asked
-  /// anything, and the Pi session stays usable.
-  Future<void> _stopPi() async {
-    if (piMode.isReady) await piMode.abort();
   }
 
   void _switchDraft(String? sessionId) {
@@ -673,31 +486,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _voice.addListener(_reportVoice);
     _draftKey = _draftKeyFor(ref.read(currentSessionProvider));
     _draftStore = ref.read(draftStoreProvider.notifier);
-    // v4 kept one Pi draft under `pi:local`; v5 has a slot per Pi conversation.
-    // Runs once, never overwrites a draft typed after the update.
-    ref.read(piDraftMigrationProvider);
     // Start reading what earlier sessions still owe before the first send.
     ref.read(owedSetupsProvider.notifier);
     _input.addListener(_updateSlashDraft);
     _showDraft(ref.read(draftStoreProvider).drafts[_draftKey]);
     _input.addListener(_saveDraft);
-    // Switching engines switches the composer draft with the conversation.
-    ref.listenManual(piEngineActiveProvider, (_, _) {
-      _switchDraft(_draftKeyFor(ref.read(currentSessionProvider)));
-    });
-    // A new or resumed Pi conversation is a different slot: its draft comes in,
-    // the previous one stays saved under its own key.
-    ref.listenManual(piConversationIdProvider, (_, _) {
-      if (ref.read(piEngineActiveProvider)) _switchDraft(_draftKeyFor(ref.read(currentSessionProvider)));
-    });
     ref.listenManual(currentSessionProvider, (_, next) {
-      // A DSH conversation was picked: the page shows DSH again. This is the
-      // *display* choice only — nothing is started or stopped, because the two
-      // engines are independent switches now (Pi's process keeps running, and
-      // the DSH engine was never touched).
-      if (next != null && ref.read(piEngineActiveProvider)) {
-        unawaited(ref.read(piEngineProvider.notifier).show(ChatEngine.dsh));
-      }
       // Another conversation: nothing of this one is read aloud any more.
       ref.read(readAloudProvider.notifier).stop();
       _switchDraft(_draftKeyFor(next));
@@ -971,8 +765,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   }
 
   Future<void> _send({SendMode mode = SendMode.now}) async {
-    // Pi mode has its own path: no session creation, no DSH client, no queue.
-    if (ref.read(piEngineActiveProvider)) return _sendToPi();
     // The `@` picker is open on a typed name: sending picks its marked row.
     if (_mentions.pickHighlighted()) return;
     final typed = _input.text.trim();
@@ -1329,12 +1121,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   // 附件
 
   Future<void> _attach() async {
-    // Pi mode picks through the same picker but needs none of the DSH upload
-    // plumbing below: the bytes stay in the tray until the prompt is sent.
-    if (ref.read(piEngineActiveProvider)) {
-      await _attachForPi();
-      return;
-    }
     final room = maxAttachments - _drafts.length;
     final client = ref.read(activeConnectionProvider).value?.client;
     // A draft or connection that changes away and back still retires this pick.
@@ -1409,57 +1195,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     } finally {
       hostChanges.close();
     }
-  }
-
-  /// The ＋ picker while Pi is the engine.
-  ///
-  /// Same `showPlusPanel` and same `attachmentPickerProvider` as the DSH path,
-  /// so gallery/camera/files behave identically; what is dropped is everything
-  /// that only a DSH session can do (host/client scope checks, staged-file
-  /// upload, call/generate entries). Pi's own limits are applied when the prompt
-  /// is sent, against the bridge's reported caps.
-  Future<void> _attachForPi() async {
-    final int room = maxAttachments - _drafts.length;
-    if (room <= 0) {
-      _toast(appL10n.chatAttachmentLimit(maxAttachments));
-      return;
-    }
-    // The picker is a platform round-trip: the conversation (or the engine) can
-    // change while it is open. What comes back belongs to the slot it started in,
-    // never to whatever the composer shows afterwards.
-    final String pickKey = _draftKey;
-    final Object pickScope = _draftScope;
-    final PlusChoice? choice = await showPlusPanel(context, files: true);
-    if (!mounted || choice is! AttachChoice) return;
-    final picker = ref.read(attachmentPickerProvider);
-    final PickedAttachments picked;
-    try {
-      picked = switch (choice.source) {
-        AttachSource.gallery => PickedAttachments(await picker.pickImages(limit: room)),
-        AttachSource.camera => PickedAttachments([?await picker.takePhoto()]),
-        AttachSource.files => await picker.pickFiles(limit: room, heldBytes: totalAttachmentBytes(_drafts)),
-      };
-    } on PlatformException catch (e) {
-      if (!mounted) return;
-      _toast(
-        e.code.contains('denied') || e.code.contains('permission')
-            ? appL10n.chatAttachmentPermission
-            : chatErrorText(e, action: appL10n.chatOpenAttachmentFailed),
-      );
-      return;
-    } catch (e) {
-      if (!mounted) return;
-      _toast(chatErrorText(e, action: appL10n.chatReadFailed));
-      return;
-    }
-    if (!mounted) return;
-    if (_draftKey != pickKey || !identical(_draftScope, pickScope)) {
-      // Another conversation (or a rebuilt draft scope) owns the composer now:
-      // dropping the pick is the only way it cannot land in the wrong message.
-      _toast(PiText.attachmentDroppedOnSwitch);
-      return;
-    }
-    _addDrafts(picked.attachments, problem: picked.problem);
   }
 
   /// An image from the keyboard (screenshot, sticker): into the tray, not sent.
@@ -1725,9 +1460,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   // ---------------------------------------------------------------------------
   // 斜杠指令
 
-  List<SlashCommand> get _commands => ref.read(piEngineActiveProvider)
-      ? const <SlashCommand>[]
-      : ref.read(slashCommandsProvider(ref.read(currentSessionProvider)));
+  List<SlashCommand> get _commands => ref.read(slashCommandsProvider(ref.read(currentSessionProvider)));
 
   /// What sending [text] means as a command: an exact name runs as typed;
   /// a partial name picks the palette's first row (`picked`). Null = a
@@ -1870,7 +1603,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   /// The stop key; what waits in the inbox goes right away (see
   /// [ChatController.cancel]).
   Future<void> _stop() async {
-    if (ref.read(piEngineActiveProvider)) return _stopPi();
     final sessionId = ref.read(currentSessionProvider);
     if (sessionId == null) return;
     final client = ref.read(activeConnectionProvider).value?.client;
@@ -1948,8 +1680,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     // agy is a UI-level selection, not an engine: when it is the selected
-    // mode the chat page draws agy's own conversation, and the DSH/Pi state
-    // below is left exactly as it was.
+    // mode the chat page draws agy's own conversation, and the DSH state below is
+    // left exactly as it was.
     final bool agyActive = ref.watch(agyModeProvider);
     if (agyActive) {
       // The shell still needs the page chrome every other screen has: agy's body draws the real
@@ -1970,19 +1702,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     }
     final l10n = context.l10n;
     final sessionId = ref.watch(currentSessionProvider);
-    // Pi 模式 (lib/pi_mode): the page shows Pi's conversation instead of a DSH
-    // one. The DSH selection below is left exactly as it was — nothing here
-    // writes it, and the synthetic Pi key never reaches it.
-    final bool piActive = ref.watch(piEngineActiveProvider);
-    final PiChatSnapshot? piChat = piActive ? ref.watch(piChatProvider) : null;
-    // Pi takes a prompt only when it answered `get_state` and has a model: a
-    // dead process or a Pi with no model configured keeps the composer in
-    // "you can type, you cannot send".
-    // One rule for every send affordance: Pi answered and a model is set
-    // (piSendBlock in pi_core). A run in flight is **not** part of it: a second
-    // message is a steer into the same turn (插话), which is why the composer's
-    // own 「生成中 · 可直接插话」 hint now applies to Pi as well.
-    final bool piCanSend = piActive && (piChat?.canSend ?? false);
     final connAsync = ref.watch(activeConnectionProvider);
     final conn = connAsync.value;
     final connected = conn != null;
@@ -2024,40 +1743,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       ),
       _ => null,
     };
-    // Pi 模式 gets the same welcome a new DSH conversation does. What differs is
-    // where the one action comes from: Pi's own state, never the DSH engine's.
-    // A Pi that failed or has no model keeps its own card instead (PiChatView).
-    final piWelcome =
-        piActive &&
-        (piChat?.items.isEmpty ?? true) &&
-        (piChat?.error == null) &&
-        !(piChat?.connectedWithoutModels ?? false) &&
-        // An unconfirmed native conversation is not a fresh chat: its own card
-        // and its restart come first.
-        !(piChat?.diverged ?? false);
-    final welcomeConnected = piActive ? (piChat?.ready ?? false) : connected;
-    final welcomeConnecting = piActive ? piChat?.phase == PiModePhase.connecting : connAsync.isLoading;
-    final welcomeStarting = piActive ? false : starting;
-    final welcomeIdle = piActive
-        ? (piChat?.phase == PiModePhase.closed
-              ? ChatIdleAction(
-                  message: PiText.kernelOffline,
-                  label: PiText.startPi,
-                  onTap: () => unawaited(ref.read(piEngineProvider.notifier).startPi()),
-                )
-              : null)
-        : idle;
     // A conversation open with nothing loaded while 本机 is down (a cold
     // start back into the last one, auto start off): the empty page with its
     // one fix rather than a blank list.
     final idleBlank =
-        !piActive &&
         idle != null &&
         sessionId != null &&
         ref.watch(chatProvider(sessionId).select((s) => s.items.isEmpty));
 
     // 只盯顶栏 / 输入条需要的几个字段:流式增量不重建整页。
-    final chat = sessionId == null || piActive
+    final chat = sessionId == null
         ? null
         : ref.watch(
             chatProvider(sessionId).select(
@@ -2092,7 +1787,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         ? ref.watch(drawerViewProvider).byId(ref.watch(pendingSessionFolderProvider))
         : null;
     final hasFolders = sessionId == null && ref.watch(drawerViewProvider).folders.isNotEmpty;
-    final commands = piActive ? const <SlashCommand>[] : ref.watch(slashCommandsProvider(sessionId));
+    final commands = ref.watch(slashCommandsProvider(sessionId));
     final contextFraction = sessionId == null
         ? null
         : ref.watch(sessionUsageProvider(sessionId).select((u) => u.contextFraction));
@@ -2126,17 +1821,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       });
     }
 
-    // The header names the conversation, exactly as it does for a DSH one: a Pi
-    // conversation with a first message shows it, an empty one shows the name.
-    final title = piActive
-        ? switch (piChat?.conversationTitle) {
-            final t? when t.trim().isNotEmpty => chatTitleShown(t.trim()),
-            _ => PiText.title,
-          }
-        : switch (chat?.title ?? listedTitle) {
-            final t? when t.trim().isNotEmpty => chatTitleShown(t.trim()),
-            _ => l10n.commonNewChat,
-          };
+    // The header names the conversation: a conversation with a first message
+    // shows it, an empty one shows 「新对话」.
+    final title = switch (chat?.title ?? listedTitle) {
+      final t? when t.trim().isNotEmpty => chatTitleShown(t.trim()),
+      _ => l10n.commonNewChat,
+    };
     final approval = chat?.approval;
     final question = chat?.question;
     final remoteStatus = local ? null : watchHostStatus(ref, host, showRelayPath: true);
@@ -2182,7 +1872,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         },
       ),
     };
-    final headerStatus = piActive ? _piHeaderStatus(piChat) : status;
+    final headerStatus = status;
     final narrow = MediaQuery.sizeOf(context).width < WindowClass.mediumMin;
     // Where a new conversation starts (the drawer's workspace, else the one a
     // remote host falls back to, so the host's start directory is never silent).
@@ -2192,7 +1882,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final inHostDefault = newChat && workspace == null && ref.watch(newChatInHostDefaultProvider);
     // A one-shot subagent takes no messages: DSH Web shows it read-only.
     final readOnly =
-        !piActive &&
         sessionId != null &&
         ref.watch(subagentParentProvider(sessionId).select((p) => p?.address.mode == SubagentMode.oneShot));
     // A subagent conversation: 「‹ 上级对话」 takes the menu key's place, so
@@ -2236,15 +1925,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final answerInComposer =
         (chat?.singleQuestion ?? false) && approval == null && _drafts.isEmpty && quote == null && generate == null;
     final modelDefaultWarning = sessionId != null && chat?.error == null && (chat?.defaultModelSaveFailed ?? false);
-    final error = piActive
-        ? piChat?.error
-        : sessionId == null
+    final error = sessionId == null
         ? _localError
         : chat?.error ?? (modelDefaultWarning ? l10n.engineModelDefaultSaveFailed : null);
     // An error wins the slot; a notice shows when there is none.
-    final notice = piActive
-        ? (error == null ? piChat?.notice : null)
-        : (error == null && sessionId != null ? chat?.notice : null);
+    final notice = error == null && sessionId != null ? chat?.notice : null;
     // A phone on its side with the keyboard up keeps a strip of chat: the
     // header and the dock step aside until the keyboard goes, so the latest
     // messages stay in sight above the composer.
@@ -2254,11 +1939,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     // row of their own: beside the activity strip while a reply generates, at
     // the start of the capsule row otherwise. Their own row only where neither
     // shows (read only; a phone on its side typing folds both away).
-    final running = piActive ? (piChat?.running ?? false) : (chat?.running ?? false);
-    // The pills are DSH session state (auto-approve, full permission): Pi has
-    // none of it, so they stay away while Pi is on screen.
-    final pillsBesideStrip = !piActive && sessionId != null && running && !typing;
-    final pillsInCapsules = !piActive && !readOnly && !running && !typing;
+    final running = chat?.running ?? false;
+    final pillsBesideStrip = sessionId != null && running && !typing;
+    final pillsInCapsules = !readOnly && !running && !typing;
     final composerPills = _composerPills(
       sessionId,
       autoApprove: chat?.autoApprove ?? false,
@@ -2291,7 +1974,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                 children: [
                   LayoutId(
                     id: _Slot.body,
-                    child: (sessionId == null && !piActive) || idleBlank || piWelcome
+                    child: sessionId == null || idleBlank
                         ? Padding(
                             padding: EdgeInsets.only(top: headerHeight, bottom: _ChatLayout.overlap),
                             child: Align(
@@ -2302,30 +1985,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                   children: [
                                     // The on-device engine stopped on its
                                     // own (a remote host has its own errors).
-                                    // Not while Pi is the engine: this page is
-                                    // not showing the DSH engine at all.
-                                    if (!piActive && failureCard)
+                                    if (failureCard)
                                       const EngineFailureCard(padding: EdgeInsets.fromLTRB(16, 0, 16, 20)),
                                     ChatEmptyState(
-                                      // Pi is the engine: this screen answers to
-                                      // Pi's own state, never to the DSH engine's.
-                                      connected: welcomeConnected,
+                                      connected: connected,
                                       suggestions: ref.watch(settingsProvider.select((s) => s.chatSuggestions))
                                           ? defaultSuggestions
                                           : const [],
-                                      connecting: welcomeConnecting,
-                                      starting: welcomeStarting,
-                                      tidying: piActive ? false : tidying,
-                                      idle: welcomeIdle,
-                                      onReconnect: piActive
-                                          ? null
-                                          : connAsync.hasError && !connAsync.isLoading && !failureCard
+                                      connecting: connAsync.isLoading,
+                                      starting: starting,
+                                      tidying: tidying,
+                                      idle: idle,
+                                      onReconnect: connAsync.hasError && !connAsync.isLoading && !failureCard
                                           ? _reconnect
                                           : null,
                                       onSuggestion: _onSuggestion,
-                                      options: piActive
-                                          ? null
-                                          : NewChatOptions(
+                                      options: NewChatOptions(
                                               folderLabel: !hasFolders
                                                   ? null
                                                   : newFolder == null
@@ -2333,17 +2008,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                                   : context.l10n.shellFolderLabel(newFolder.name),
                                               onFolder: hasFolders ? _pickNewChatFolder : null,
                                             ),
-                                      // A folder is a DSH session's: Pi has none.
-                                      workspace: piActive
-                                          ? null
-                                          : workspace != null
+                                      workspace: workspace != null
                                           ? workspaceTitle(workspace)
                                           : inHostDefault
                                           ? context.l10n.viewEmptyHostDefaultDirectory
                                           : null,
-                                      onWorkspace: piActive
-                                          ? null
-                                          : () => showWorkspaceSheet(
+                                      onWorkspace: () => showWorkspaceSheet(
                                               context,
                                               onManage: () => Navigator.of(
                                                 context,
@@ -2353,15 +2023,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                   ],
                                 ),
                               ),
-                            ),
-                          )
-                        : piActive
-                        ? _ChatTextScale(
-                            child: PiChatView(
-                              topInset: headerHeight,
-                              bottomInset: _ChatLayout.overlap,
-                              onSetup: _openPiSetupSheet,
-                              onReloadModels: piMode.reloadModels,
                             ),
                           )
                         : _ChatTextScale(
@@ -2423,28 +2084,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                         scrolledUnder: sessionId == null ? null : _scrolledUnder,
                         title: title,
                         status: headerStatus,
-                        sessionStatus: piActive ? null : (local ? null : sessionStatus),
-                        detail: piActive || headerDetails.isEmpty ? null : headerDetails.join(' · '),
+                        sessionStatus: local ? null : sessionStatus,
+                        detail: headerDetails.isEmpty ? null : headerDetails.join(' · '),
                         onOpenDrawer: widget.onOpenDrawer,
-                        onNewChat: piActive
-                            ? () {
-                                HapticFeedback.selectionClick();
-                                // Pi's own conversation, not a DSH session: the
-                                // DSH selection and its drafts are not touched.
-                                unawaited(piMode.newConversation());
-                              }
-                            : sessionId == null || isChild
+                        onNewChat: sessionId == null || isChild
                             ? null
                             : () {
                                 HapticFeedback.selectionClick();
                                 ref.read(currentSessionProvider.notifier).select(null);
                               },
-                        onCall: piActive || isChild ? null : _callFromHeader,
+                        onCall: isChild ? null : _callFromHeader,
                         // The title pill opens the whole session's details (on a
                         // wide window it folds and unfolds the panel beside us).
-                        // Pi has no DSH session: its conversations live in the
-                        // same sidebar as the DSH ones, so the pill is inert.
-                        onTitleTap: piActive || sessionId == null
+                        onTitleTap: sessionId == null
                             ? null
                             : () => SessionDetailPage.open(context, sessionId, toggle: true),
                         // A phone's conversation has no room for it beside its title: the
@@ -2452,15 +2104,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                         // A new chat's title is only 「新对话」, so the model takes the
                         // header's right like on a wide window — picked before typing,
                         // once there is an engine to send to.
-                        trailing: piActive
-                            ? PiModelChip(
-                                model: piChat?.currentModel,
-                                availability: piChat?.availability ?? PiModelAvailability.loading,
-                                busy: piChat?.switchingModel ?? false,
-                                onTap: _openPiModelSheet,
-                                grouped: true,
-                              )
-                            : narrow && (sessionId != null || !connected)
+                        trailing: narrow && (sessionId != null || !connected)
                             ? null
                             : ModelChip(
                                 selection: sessionId == null ? pendingModel : chat?.model,
@@ -2571,15 +2215,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                             child: ErrorBanner(
                                               info: true,
                                               message: notice,
-                                              // Two engines, two notices: Pi's line is
-                                              // `piMode.banner`, which no DSH session
-                                              // owns — dismissing it through the DSH
-                                              // controller either cleared the wrong
-                                              // thing or threw on a null id, so the X
-                                              // did nothing.
-                                              onDismiss: piActive
-                                                  ? piMode.dismissBanner
-                                                  : sessionId == null
+                                              onDismiss: sessionId == null
                                                   ? null
                                                   : () => ref.read(chatProvider(sessionId).notifier).dismissNotice(),
                                             ),
@@ -2627,7 +2263,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                       padding: const EdgeInsets.only(bottom: 8),
                                     ),
                                   ),
-                                if (!piActive && sessionId != null && !readOnly)
+                                if (sessionId != null && !readOnly)
                                   PhoneSkillBanner(sessionId: sessionId, padding: const EdgeInsets.only(bottom: 8)),
                                 SmoothSize(
                                   duration: AppMotion.of(context, AppMotion.standard),
@@ -2727,10 +2363,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                     // The page's context: Scaffold drops the keyboard inset below.
                                     maxLines: Composer.linesFor(context),
                                     focusNode: _focus,
-                                    connected: piActive ? piCanSend : connected,
-                                    running: piActive ? (piChat?.running ?? false) : (chat?.running ?? false),
-                                    stopping: piActive ? false : (chat?.stopping ?? false),
-                                    sessionReady: piActive ? true : (chat?.controlReady ?? true),
+                                    connected: connected,
+                                    running: chat?.running ?? false,
+                                    stopping: chat?.stopping ?? false,
+                                    sessionReady: chat?.controlReady ?? true,
                                     busy: _creating != null || _syncWait != null,
                                     // The header, the tool row and the strip
                                     // already say an approval waits: the hint
@@ -2755,37 +2391,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                         : generate.isVideo
                                         ? l10n.mediaHintVideo
                                         : l10n.mediaHintImage,
-                                    onSend: piActive ? _sendToPi : _send,
-                                    // Queueing / steering is DSH's inbox: Pi has none.
-                                    onSendOptions: piActive ? null : (chat?.controlReady ?? true ? _sendOptions : null),
+                                    onSend: _send,
+                                    // Queueing / steering is the DSH engine's inbox.
+                                    onSendOptions: chat?.controlReady ?? true ? _sendOptions : null,
                                     voice: _voice,
                                     onKeyEvent: _composerKey,
-                                    onContentInserted: connected || piActive ? _pasteContent : null,
-                                    onStop: piActive ? _stopPi : _stop,
+                                    onContentInserted: connected ? _pasteContent : null,
+                                    onStop: _stop,
                                     hasAttachments: _drafts.isNotEmpty,
-                                    // Pi takes attachments too (contract v4), but only once
-                                    // its session is up: the bridge's caps decide the budget.
                                     leading: AttachButton(
-                                      onPressed: piActive
-                                          ? (piChat?.canAttach == true ? _attach : null)
-                                          : (connected ? _attach : null),
-                                      disabledReason: piActive && piChat?.canAttach != true
-                                          ? PiText.attachmentsUnavailable
-                                          : null,
+                                      onPressed: connected ? _attach : null,
+                                      disabledReason: null,
                                     ),
                                     keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
                                     footer: _composerOpens(context) && !isChild
-                                        ? (piActive
-                                              ? PiComposerModelPill(
-                                                  model: piChat?.currentModel,
-                                                  availability: piChat?.availability ?? PiModelAvailability.loading,
-                                                  busy: piChat?.switchingModel ?? false,
-                                                  onTap: _openPiModelSheet,
-                                                )
-                                              : ComposerModelPill(
-                                                  selection: sessionId == null ? pendingModel : chat?.model,
-                                                  onSelected: _modelTarget(),
-                                                ))
+                                        ? ComposerModelPill(
+                                            selection: sessionId == null ? pendingModel : chat?.model,
+                                            onSelected: _modelTarget(),
+                                          )
                                         : null,
                                     tray: ComposerTrayStack.maybe(
                                       quote: switch (quote) {

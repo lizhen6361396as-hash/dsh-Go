@@ -15,8 +15,6 @@ import '../../agy/agy_controller.dart';
 import '../../agy/agy_mode.dart';
 import '../../agy/agy_text.dart';
 import '../../l10n/l10n.dart';
-import '../../pi_mode/pi_engine.dart';
-import '../../pi_mode/pi_mode_controller.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../runtime/local_footprint.dart';
@@ -62,7 +60,6 @@ import 'drawer/drawer_actions.dart';
 import 'drawer/drawer_destination.dart';
 import 'drawer/drawer_filter_bar.dart';
 import 'drawer/drawer_list.dart';
-import 'drawer/pi_conversation_list.dart';
 import 'drawer/selection_bars.dart';
 import 'drawer/session_deletion.dart';
 import 'session_search_page.dart';
@@ -123,15 +120,13 @@ class SessionsDrawer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // Which engine the page shows decides which conversations this drawer lists:
-    // agy is a UI-level mode (lib/agy/agy_mode.dart), so it is read here the way
-    // Pi is — never a second list, never a cross-engine row.
+    // agy is a UI-level mode (lib/agy/agy_mode.dart) — never a second list, never
+    // a mixed row. This build has one DSH engine, so every other case is DSH.
     final bool agyActive = ref.watch(agyModeProvider);
 
     void newChat() {
-      // 新对话 belongs to whichever engine the page shows: while it shows Pi,
-      // this starts a new Pi conversation instead of selecting a DSH session
-      // (which would move the page off Pi). Nothing is stopped either way — the
-      // two engines are independent switches now.
+      // 新对话 belongs to whichever engine the page shows: agy starts its own
+      // session, and everywhere else this is an ordinary new DSH conversation.
       if (agyActive) {
         // agy's new session is the controller's own act, not a DSH selection:
         // the mode's controller is the one the page draws. It starts nothing —
@@ -150,11 +145,6 @@ class SessionsDrawer extends ConsumerWidget {
         onClose();
         return;
       }
-      if (ref.read(piEngineActiveProvider)) {
-        unawaited(piMode.newConversation());
-        onClose();
-        return;
-      }
       ref.read(currentSessionProvider.notifier).select(null);
       onClose();
     }
@@ -165,14 +155,7 @@ class SessionsDrawer extends ConsumerWidget {
       Future<void>.delayed(AppMotion.slow, onClose);
     }
 
-    // The page shows Pi: this drawer lists Pi's own conversations in the same
-    // rows, and the DSH-only controls (workspaces, filters, the DSH search)
-    // step aside instead of listing something the page is not showing. The
-    // drawer never lists both engines and offers no way across — which engine
-    // the page shows is chosen on the engine page.
-    final piActive = ref.watch(piEngineActiveProvider);
     final selecting =
-        !piActive &&
         !agyActive &&
         ref.watch(drawerSelectionProvider.select((s) => s != null)) &&
         ref.watch(drawerScopeProvider)?.readOnly != true;
@@ -243,14 +226,10 @@ class SessionsDrawer extends ConsumerWidget {
       ),
       SessionSearchBar(
         onClose: onClose,
-        // One bar, one list: while Pi is the engine it searches Pi's
-        // conversations, never the DSH sessions the page is not showing.
-        onTap: agyActive
-            ? () => unawaited(showAgyConversationSearch(context))
-            : piActive
-            ? () => unawaited(showPiConversationSearch(context))
-            : null,
-        trailing: switcher || piActive || agyActive ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
+        // One bar, one list: agy searches its own conversation, and everywhere
+        // else the bar searches the DSH sessions the list below shows.
+        onTap: agyActive ? () => unawaited(showAgyConversationSearch(context)) : null,
+        trailing: switcher || agyActive ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
       ),
       // 伙伴小屋 has a fixed place here, whatever list or host is showing.
       CompanionDrawerRow(
@@ -264,7 +243,7 @@ class SessionsDrawer extends ConsumerWidget {
       // arrived) and the list's options, then the status filters. With no
       // switcher the options sit beside the search bar instead of alone on an
       // empty row.
-      if (switcher && !piActive && !agyActive)
+      if (switcher && !agyActive)
         SmoothSize(
           duration: AppMotion.of(context, AppMotion.standard),
           curve: AppMotion.std,
@@ -276,7 +255,7 @@ class SessionsDrawer extends ConsumerWidget {
             ],
           ),
         ),
-      if (!piActive && !agyActive)
+      if (!agyActive)
         SmoothSize(
           duration: AppMotion.of(context, AppMotion.standard),
           curve: AppMotion.std,
@@ -285,11 +264,7 @@ class SessionsDrawer extends ConsumerWidget {
         ),
     ];
     final list = _EdgeFade(
-      child: agyActive
-          ? AgyConversationList(onClose: onClose)
-          : piActive
-          ? PiConversationList(onClose: onClose)
-          : _SessionList(onClose: onClose, now: now),
+      child: agyActive ? AgyConversationList(onClose: onClose) : _SessionList(onClose: onClose, now: now),
     );
 
     const radius = BorderRadius.only(topRight: Radius.circular(AppShape.xl), bottomRight: Radius.circular(AppShape.xl));

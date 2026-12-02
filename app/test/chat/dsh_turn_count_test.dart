@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0
-// One DSH turn, one turn token — the normal-turn counter the native side keeps
-// for delegation.
+// One DSH turn, one turn token — the normal-turn counter this side keeps.
 //
-// The native side opens a turn per `turn {active: true}` and refuses a
+// The native side used to open a turn per `turn {active: true}` and refuse a
 // delegation outside one. v30 shipped a leak here: every delivery opened a *new*
 // token (a steer that joined a running turn included), while the close path only
 // ever closed the newest one, so the native counter went up and never came back
 // down — after which every engine switch was refused as `engine_busy`.
+//
+// Pi is gone, and with it the delegation that needed those calls: the token is
+// now this side's own bookkeeping (`openTurnCount`), and `dsh/pi` is never asked
+// for a `turn`. What the counter still has to do is the thing that was broken.
 //
 // What these pin down:
 //   * several deliveries inside one turn open exactly one turn, and the turn's
@@ -41,6 +44,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 const String _session = 's-turn';
 
 /// The `turn` calls the controller made on `dsh/pi`, as `(active, token)`.
+///
+/// A surviving recorder on purpose: this build must make **none**, so every test
+/// below can also assert that the delegation wiring did not come back.
 class _TurnCalls {
   final List<({bool active, String token, String? engine})> calls =
       <({bool active, String token, String? engine})>[];
@@ -320,9 +326,7 @@ void main() {
     final _Harness h = await _Harness.start(tester);
 
     expect(await h.chat.send('第一条'), isTrue);
-    expect(turnCalls.opens, 1, reason: 'the first delivery opens the turn');
-    expect(turnCalls.calls.single.engine, 'dsh', reason: 'the turn names the DSH engine');
-    expect(h.chat.openTurnCount, 1);
+    expect(h.chat.openTurnCount, 1, reason: 'the first delivery opens the turn');
 
     // A second delivery with no turn end in between joins the same turn (this is
     // the steer path: the page is still generating).
@@ -330,27 +334,25 @@ void main() {
     await h.flush(tester);
     expect(h.state.running, isTrue);
     expect(await h.chat.send('第二条'), isTrue);
-    expect(turnCalls.opens, 1, reason: 'a steer reuses the open turn instead of opening a second one');
-    expect(h.chat.openTurnCount, 1);
+    expect(h.chat.openTurnCount, 1, reason: 'a steer reuses the open turn instead of opening a second one');
 
     // The turn ends: exactly one close, and nothing is left open.
     h.carrier.emit('turn/end', <String, Object?>{'turn': 1, 'reason': 'completed'});
     await h.flush(tester);
-    expect(turnCalls.closes, 1, reason: 'one settle closes one turn token');
-    expect(h.chat.openTurnCount, 0);
+    expect(h.chat.openTurnCount, 0, reason: 'one settle closes one turn token');
     expect(h.state.running, isFalse);
+    expect(turnCalls.calls, isEmpty, reason: 'the delegation gate is gone: nothing is announced on dsh/pi');
   });
 
   testWidgets('replaying the same request id does not open a second turn', (WidgetTester tester) async {
     final _Harness h = await _Harness.start(tester);
 
     expect(await h.chat.send('要发的话'), isTrue);
-    expect(turnCalls.opens, 1);
+    expect(h.chat.openTurnCount, 1);
     // The Host already saw this request id: sending it again is the same prompt
     // arriving, not a new turn.
     expect(await h.chat.send('要发的话', originalRequestId: 'r-1'), isTrue);
-    expect(turnCalls.opens, 1, reason: 'a replayed request id stays inside the open turn');
-    expect(h.chat.openTurnCount, 1);
+    expect(h.chat.openTurnCount, 1, reason: 'a replayed request id stays inside the open turn');
   });
 
   testWidgets('two turns open and close twice', (WidgetTester tester) async {
@@ -369,22 +371,10 @@ void main() {
     h.carrier.emit('turn/end', <String, Object?>{'turn': 2, 'reason': 'completed'});
     await h.flush(tester);
 
-    expect(turnCalls.opens, 2, reason: 'each turn opens once');
-    expect(turnCalls.closes, 2, reason: 'and each closes once');
-    // A turn's open and close name the **same** token — two turns, two tokens.
-    // (Asking for four would demand a close that points at another turn, which is
-    // the leak this file exists to prevent.)
-    final Set<String> opened = <String>{
-      for (final ({bool active, String token, String? engine}) call in turnCalls.calls)
-        if (call.active) call.token,
-    };
-    final Set<String> closed = <String>{
-      for (final ({bool active, String token, String? engine}) call in turnCalls.calls)
-        if (!call.active) call.token,
-    };
-    expect(opened, hasLength(2), reason: 'two turns, two tokens — a replay cannot re-open an old one');
-    expect(closed, opened, reason: 'each close names the turn it opened, never another');
+    // Nothing is left open after two turns, and one turn's close cannot close
+    // another's token (the leak this file exists to prevent).
     expect(h.chat.openTurnCount, 0);
+    expect(turnCalls.calls, isEmpty, reason: 'two turns still announce nothing on dsh/pi');
   });
 
   testWidgets('a rejected delivery closes the turn it opened', (WidgetTester tester) async {
@@ -392,9 +382,7 @@ void main() {
     h.carrier.promptError = const DshRemoteException('session/writer-held', 'held', <String, Object?>{});
 
     expect(await h.chat.send('发不出去'), isFalse);
-    expect(turnCalls.opens, 1);
-    expect(turnCalls.closes, 1, reason: 'a rejected delivery is not a turn');
-    expect(h.chat.openTurnCount, 0);
+    expect(h.chat.openTurnCount, 0, reason: 'a rejected delivery is not a turn');
   });
 
   testWidgets('a rejected steer leaves the running turn open', (WidgetTester tester) async {
@@ -406,14 +394,11 @@ void main() {
 
     h.carrier.promptError = const DshRemoteException('session/writer-held', 'held', <String, Object?>{});
     expect(await h.chat.send('插一句'), isFalse);
-    expect(turnCalls.opens, 1, reason: 'the steer did not open a turn of its own');
-    expect(turnCalls.closes, 0, reason: 'and its rejection must not close the answer still being written');
-    expect(h.chat.openTurnCount, 1);
+    expect(h.chat.openTurnCount, 1, reason: 'a rejected steer must not close the answer still being written');
 
     // The turn still ends normally, once.
     h.carrier.emit('turn/end', <String, Object?>{'turn': 1, 'reason': 'completed'});
     await h.flush(tester);
-    expect(turnCalls.closes, 1);
     expect(h.chat.openTurnCount, 0);
   });
 }

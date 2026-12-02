@@ -14,14 +14,15 @@
 //     conversation), plus `client.createSession(...)` in the schedule editor
 //     and diagnostics.
 //   * listing — `client.listSessions()` (`sessions_state.dart`).
-//   * what the chat shows — `chatViewKeyProvider` (`pi_mode/pi_engine.dart`).
+//   * what the chat shows — `currentSessionProvider` (`sessions_state.dart`).
 //
 // None of them knows about the engine policy today, so an independent and a
 // cooperative DSH run would share one selection key: the cooperative chat would
 // reopen the independent conversation (and write into it). The minimal safe fix
-// is the same shape as Pi's: the policy decides a *scope*, the independent scope
-// keeps the existing key byte-for-byte (so nothing migrates), a cooperative
-// scope gets its own key, and an unknown policy neither creates nor selects.
+// is the one the DSH engine used before delegation existed: the policy decides a
+// *scope*, the independent scope keeps the existing key byte-for-byte (so nothing
+// migrates), a cooperative scope gets its own key, and an unknown policy neither
+// creates nor selects.
 //
 // Wiring it is three lines in `CurrentSessionController`, listed in
 // `dsh_session_scope.dart`'s tail comment; the pure rules below are what a test

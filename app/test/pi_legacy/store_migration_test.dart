@@ -7,13 +7,13 @@
 // selections become one (whichever was touched last), and both are protected
 // from the bound-12 eviction until the person picks a conversation again.
 //
-// Run inside the app tree: `flutter test test/pi_mode/pi_store_migration_test.dart`
+// Run inside the app tree: `flutter test test/pi_legacy/store_migration_test.dart`
 library;
 
 import 'dart:convert';
 
-import 'package:dsh_app/pi_core/chat/chat_models.dart';
-import 'package:dsh_app/pi_mode/pi_conversation_store.dart';
+import 'package:dsh_app/pi_legacy/chat_models.dart';
+import 'package:dsh_app/pi_legacy/pi_conversation_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class MemoryBackend implements PiConversationBackend {

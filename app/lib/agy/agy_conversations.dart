@@ -1,7 +1,7 @@
 // The agy conversations this device remembers: the one store behind both the
 // chat page's 「会话」 sheet and the drawer's list.
 //
-// It is a *device* record, like Pi's (`pi_conversation_store.dart`): agy's own
+// It is a *device* record, like the one in `pi_conversation_store.dart`: agy's own
 // ACP session lives in the child process, and whether an old session can be
 // reopened at all is the host's answer (`canLoadSession` — agy only advertises
 // it when the CLI does). So this file never claims a session exists on the host:

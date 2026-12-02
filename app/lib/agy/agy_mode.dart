@@ -1,9 +1,8 @@
 // Antigravity (agy) as a selected, persistent mode inside the same app shell.
 //
-// This is UI-level selection, not an engine: no `EngineMode`, no
-// `ChatEngine`, no delegation switch. The host sheet chooses agy, the chat
-// page draws agy instead of a DSH session, and choosing DSH/Pi again leaves
-// the mode. The ACP session itself is kept (an explicit continued state):
+// This is UI-level selection, not an engine: no `DshEngineState`, no
+// delegation switch. The host sheet chooses agy, the chat page draws agy instead
+// of a DSH session, and choosing DSH again leaves the mode. The ACP session itself is kept (an explicit continued state):
 // leaving does not stop the child, and nothing is ever sent by leaving.
 library;
 
@@ -28,14 +27,14 @@ class AgyModeController extends Notifier<bool> {
   }
 
   /// The one controller the shell and the page share. Created lazily; its
-  /// session survives a temporary switch back to DSH/Pi.
+  /// session survives a temporary switch back to DSH.
   AgyController get controller => _controller ??= AgyController(transport: AgyChannelTransport());
 
   bool get hasSession => _controller?.sessionId != null;
 
   /// Selects agy in the shell. Idempotent, and it **starts nothing**.
   ///
-  /// Entering is a view change, the same rule Pi follows: the page attaches to whatever the host
+  /// Entering is a view change: the page attaches to whatever the host
   /// already runs (its session, its turn, its history) and otherwise shows the stopped state with
   /// the start control. Starting is the person's action, from the chat card or the engine page.
   Future<void> enter() async {

@@ -1,33 +1,30 @@
-// 对话引擎: DSH · Pi · agy **side by side**, in one card, with the chosen engine's
-// own controls underneath.
+// 对话引擎: DSH · agy **side by side**, in one card, with the chosen engine's own
+// controls underneath.
 //
-// The user's words: 「DSH/Pi/agy 要并排,不要 agy 单独一行」. Until v32 the page was
-// two cards — 「对话引擎」 with the DSH and Pi rows, and a second 「agy」 card under
-// it — so agy read as a different thing from the other two, and the person had to
-// scan two blocks to see whether an engine was up.
-//
-// So the card now opens with three cells in one line, each carrying its own name,
-// its own status dot and its own one-word state:
+// The card opens with two cells in one line, each carrying its own name, its own
+// status dot and its own one-word state:
 //
 // ```
 // ┌──────────────────────────────────────────┐
-// │ ● DSH      ○ Pi       ● agy              │  ← one row, three equal cells
-// │   运行中      已关闭      就绪            │
+// │ ● DSH            ● agy                   │  ← one row, two equal cells
+// │   运行中            就绪                  │
 // ├──────────────────────────────────────────┤
 // │  (the chosen engine's own row + controls) │
 // └──────────────────────────────────────────┘
+//
 // ```
+//
+// Pi is **not** part of this build: there is no Pi cell, no Pi row, no Pi switch
+// and no way in. The card is DSH and agy, and that is the whole list.
 //
 // Three rules this header must not break:
 //
 //  1. **it is a view selector, nothing more.** Tapping a cell picks which detail
-//     block is drawn. It never switches an engine on or off, never starts or
-//     stops a child and never calls the host — the engines keep their own
-//     independent switches (DSH, Pi) and their own actions (agy) in the detail
-//     below, exactly as before;
+//     block is drawn. It never switches an engine on or off and never starts or
+//     stops a child — the DSH engine keeps its own switch and agy its own
+//     actions in the detail below;
 //  2. **one cell per available mode.** An engine that is off, failed or missing
-//     keeps its cell (greyed, with its state word). Pi is temporarily disabled
-//     in this build, so DSH and agy take equal space;
+//     keeps its cell (greyed, with its state word);
 //  3. **one line at 320dp and at large text.** Each name is drawn with
 //     [FittedBox] `scaleDown` — no ellipsis, no second line, no vertical writing —
 //     and the cells are `Expanded` with the same gap, so they stay equal width.
@@ -40,29 +37,24 @@ import '../../agy/agy_controller.dart';
 import '../../agy/agy_mode.dart';
 import '../../agy/agy_text.dart';
 import '../../l10n/l10n.dart';
-import '../../pi_mode/engine_mode.dart';
-import '../../pi_mode/pi_engine.dart';
-import '../../pi_mode/pi_mode_availability.dart';
-import '../../pi_mode/pi_mode_controller.dart';
-import '../../pi_mode/pi_mode_strings.dart';
+import '../../state/dsh_engine.dart';
+import '../../state/dsh_engine_text.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
-import '../../state/android_features.dart' show operatingSystemProvider;
 import '../common/status_dot.dart';
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
 import '../theme/shapes.dart';
 import '../theme/theme.dart';
 import 'agy_engine_section.dart';
-import 'pi_engine_section.dart';
+import 'engine_details.dart';
 
-/// The header cell of one engine, by key: `engine-cell-dsh` / `-pi` / `-agy`.
+/// The header cell of one engine, by key: `engine-cell-dsh` / `-agy`.
 Key engineCellKey(EngineCell cell) => ValueKey<String>('engine-cell-${cell.name}');
 
 /// Which engine's detail the card shows. A pure UI choice, and local to this
-/// widget: nothing outside reads it, and it is not persisted — the page opens on
-/// whichever engine the chat is showing.
-enum EngineCell { dsh, pi, agy }
+/// widget: nothing outside reads it, and it is not persisted.
+enum EngineCell { dsh, agy }
 
 class EngineTripleSection extends ConsumerStatefulWidget {
   const EngineTripleSection({super.key});
@@ -77,22 +69,20 @@ class _EngineTripleSectionState extends ConsumerState<EngineTripleSection> {
 
   @override
   Widget build(BuildContext context) {
-    final bool piAvailable =
-        ref.watch(piModeAvailableProvider) && ref.watch(operatingSystemProvider) == 'android';
-    final PiEngineState engine = ref.watch(piEngineProvider);
+    final DshEngineState engine = ref.watch(dshEngineProvider);
     final RuntimeStatus dsh = ref.watch(localRuntimeProvider.select((s) => s.status));
     final AgyController agy = ref.read(agyModeProvider.notifier).controller;
-    final EngineCell chosen = _pick(piAvailable, engine);
+    final EngineCell chosen = _pick();
     return AnimatedBuilder(
       animation: agy,
       builder: (BuildContext context, Widget? _) => SettingsSection(
-        title: PiText.engineTitle,
+        title: DshEngineText.engineTitle,
         footer: null,
         children: <Widget>[
           Padding(
             padding: const EdgeInsets.fromLTRB(AppSpace.gutter, AppSpace.md, AppSpace.gutter, AppSpace.sm),
             child: _Cells(
-              cells: _cells(piAvailable, engine, dsh, agy),
+              cells: _cells(engine, dsh, agy),
               chosen: chosen,
               onPick: (EngineCell cell) {
                 if (cell == chosen && _picked == cell) return;
@@ -102,47 +92,31 @@ class _EngineTripleSectionState extends ConsumerState<EngineTripleSection> {
           ),
           switch (chosen) {
             EngineCell.dsh => const DshEngineDetail(),
-            EngineCell.pi => const PiEngineDetail(),
             EngineCell.agy => const AgyEngineDetail(),
           },
-          if (piAvailable) const EngineDelegateNote(),
         ],
       ),
     );
   }
 
-  /// Which cell is shown: the person's pick while it is still a cell that
-  /// exists on this platform, else the engine the chat is showing, else DSH.
-  EngineCell _pick(bool piAvailable, PiEngineState engine) {
+  /// Which cell is shown: the person's pick, else the engine the chat is
+  /// showing, else DSH.
+  EngineCell _pick() {
     final EngineCell? picked = _picked;
-    if (picked != null && (picked != EngineCell.pi || piAvailable)) return picked;
-    if (ref.watch(agyModeProvider)) return EngineCell.agy;
-    return engine.shown == ChatEngine.pi && piAvailable ? EngineCell.pi : EngineCell.dsh;
+    if (picked != null) return picked;
+    return ref.watch(agyModeProvider) ? EngineCell.agy : EngineCell.dsh;
   }
 
-  List<_CellData> _cells(
-    bool piAvailable,
-    PiEngineState engine,
-    RuntimeStatus dsh,
-    AgyController agy,
-  ) {
+  List<_CellData> _cells(DshEngineState engine, RuntimeStatus dsh, AgyController agy) {
     final TripleText text = TripleText(AppLocale.isEnglish);
     return <_CellData>[
       _CellData(
         cell: EngineCell.dsh,
         icon: AppIcons.terminal,
-        label: PiText.engineDsh,
-        status: engine.dshOn ? _dshShort(dsh, text) : PiText.engineOff,
+        label: DshEngineText.engineDsh,
+        status: engine.dshOn ? _dshShort(dsh, text) : DshEngineText.engineOff,
         tone: engine.dshOn ? _runtimeTone(dsh.phase) : StatusTone.idle,
       ),
-      if (piAvailable)
-        _CellData(
-          cell: EngineCell.pi,
-          icon: AppIcons.chat,
-          label: PiText.enginePi,
-          status: engine.piOn ? _piShort(piMode.phase, text) : PiText.engineOff,
-          tone: engine.piOn ? _piTone(piMode.phase) : StatusTone.idle,
-        ),
       _CellData(
         cell: EngineCell.agy,
         icon: AppIcons.bot,
@@ -161,25 +135,11 @@ String _dshShort(RuntimeStatus status, TripleText text) => switch (status.phase)
   _ => text.notRunning,
 };
 
-String _piShort(PiModePhase phase, TripleText text) => switch (phase) {
-  PiModePhase.ready => text.online,
-  PiModePhase.connecting => text.starting,
-  PiModePhase.failed => text.failed,
-  PiModePhase.closed => text.notRunning,
-};
-
 StatusTone _runtimeTone(RuntimePhase phase) => switch (phase) {
   RuntimePhase.running => StatusTone.ok,
   RuntimePhase.starting => StatusTone.busy,
   RuntimePhase.error => StatusTone.error,
   _ => StatusTone.idle,
-};
-
-StatusTone _piTone(PiModePhase phase) => switch (phase) {
-  PiModePhase.ready => StatusTone.ok,
-  PiModePhase.connecting => StatusTone.busy,
-  PiModePhase.failed => StatusTone.error,
-  PiModePhase.closed => StatusTone.idle,
 };
 
 /// One cell's content: the engine's name, its one-word state and its dot.
@@ -199,7 +159,7 @@ class _CellData {
   final StatusTone tone;
 }
 
-/// The three cells: one row, equal widths, one identity each.
+/// The cells: one row, equal widths, one identity each.
 class _Cells extends StatelessWidget {
   const _Cells({required this.cells, required this.chosen, required this.onPick});
 
@@ -207,8 +167,8 @@ class _Cells extends StatelessWidget {
   final EngineCell chosen;
   final ValueChanged<EngineCell> onPick;
 
-  /// The gap between cells. 8dp is the card's own row spacing and keeps three
-  /// cells above ~86dp each on a 320dp phone.
+  /// The gap between cells. 8dp is the card's own row spacing and keeps each
+  /// cell above ~86dp on a 320dp phone.
   static const gap = 8.0;
 
   @override
@@ -317,9 +277,9 @@ class _Cell extends StatelessWidget {
   }
 }
 
-/// The three one-word states, in the app's two languages.
+/// The one-word states, in the app's two languages.
 ///
-/// Kept here (not in `pi_mode_strings`) because they are this header's own
+/// Kept here (not with the engine strings) because they are this header's own
 /// vocabulary: at most three CJK glyphs, so a 320dp cell with large text still
 /// draws the word on one line.
 class TripleText {
@@ -329,7 +289,6 @@ class TripleText {
 
   String get running => _en ? 'running' : '运行中';
   String get starting => _en ? 'starting' : '启动中';
-  String get online => _en ? 'online' : '在线';
   String get failed => _en ? 'failed' : '出错';
   String get notRunning => _en ? 'stopped' : '未运行';
 }

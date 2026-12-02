@@ -17,8 +17,8 @@
 library;
 
 /// The composer state a send must not touch after the fact.
-class PiDraftClear {
-  const PiDraftClear({
+class DraftClear {
+  const DraftClear({
     required this.sameSlot,
     required this.clearText,
     required this.removeAttachmentIds,
@@ -36,7 +36,7 @@ class PiDraftClear {
 
 /// [submitted] is the snapshot taken before the send; [current] is what the
 /// composer holds now.
-PiDraftClear piDraftClear({
+DraftClear draftClear({
   required String submittedKey,
   required String submittedText,
   required Set<int> submittedAttachmentIds,
@@ -47,9 +47,9 @@ PiDraftClear piDraftClear({
   if (!sameSlot) {
     // Another conversation (or a rebuilt draft scope) owns the composer: nothing
     // here may be cleared, and the caller fixes the stored draft by key instead.
-    return const PiDraftClear(sameSlot: false, clearText: false, removeAttachmentIds: <int>{});
+    return const DraftClear(sameSlot: false, clearText: false, removeAttachmentIds: <int>{});
   }
-  return PiDraftClear(
+  return DraftClear(
     sameSlot: true,
     clearText: currentText.trim() == submittedText.trim(),
     removeAttachmentIds: submittedAttachmentIds,

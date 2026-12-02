@@ -2,6 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0
 // Pi 模式 (Pi mode): Pi's conversations, kept on this device.
 //
+// **Data only in this build.** Pi mode was removed (no entry, no process, no RPC),
+// and this file — with `pi_history_file.dart` / `chat_models.dart` beside it — is
+// kept on purpose: the stored index, the stored history files and their keys are
+// part of a device's data, so the schema that reads them stays, and
+// `test/pi_mode/pi_conversation_store_test.dart` keeps pinning it. Nothing in the
+// app wires it to a UI any more, and nothing here starts, stops or talks to
+// anything.
+//
 // Why the app keeps them and not Pi
 // ---------------------------------
 // This build runs Pi as `pi --mode rpc --no-session` (`PiProcess.kt`), and Pi
@@ -51,7 +59,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../pi_core/chat/chat_models.dart';
+import 'chat_models.dart';
 
 /// Which owner a conversation belongs to.
 abstract final class PiMaster {

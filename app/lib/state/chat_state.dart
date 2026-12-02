@@ -11,8 +11,7 @@ import '../usage/usage_stats.dart';
 import 'attachments.dart';
 import 'chat_error_text.dart';
 import 'connection_state.dart';
-import '../pi_mode/engine_mode.dart';
-import '../pi_mode/turn_tokens.dart';
+import 'turn_tokens.dart';
 import 'dsh_scope_ownership.dart';
 import 'hosts_state.dart';
 import 'models_state.dart';
@@ -1655,9 +1654,8 @@ class ChatController extends Notifier<ChatState> {
   /// second open per delivery would leave a count that never comes back down,
   /// after which every engine switch would be refused as `engine_busy`.
   ///
-  /// Tokens are per turn (`dsh:chat:<n>`), the same shape Pi uses
-  /// (`pi:turn:<n>`), so a replayed request id never re-opens a token the native
-  /// side already saw.
+  /// Tokens are per turn (`dsh:chat:<n>`), so a replayed request id never
+  /// re-opens a token the native side already saw.
   static const String dshTurnPrefix = 'dsh:chat:';
 
   /// The open turns, in open order. Never more than one: see [_openDshTurn].
@@ -1667,14 +1665,14 @@ class ChatController extends Notifier<ChatState> {
   int get openTurnCount => _turns.openCount;
 
   /// Opens the normal DSH turn, or reuses the one already open.
+  ///
+  /// The token is bookkeeping only in this build: the `turn` method it used to
+  /// announce existed for the cooperative delegation between two engines, and Pi
+  /// is gone — there is nothing left to gate. Keeping the token means the public
+  /// shape (`openTurnCount`, [endDshTurn]) still answers exactly as before.
   Future<void> _openDshTurn() async {
     if (_turns.open != null) return;
-    final String token = _turns.openTurn();
-    try {
-      await const EngineModeClient().turn(active: true, turn: token, engine: EngineChoice.dsh);
-    } catch (_) {
-      // No mode channel: the turn is a delegation gate, not a transport.
-    }
+    _turns.openTurn();
   }
 
   /// Closes the open turn on dispose: a page that goes away must not leave a turn
@@ -1690,10 +1688,7 @@ class ChatController extends Notifier<ChatState> {
   /// completion from a superseded send must not end the live turn. There is
   /// never a second open token to leak, because [_openDshTurn] reuses it.
   Future<void> endDshTurn(String token) async {
-    if (_turns.close(token, TurnClose.settled) == null) return;
-    try {
-      await const EngineModeClient().turn(active: false, turn: token, engine: EngineChoice.dsh);
-    } catch (_) {}
+    _turns.close(token, TurnClose.settled);
   }
 
   Future<String?> _deliver(

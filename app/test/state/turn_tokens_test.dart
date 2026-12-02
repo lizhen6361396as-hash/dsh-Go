@@ -3,7 +3,7 @@
 // acknowledgement — and never by a stale token.
 library;
 
-import 'package:dsh_app/pi_mode/turn_tokens.dart';
+import 'package:dsh_app/state/turn_tokens.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

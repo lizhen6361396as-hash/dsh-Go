@@ -2,12 +2,11 @@
 // other two engines live in.
 //
 // Until v32 this was its own settings section — a second card with its own 「agy」
-// heading under the DSH/Pi card. The user's words: 「DSH/Pi/agy 要并排,不要 agy
-// 单独一行」. So the section wrapper is gone: the triple's own header picks the
+// heading under the DSH card. The user's words: 「DSH/agy 要并排,不要 agy 单独一行」. So the section wrapper is gone: the triple's own header picks the
 // engine (engine_triple_section.dart), and this file supplies agy's detail block —
 // its row, its 「进入对话」 chip and its own actions.
 //
-// Why actions and not a switch: Pi and DSH have a persisted on/off preference, agy
+// Why actions and not a switch: DSH has a persisted on/off preference, agy
 // does not — its child is started for a conversation and stopped when the person is
 // done. So this row carries **actions**, and they are drawn in every state: a
 // control that only exists while the child is stopped could never stop it, and one

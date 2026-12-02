@@ -6,10 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agy/agy_mode.dart';
 import '../../agy/agy_text.dart';
 import '../../l10n/l10n.dart';
-import '../../pi_mode/engine_mode.dart';
-import '../../pi_mode/pi_engine.dart';
-import '../../pi_mode/pi_mode_availability.dart';
-import '../../pi_mode/pi_mode_strings.dart';
+import '../../state/dsh_engine.dart';
+import '../../state/dsh_engine_text.dart';
 import '../../runtime/local_footprint.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/android_features.dart' show operatingSystemProvider;
@@ -19,7 +17,7 @@ import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
 import '../companion/companion_page.dart';
-import '../engine/pi_engine_section.dart' show piEngineSet;
+import '../engine/engine_details.dart' show dshEngineSet;
 import '../onboarding/local_install.dart';
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
@@ -97,9 +95,9 @@ class _HostSheetState extends ConsumerState<HostSheet> {
   /// engine is one tap, not a trip through the engine page.
   bool? _localOpen;
 
-  /// Why the last 本机 · DSH / 本机 · Pi tap did not enter the engine.
+  /// Why the last 本机 · DSH tap did not enter the engine.
   ///
-  /// Shown in the sheet, under the two rows: a SnackBar would slide away before
+  /// Shown in the sheet, under the rows: a SnackBar would slide away before
   /// anyone read it, and the sheet is exactly where the person still is. Only a
   /// real reason is ever put here (v31's rule: the phone's own words, nothing at
   /// all when it gave none).
@@ -135,59 +133,48 @@ class _HostSheetState extends ConsumerState<HostSheet> {
     }
 
     final bool android = ref.watch(operatingSystemProvider) == 'android';
-    final bool piAvailable = android && ref.watch(piModeAvailableProvider);
-    final PiEngineState engine = ref.watch(piEngineProvider);
+    final DshEngineState engine = ref.watch(dshEngineProvider);
     final bool agyActive = ref.watch(agyModeProvider);
 
     // One ✓ per destination, and it means exactly one thing: **what the chat
     // page is showing right now**.
     //
-    // agy is not an engine — its ACP session runs on its own, entering it never
-    // touches `engine.shown`, and leaving it keeps the session (agy_mode.dart).
-    // So `engine.shown == dsh` and "agy is the page" can both be true at once;
-    // that is a legal pair of *running* states, not two selections. The sheet
-    // answers "where am I", which is one question: while agy's page is up it
-    // takes the mark, and DSH/Pi keep theirs only when they are the page. No
-    // switch is flipped either way — the engines' on/off state stays whatever
-    // the phone reports.
-    final bool dshShown = active.isLocal && !agyActive && (!piAvailable || engine.shown == ChatEngine.dsh);
-    final bool piShown = active.isLocal && !agyActive && engine.shown == ChatEngine.pi;
+    // agy is not a DSH engine — its ACP session runs on its own, entering it
+    // never touches the DSH engine, and leaving it keeps the session
+    // (agy_mode.dart). The sheet answers "where am I", which is one question:
+    // while agy's page is up it takes the mark, and DSH keeps it only when the
+    // DSH page is the page. No switch is flipped either way — the engine's
+    // on/off state stays whatever the phone reports.
+    final bool dshShown = active.isLocal && !agyActive;
     final bool agyShown = active.isLocal && agyActive;
     final bool localOpen = _localOpen ?? active.isLocal;
-    final PiEngineController controller = ref.read(piEngineProvider.notifier);
+    final DshEngineController controller = ref.read(dshEngineProvider.notifier);
 
-    /// 本机 + one engine, in one tap: activate the host, switch the engine on if
-    /// it is off, then make it the conversation the chat page shows.
+    /// 本机 · DSH, in one tap: activate the host and switch the engine on if it
+    /// is off. The chat page then shows that engine's conversation — there is
+    /// only one, so nothing else is chosen here.
     ///
     /// The alternative — sending the person to the engine page — is exactly the
     /// detour this replaces. A switch that fails says why (v31's rule: the
     /// phone's own words, and nothing at all when it gave none).
-    Future<void> enterEngine(ChatEngine which) async {
+    Future<void> enterDsh() async {
       final NavigatorState navigator = Navigator.of(context);
       if (_engineError != null) setState(() => _engineError = null);
       // Leaving agy is a view switch, not a stop: the session is kept, and a
-      // pending permission never travels into the DSH/Pi page.
+      // pending permission never travels into the DSH page.
       ref.read(agyModeProvider.notifier).leave();
       if (!active.isLocal) {
         final bool ok = await activateHost(context, ref, HostRef.local);
         if (!ok || !mounted) return; // the reason is already on screen
       }
-      final PiEngineState now = ref.read(piEngineProvider);
-      final bool on = which == ChatEngine.pi ? now.piOn : now.dshOn;
-      if (!on) {
-        final EngineSetResult result = await piEngineSet(
-          context,
-          controller,
-          which == ChatEngine.pi ? EngineChoice.pi : EngineChoice.dsh,
-          true,
-        );
+      if (!ref.read(dshEngineProvider).dshOn) {
+        final DshEngineSetResult result = await dshEngineSet(context, controller, true);
         if (!result.ok) {
-          final String? reason = ref.read(piEngineProvider).switchError;
+          final String? reason = ref.read(dshEngineProvider).switchError;
           if (reason != null && mounted) setState(() => _engineError = reason);
           return;
         }
       }
-      await controller.show(which);
       if (navigator.mounted) navigator.pop();
     }
 
@@ -230,9 +217,9 @@ class _HostSheetState extends ConsumerState<HostSheet> {
                       title: l10n.commonThisPhone,
                       subtitle: l10n.remoteThisPhoneDsh,
                       active: active.isLocal,
-                      // 本机 opens into its two engines instead of only switching
-                      // host: which engine's conversation to show is the choice
-                      // the person actually came here to make.
+                      // 本机 opens into its engines instead of only switching
+                      // host: entering the engine the person came here for is one
+                      // tap, not a trip through the engine page.
                       onTap: localMissing ? installLocal : () => setState(() => _localOpen = !localOpen),
                       expanded: localMissing ? null : localOpen,
                     ),
@@ -243,20 +230,11 @@ class _HostSheetState extends ConsumerState<HostSheet> {
                         title: '${l10n.commonThisPhone} · DSH',
                         current: dshShown,
                         off: !engine.dshOn,
-                        onTap: () => unawaited(enterEngine(ChatEngine.dsh)),
+                        onTap: () => unawaited(enterDsh()),
                       ),
-                      if (piAvailable)
-                        _EngineRow(
-                          semanticsKey: const ValueKey('engine-row-pi'),
-                          icon: AppIcons.chat,
-                          title: '${l10n.commonThisPhone} · Pi',
-                          current: piShown,
-                          off: !engine.piOn,
-                          onTap: () => unawaited(enterEngine(ChatEngine.pi)),
-                        ),
-                      // agy is not a DSH/Pi engine: it keeps its own ACP session,
+                      // agy is not a DSH engine: it keeps its own ACP session,
                       // so this row only opens its page. The chat page's engine
-                      // (DSH/Pi) is left exactly as it was — which is why the two
+                      // (DSH) is left exactly as it was — which is why the two
                       // never carry the ✓ together: the mark says which page is
                       // on screen, and only one page is.
                       if (android)
@@ -345,14 +323,14 @@ class _HostSheetState extends ConsumerState<HostSheet> {
   }
 }
 
-/// 本机 · DSH / 本机 · Pi / 本机 · agy: one tap enters that page.
+/// 本机 · DSH / 本机 · agy: one tap enters that page.
 ///
 /// The check mark means "this is what the chat page is showing" — one mark,
-/// one destination, so the three rows are a real mutually exclusive group.
-/// agy belongs in it even though it is not an engine: being on its page is
-/// still "where I am", and while it is up DSH/Pi are not marked (they stay
-/// exactly as switched on or off as the phone reports). A switch that is off
-/// says so, and tapping it turns it on before entering.
+/// one destination, so the rows are a real mutually exclusive group. agy belongs
+/// in it even though it is not a DSH engine: being on its page is still "where I
+/// am", and while it is up DSH is not marked (it stays exactly as switched on or
+/// off as the phone reports). A switch that is off says so, and tapping it turns
+/// it on before entering.
 class _EngineRow extends StatelessWidget {
   const _EngineRow({
     required this.semanticsKey,
@@ -391,7 +369,7 @@ class _EngineRow extends StatelessWidget {
           onTap: onTap,
           value: off
               ? Text(
-                  PiText.engineNotOn,
+                  DshEngineText.engineNotOn,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(color: DshColors.of(context).textTertiary),
                 )
               : note == null
