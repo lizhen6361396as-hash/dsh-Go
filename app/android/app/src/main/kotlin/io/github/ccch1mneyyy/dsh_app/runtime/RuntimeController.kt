@@ -303,7 +303,7 @@ class RuntimeController private constructor(private val app: Context) : DshProce
                 log("[dsh-app] unpacking runtime ${manifest.runtimeVersion} (${manifest.abi})", "system")
                 // The Pi host runs on this same rootfs and is exempt from the engine's cleanup, so
                 // nothing else would stop it before the tree is unpacked over. It goes first.
-                stopPiHostForRuntimeRewrite("install")
+                stopRecordedPiForRuntimeRewrite("install")
                 val started = System.currentTimeMillis()
                 if (installer.rootfs.exists() &&
                     !DshProcess(app, manifest, installer.rootfs, this).killStrays()) {

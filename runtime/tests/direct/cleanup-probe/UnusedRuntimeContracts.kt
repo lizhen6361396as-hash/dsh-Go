@@ -18,3 +18,11 @@ object AppAuthGuest {
     fun file(root: File): File = File(root, "missing-auth-overlay")
     fun launchArg(arg: String): String? = null
 }
+
+// DshProcess.reapStraysLocked asks which recorded hosts the engine's own reap must leave alone.
+// The real object reads Pi-era host records and fingerprints the runtime (pi.lifecycle), which this
+// probe does not compile; its documented answer with no valid record is the state it runs in.
+object CooperativeExemptions {
+    fun exemptions(context: android.content.Context, manifest: RuntimeManifest, rootfs: File): Map<Int, String> =
+        emptyMap()
+}
