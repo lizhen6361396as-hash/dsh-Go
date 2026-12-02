@@ -59,6 +59,11 @@ class AgyPermissionNotice extends StatefulWidget {
   /// panel — and never more than the region can give while leaving [minTranscript] for the
   /// conversation, so this line structurally cannot push the transcript off screen even on
   /// a landscape phone with the keyboard up. Content inside scrolls at whatever cap is left.
+  /// The line's cap inside a body of [body] logical pixels.
+  ///
+  /// The 96dp kept for the transcript is **best effort**: it holds while there is room for it
+  /// (`body >= 120`), and on a body too small for both the line and that reservation the line
+  /// shrinks to a readable 24dp sliver instead of claiming a guarantee it cannot keep.
   static double capFor(double body) {
     if (body <= 0) return 0;
     const double minTranscript = 96;
@@ -148,15 +153,10 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
     FocusManager.instance.primaryFocus?.unfocus();
     await showDialog<void>(
       context: context,
-      builder: (BuildContext dialog) {
-        // The keyboard can still be on its way down: lift the dialog by whatever inset is
-        // left, so the list and its keys stay fully usable either way.
-        final double keyboard = MediaQuery.viewInsetsOf(dialog).bottom;
-        return Padding(
-          padding: EdgeInsets.only(bottom: keyboard),
-          child: _PermissionDialog(controller: widget.controller, clock: widget.clock),
-        );
-      },
+      // No keyboard padding here: `Dialog` already insets itself by `viewInsets` (its own
+      // AnimatedPadding), so adding another would lift it twice and leave a gap under it.
+      builder: (BuildContext dialog) =>
+          _PermissionDialog(controller: widget.controller, clock: widget.clock),
     );
   }
 
@@ -177,9 +177,13 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
     return Semantics(
       liveRegion: true,
       container: true,
-      child: Padding(
-        // Space below, against the transcript it now sits above: this line belongs to the
-        // flow between the header and the conversation, not to the composer block.
+      // The 6dp gap against the transcript lives **inside** the cap (see the ConstrainedBox
+      // below): a margin outside it would make the line cap + 6 tall on the page.
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: widget.maxHeight ?? AgyPermissionNotice.maxHeightOf(context),
+        ),
+        child: Padding(
         padding: const EdgeInsets.only(bottom: 6),
         child: DecoratedBox(
           decoration: ShapeDecoration(
@@ -189,11 +193,9 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
               side: BorderSide(color: dsh.warning.withValues(alpha: 0.35), width: 0.5),
             ),
           ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: widget.maxHeight ?? AgyPermissionNotice.maxHeightOf(context)),
-            // Squeezed (large text, a landscape phone, the keyboard up): the line scrolls
-            // inside its cap instead of overflowing or growing into the conversation.
-            child: SingleChildScrollView(
+          // Squeezed (large text, a landscape phone, the keyboard up): the line scrolls
+          // inside the cap above instead of overflowing or growing into the conversation.
+          child: SingleChildScrollView(
               primary: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
@@ -314,7 +316,7 @@ class _PermissionDialogState extends State<_PermissionDialog> {
       // Centred: equal insets above and below (the keyboard is handled by the caller, which
       // pads this dialog out of the way), never wider than a reading column, never flush with
       // any edge.
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 48),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 460, maxHeight: dialogCap > 480 ? 480 : dialogCap),

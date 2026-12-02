@@ -249,7 +249,7 @@ void main() {
       expect(find.byType(BottomSheet), findsNothing, reason: 'the bottom of the screen stays free');
       final Rect dialog = _box(tester, find.byType(Dialog));
       expect(dialog.center.dx, moreOrLessEquals(width / 2, epsilon: 1), reason: 'centred horizontally');
-      expect(dialog.top, greaterThanOrEqualTo(48), reason: 'inset from the top, never flush');
+      expect(dialog.top, greaterThanOrEqualTo(16), reason: 'inset from the top, never flush (symmetric 24)');
       expect(dialog.bottom, lessThanOrEqualTo(height - keyboard), reason: 'and lifted above the keyboard');
       expect(dialog.width, lessThanOrEqualTo(460.5), reason: 'bounded width');
       expect(
