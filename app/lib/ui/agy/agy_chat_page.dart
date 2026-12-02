@@ -499,6 +499,9 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
           onSession: _showSessionSheet,
           onNewSession: () => unawaited(_newSession()),
         ),
+        // 待处理的授权:在布局流里,header 之下、transcript 之上 —— 不是浮层,也不在
+        // 输入条上方盖住内容。空队列时高度为 0,不占位;高度有上限,挤压时内部滚动。
+        AgyPermissionNotice(controller: _agy),
         Expanded(
           child: Stack(
             children: <Widget>[
@@ -553,7 +556,6 @@ class _AgyChatPageState extends ConsumerState<AgyChatPage> with WidgetsBindingOb
                   ),
                 // 待处理的授权:composer 正上方的一条固定提示,不在滚动区里 —— 键盘弹起、
                 // 正在看旧消息都不会把它顶出屏幕。它只读 controller,从不自己批准。
-                AgyPermissionNotice(controller: _agy),
                 Composer(
                   controller: _input,
                   // The page's own state line and cards say why a send is

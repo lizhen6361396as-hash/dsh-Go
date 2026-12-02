@@ -8,8 +8,14 @@
 //  * the page kept one pending request, so a second prompt replaced the first on screen
 //    and the first stayed pending inside the agent until its own deadline cancelled it.
 //
-// So this is one compact line, pinned to the composer block (never inside the ListView),
-// carrying the count, the oldest request's own words, and its live deadline. Opening it
+// So this is one compact line **in the page's own layout flow**: under the chat header and
+// above the transcript. It is not an overlay and not part of the composer block any more —
+// the user's words: 「授权面板别在底部挡内容」. Being in the flow is what makes it honest:
+// when it appears the transcript gets shorter, nothing is covered, and reading position
+// does not move. Its height is capped from the space actually left on screen (a landscape
+// phone with the keyboard up has almost none) and its content scrolls inside that cap.
+//
+// It carries the count, the oldest request's own words, and its live deadline. Opening it
 // lists every pending request and answers **exactly** the row that was tapped: this
 // widget never grants anything by itself, never auto-approves, and only offers the
 // agent's own one-time options (`allow_once` / `reject_once`).
@@ -39,6 +45,17 @@ class AgyPermissionNotice extends StatefulWidget {
   /// Test seam: the deadline is the host's epoch milliseconds, so a widget test can move
   /// "now" without waiting five real minutes.
   final DateTime Function()? clock;
+
+  /// The tallest this line may get, from the space actually left on screen: what the
+  /// page has after the status bar and the keyboard, capped so a small landscape phone
+  /// with the keyboard up never gets a card that pushes the transcript off screen, and
+  /// so a tall phone never turns the line into a panel. The content scrolls inside it.
+  static double maxHeightOf(BuildContext context) {
+    final MediaQueryData media = MediaQuery.of(context);
+    final double left = media.size.height - media.viewInsets.bottom - media.padding.top;
+    final double cap = left * 0.32;
+    return cap < 44 ? 44 : (cap > 200 ? 200 : cap);
+  }
 
   @override
   State<AgyPermissionNotice> createState() => _AgyPermissionNoticeState();
@@ -122,8 +139,8 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
       liveRegion: true,
       container: true,
       child: Padding(
-        // Space above the composer, like the engine line beside it: this strip belongs to
-        // that block, not to the transcript.
+        // Space below, against the transcript it now sits above: this line belongs to the
+        // flow between the header and the conversation, not to the composer block.
         padding: const EdgeInsets.only(bottom: 6),
         child: DecoratedBox(
           decoration: ShapeDecoration(
@@ -133,57 +150,65 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
               side: BorderSide(color: dsh.warning.withValues(alpha: 0.35), width: 0.5),
             ),
           ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-            child: Row(
-              children: <Widget>[
-                Icon(AppIcons.approval, size: 18, color: dsh.warning),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(color: dsh.onWarningContainer),
-                      ),
-                      if (target != null)
-                        Text(
-                          target,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary),
-                        ),
-                    ],
-                  ),
-                ),
-                if (clock != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Text(
-                      clock,
-                      maxLines: 1,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: _overdue(_remainingMs(first, now)) ? dsh.danger : dsh.textTertiary,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: AgyPermissionNotice.maxHeightOf(context)),
+            // Squeezed (large text, a landscape phone, the keyboard up): the line scrolls
+            // inside its cap instead of overflowing or growing into the conversation.
+            child: SingleChildScrollView(
+              primary: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                child: Row(
+                  children: <Widget>[
+                    Icon(AppIcons.approval, size: 18, color: dsh.warning),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(color: dsh.onWarningContainer),
+                          ),
+                          if (target != null)
+                            Text(
+                              target,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary),
+                            ),
+                        ],
                       ),
                     ),
-                  ),
-                TextButton(
-                  onPressed: () => unawaited(_open()),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(44, 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                    visualDensity: VisualDensity.compact,
-                    shape: const StadiumBorder(),
-                    textStyle: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  child: Text(AgyText.permissionReview, maxLines: 1),
+                    if (clock != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(
+                          clock,
+                          maxLines: 1,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: _overdue(_remainingMs(first, now)) ? dsh.danger : dsh.textTertiary,
+                          ),
+                        ),
+                      ),
+                    TextButton(
+                      onPressed: () => unawaited(_open()),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(44, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        visualDensity: VisualDensity.compact,
+                        shape: const StadiumBorder(),
+                        textStyle: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      child: Text(AgyText.permissionReview, maxLines: 1),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),

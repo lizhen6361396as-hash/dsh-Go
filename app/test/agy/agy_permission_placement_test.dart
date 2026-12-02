@@ -1,0 +1,266 @@
+// Where agy's pending-approval line sits, and what it may cost the page.
+//
+// The user's complaint was placement: the approval panel sat at the bottom and covered
+// content. It now lives **in the page's layout flow**, under the chat header and above the
+// transcript — so this file pins the geometry that makes that true, in the three shapes a
+// phone really takes: portrait, portrait with the keyboard up, and a short landscape
+// screen:
+//
+//   1. it is between the header and the transcript, and the transcript is what gets
+//      shorter (`notice.bottom <= transcript.top`, ±0.5) — never an overlay;
+//   2. with nothing pending it costs **zero** height: the transcript and the composer keep
+//      the geometry of a healthy page;
+//   3. the composer never pays for it: its height and bottom edge are unchanged;
+//   4. when the space is thin its own height is capped and its content scrolls inside that
+//      cap, with 「查看」 still on screen and tappable;
+//   5. what the line says is still exact: the request's own words, its id, its deadline —
+//      and answering the sheet answers **that** request only.
+//
+// Two rules this file inherits from CI experience: no `pumpAndSettle` (the line keeps a
+// one-second ticker) and no `await close()` (a fake host never settles a turn).
+//
+// Run inside the app tree: `flutter test test/agy/agy_permission_placement_test.dart`
+library;
+
+import 'dart:async';
+
+import 'package:dsh_app/agy/agy_controller.dart';
+import 'package:dsh_app/agy/agy_text.dart';
+import 'package:dsh_app/agy/agy_wire.dart';
+import 'package:dsh_app/ui/agy/agy_chat_page.dart';
+import 'package:dsh_app/ui/agy/agy_permission_notice.dart';
+import 'package:dsh_app/ui/chat/composer.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../chat/support/harness.dart';
+
+/// A running host whose permission events the test emits, and whose `answer` calls are
+/// recorded so a test can say exactly which request was answered.
+class _Host implements AgyTransport {
+  final StreamController<AgyJson> _events = StreamController<AgyJson>.broadcast();
+  final List<({String method, AgyJson args})> calls = <({String method, AgyJson args})>[];
+
+  Iterable<({String method, AgyJson args})> get answers => calls.where((c) => c.method == 'answer');
+
+  @override
+  Stream<AgyJson> get events => _events.stream;
+
+  void emit(AgyJson event) => _events.add(event);
+
+  @override
+  Future<AgyJson> call(String method, [AgyJson arguments = const <String, Object?>{}]) {
+    calls.add((method: method, args: arguments));
+    return switch (method) {
+      'caps' => Future<AgyJson>.value(const <String, Object?>{'ok': true, 'loadSession': false}),
+      'status' => Future<AgyJson>.value(const <String, Object?>{'ok': true, 'state': 'running', 'sessionId': 's1'}),
+      _ => Future<AgyJson>.value(const <String, Object?>{'ok': true}),
+    };
+  }
+
+  @override
+  Future<void> dispose() async => _events.close();
+}
+
+AgyJson _permission(String id, {String title = 'bash', String? detail, required int expiresAtMs}) => <String, Object?>{
+  'type': 'permission',
+  'generation': 1,
+  'sessionId': 's1',
+  'requestId': id,
+  'toolCall': <String, Object?>{'toolCallId': '$id-call', 'title': title},
+  if (detail != null) 'detail': detail,
+  'options': <AgyJson>[
+    <String, Object?>{'optionId': '$id-allow', 'kind': 'allow_once'},
+    <String, Object?>{'optionId': '$id-deny', 'kind': 'reject_once'},
+  ],
+  'expiresAtMs': expiresAtMs,
+};
+
+Widget _shell(Widget page) =>
+    testApp(Scaffold(backgroundColor: Colors.transparent, resizeToAvoidBottomInset: true, body: page));
+
+/// A phone of [width] × [height] logical pixels, optionally with the keyboard up.
+void _phone(WidgetTester tester, {double width = 390, double height = 844, double keyboard = 0, double scale = 1.0}) {
+  tester.view.devicePixelRatio = 2;
+  tester.view.physicalSize = Size(width * 2, height * 2);
+  tester.view.padding = const FakeViewPadding(top: 32 * 2, bottom: 24 * 2);
+  tester.view.viewPadding = const FakeViewPadding(top: 32 * 2, bottom: 24 * 2);
+  tester.view.viewInsets = FakeViewPadding(bottom: keyboard * 2);
+  tester.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(() {
+    tester.view.reset();
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+  });
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (int i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+}
+
+/// Pumps the real page with a few rows so the transcript is a real viewport.
+Future<AgyController> _page(WidgetTester tester, _Host host, {int rows = 4}) async {
+  final AgyController agy = AgyController(transport: host);
+  await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: agy, embedded: true)));
+  await _settle(tester);
+  for (int i = 0; i < rows; i++) {
+    agy.transcript.addUser('第 $i 条消息，用来把列表撑成一个真实视口');
+  }
+  agy.notifyListeners();
+  await _settle(tester);
+  return agy;
+}
+
+/// Emits one pending permission and lets the page draw it.
+Future<void> _askPermission(WidgetTester tester, _Host host, {String id = 'host:1:r1', String? detail}) async {
+  host.emit(
+    _permission(id, detail: detail, expiresAtMs: DateTime.now().add(const Duration(minutes: 5)).millisecondsSinceEpoch),
+  );
+  await _settle(tester);
+}
+
+Rect _box(WidgetTester tester, Finder finder) => tester.getRect(finder);
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  testWidgets('the line sits between the header and the transcript, in the flow', (WidgetTester tester) async {
+    _phone(tester);
+    final _Host host = _Host();
+    await _page(tester, host);
+    final Rect quietThread = _box(tester, find.byKey(agyTranscriptKey));
+
+    await _askPermission(tester, host, detail: 'git status');
+
+    final Rect notice = _box(tester, find.byType(AgyPermissionNotice));
+    final Rect thread = _box(tester, find.byKey(agyTranscriptKey));
+    final Rect header = _box(tester, find.text(AgyText.title));
+
+    expect(notice.height, greaterThan(0), reason: 'the line is on screen');
+    expect(notice.top, greaterThan(header.top), reason: 'below the chat header');
+    expect(notice.bottom, lessThanOrEqualTo(thread.top + 0.5), reason: 'and above the transcript');
+    expect(thread.bottom, lessThan(quietThread.bottom), reason: 'the transcript is what gets shorter');
+    // Not an overlay: nothing modal is open, and the line is a plain child of the page.
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(ModalBarrier), findsNothing);
+    expect(find.descendant(of: find.byType(AgyChatPage), matching: find.byType(AgyPermissionNotice)), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
+  testWidgets('with nothing pending it costs no height and moves nothing', (WidgetTester tester) async {
+    _phone(tester);
+    final _Host host = _Host();
+    await _page(tester, host);
+
+    final Rect thread = _box(tester, find.byKey(agyTranscriptKey));
+    final Rect composer = _box(tester, find.byType(Composer));
+    expect(_box(tester, find.byType(AgyPermissionNotice)).height, 0, reason: 'an empty queue reserves nothing');
+
+    await _askPermission(tester, host);
+
+    final Rect afterThread = _box(tester, find.byKey(agyTranscriptKey));
+    final Rect afterComposer = _box(tester, find.byType(Composer));
+    // The composer never pays for the line: same box, same bottom edge.
+    expect(afterComposer.height, moreOrLessEquals(composer.height, epsilon: 0.5), reason: 'composer keeps its size');
+    expect(afterComposer.bottom, moreOrLessEquals(composer.bottom, epsilon: 0.5), reason: 'and its bottom edge');
+    // The room comes off the transcript's top edge (the line is above it) and the
+    // transcript keeps its bottom edge, so nothing jumps under the reader's eye.
+    final double noticeHeight = _box(tester, find.byType(AgyPermissionNotice)).height;
+    expect(afterThread.top, greaterThan(thread.top), reason: 'the line took room under the header');
+    expect(
+      afterThread.top - thread.top,
+      moreOrLessEquals(noticeHeight, epsilon: 1),
+      reason: 'exactly what the line needs, and not a pixel more',
+    );
+    expect(afterThread.bottom, moreOrLessEquals(thread.bottom, epsilon: 0.5), reason: 'the bottom edge is pinned');
+
+    await tester.pumpWidget(const SizedBox());
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
+  testWidgets('reading older rows, an approval does not move the view', (WidgetTester tester) async {
+    _phone(tester);
+    final _Host host = _Host();
+    await _page(tester, host, rows: 12);
+    final ScrollPosition position = tester
+        .state<ScrollableState>(
+          find.descendant(of: find.byKey(agyTranscriptKey), matching: find.byType(Scrollable)).first,
+        )
+        .position;
+    position.jumpTo(position.maxScrollExtent * 0.2);
+    await tester.pump();
+    final double reading = position.pixels;
+
+    await _askPermission(tester, host);
+
+    final ScrollPosition after = tester
+        .state<ScrollableState>(
+          find.descendant(of: find.byKey(agyTranscriptKey), matching: find.byType(Scrollable)).first,
+        )
+        .position;
+    expect(after.pixels, moreOrLessEquals(reading, epsilon: 1), reason: 'a new request never scrolls the reader');
+
+    await tester.pumpWidget(const SizedBox());
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
+  for (final (String name, double width, double height, double keyboard, double scale)
+      in <(String, double, double, double, double)>[
+        ('portrait, no keyboard', 390, 844, 0, 1.0),
+        ('portrait, keyboard up', 390, 844, 300, 1.0),
+        ('landscape, keyboard up', 640, 360, 160, 1.0),
+        ('portrait, large text', 320, 780, 0, 1.5),
+      ]) {
+    testWidgets('its height is capped and it scrolls inside the cap: $name', (WidgetTester tester) async {
+      _phone(tester, width: width, height: height, keyboard: keyboard, scale: scale);
+      final _Host host = _Host();
+      await _page(tester, host);
+      await _askPermission(tester, host, detail: 'git status --short 与一段很长的目标描述，用来逼出换行与裁切');
+
+      expect(tester.takeException(), isNull, reason: 'no overflow in $name');
+      final Rect notice = _box(tester, find.byType(AgyPermissionNotice));
+      final double cap = AgyPermissionNotice.maxHeightOf(tester.element(find.byType(AgyPermissionNotice)));
+      expect(notice.height, lessThanOrEqualTo(cap + 0.5), reason: 'the cap holds');
+      expect(notice.top, greaterThanOrEqualTo(0), reason: 'inside the screen');
+      expect(notice.bottom, lessThanOrEqualTo(height - keyboard), reason: 'and above the keyboard');
+      expect(
+        find.descendant(of: find.byType(AgyPermissionNotice), matching: find.byType(SingleChildScrollView)),
+        findsOneWidget,
+        reason: 'its content scrolls inside the cap instead of overflowing',
+      );
+
+      // Still reachable: the key is on screen and one tap opens the exact list.
+      final Rect review = _box(tester, find.widgetWithText(TextButton, AgyText.permissionReview));
+      expect(review.right, lessThanOrEqualTo(width + 0.5), reason: '「查看」 is not pushed off the edge');
+      expect(review.height, greaterThanOrEqualTo(40), reason: 'and keeps a readable target');
+      await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
+      await _settle(tester);
+      expect(find.text(AgyText.permissionSheetTitle), findsOneWidget, reason: 'one tap, the list is there');
+
+      await tester.pumpWidget(const SizedBox());
+    }, timeout: const Timeout(Duration(minutes: 1)));
+  }
+
+  testWidgets('the sheet answers exactly the request it names', (WidgetTester tester) async {
+    _phone(tester);
+    final _Host host = _Host();
+    await _page(tester, host);
+    await _askPermission(tester, host, id: 'host:1:r1');
+    await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status');
+
+    expect(find.text(AgyText.permissionWaitingMany(2, 'bash')), findsOneWidget, reason: 'both are counted');
+    await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
+    await _settle(tester);
+    final Finder row = find.byKey(const ValueKey<String>('agy-permission-host:1:r2'));
+    expect(row, findsOneWidget, reason: 'the second request has its own row');
+    await tester.tap(find.descendant(of: row, matching: find.text(AgyText.permissionAllowOnce)));
+    await _settle(tester);
+
+    expect(host.answers, isNotEmpty);
+    expect(host.answers.last.args['requestId'], 'host:1:r2', reason: 'the tapped row is the one answered');
+    expect(host.answers.where((c) => c.args['requestId'] == 'host:1:r1'), isEmpty, reason: 'the other stays pending');
+
+    await tester.pumpWidget(const SizedBox());
+  }, timeout: const Timeout(Duration(minutes: 1)));
+}
