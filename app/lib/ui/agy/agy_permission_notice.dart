@@ -34,6 +34,8 @@ import '../theme/app_icons.dart';
 import '../theme/shapes.dart';
 import '../theme/theme.dart';
 
+const ValueKey<String> agyPermissionDialogKey = ValueKey<String>('agy-permission-dialog');
+
 /// The pinned line: count + action + deadline, and the way into the full list.
 ///
 /// Draws nothing at all while no request is pending, so a healthy page keeps the exact
@@ -448,7 +450,7 @@ class _RequestRowState extends State<_RequestRow> {
                 target.replaceAll(RegExp(r'\s+'), ' '),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(color: dsh.textSecondary, height: 1.4),
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1.4),
               ),
             ),
           Semantics(
@@ -474,7 +476,7 @@ class _RequestRowState extends State<_RequestRow> {
                     else
                       Text(
                         english ? 'No additional target or details were provided.' : '授权请求未附其他目标或详情。',
-                        style: theme.textTheme.bodySmall?.copyWith(color: dsh.textSecondary),
+                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                       ),
                   ],
                 ),
