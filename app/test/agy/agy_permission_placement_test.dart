@@ -269,6 +269,47 @@ void main() {
     }, timeout: const Timeout(Duration(minutes: 1)));
   }
 
+  testWidgets('a tiny screen with large text scrolls the whole dialog body and stays centred', (
+    WidgetTester tester,
+  ) async {
+    // The worst shape there is: landscape, the keyboard up, text at 2×.
+    _phone(tester, width: 640, height: 320, keyboard: 120, scale: 2.0);
+    final _Host host = _Host();
+    await _page(tester, host, rows: 2);
+    await _askPermission(tester, host, id: 'host:1:r1');
+    await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status --short');
+
+    await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
+    await _settle(tester);
+
+    expect(tester.takeException(), isNull, reason: 'nothing overflows when the body does not fit');
+    final Rect dialog = _box(tester, find.byType(Dialog));
+    expect(dialog.height, lessThanOrEqualTo((320 - 120) + 0.5), reason: 'it cannot be taller than what is left');
+    // The whole body scrolls: title row is the only fixed part, so hint/footer/rows can never
+    // outgrow the dialog with nowhere to go.
+    expect(
+      find.descendant(of: find.byType(Dialog), matching: find.byType(SingleChildScrollView)),
+      findsOneWidget,
+      reason: 'the body scrolls as one',
+    );
+    expect(find.byKey(const ValueKey<String>('agy-permission-host:1:r2')), findsOneWidget);
+
+    // Centred in the space left under the keyboard (symmetric vertical insets).
+    expect(dialog.center.dy, moreOrLessEquals((320 - 120) / 2, epsilon: 2), reason: 'centred, not near an edge');
+
+    // The close key is still reachable at this size, and closes.
+    final Finder close = find.byTooltip(
+      MaterialLocalizations.of(tester.element(find.byType(Dialog))).closeButtonTooltip,
+    );
+    final Rect closeRect = _box(tester, close);
+    expect(closeRect.bottom, lessThanOrEqualTo(320 - 120 + 0.5), reason: 'the close key is on screen');
+    await tester.tap(close);
+    await _settle(tester);
+    expect(find.byType(Dialog), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  }, timeout: const Timeout(Duration(minutes: 1)));
+
   testWidgets('tapping 查看 puts the keyboard away before the dialog opens', (WidgetTester tester) async {
     _phone(tester);
     final _Host host = _Host();

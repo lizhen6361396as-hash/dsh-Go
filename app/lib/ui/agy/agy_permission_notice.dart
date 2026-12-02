@@ -311,9 +311,10 @@ class _PermissionDialogState extends State<_PermissionDialog> {
     // and never becomes a page.
     final double dialogCap = MediaQuery.sizeOf(context).height * 0.6;
     return Dialog(
-      // Centred and bounded: inset from every edge, never wider than a reading column, and
-      // not flush with the bottom edge (that was the complaint about the old sheet).
-      insetPadding: const EdgeInsets.fromLTRB(16, 56, 16, 24),
+      // Centred: equal insets above and below (the keyboard is handled by the caller, which
+      // pads this dialog out of the way), never wider than a reading column, never flush with
+      // any edge.
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 48),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 460, maxHeight: dialogCap > 480 ? 480 : dialogCap),
@@ -321,11 +322,22 @@ class _PermissionDialogState extends State<_PermissionDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
+            // The only fixed row: one line of title and the close key. Everything else —
+            // the hint, every request, the footer — scrolls as one body, so a landscape
+            // phone, a 2× text scale or the keyboard mid-animation cannot outgrow the
+            // dialog with content that has nowhere to go.
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 6, 6, 0),
               child: Row(
                 children: <Widget>[
-                  Expanded(child: Text(AgyText.permissionSheetTitle, style: theme.textTheme.titleMedium)),
+                  Expanded(
+                    child: Text(
+                      AgyText.permissionSheetTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
                   IconButton(
                     onPressed: () => Navigator.of(context).maybePop(),
                     tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
@@ -334,49 +346,42 @@ class _PermissionDialogState extends State<_PermissionDialog> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
-              child: Text(
-                AgyText.permissionSheetHint,
-                style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
+            Flexible(
+              child: SingleChildScrollView(
+                primary: false,
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      AgyText.permissionSheetHint,
+                      style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
+                    ),
+                    const SizedBox(height: AppSpace.md),
+                    if (pending.isEmpty)
+                      Text(
+                        AgyText.permissionNoPending,
+                        style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
+                      )
+                    else ...<Widget>[
+                      for (final AgyPermissionEvent request in pending)
+                        _RequestRow(
+                          key: ValueKey<String>('agy-permission-${request.requestId}'),
+                          request: request,
+                          now: now,
+                          onAnswer: _answer,
+                        ),
+                      const SizedBox(height: AppSpace.sm),
+                      Text(
+                        AgyText.permissionOnceOnly,
+                        style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: AppSpace.md),
-            if (pending.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                child: Text(
-                  AgyText.permissionNoPending,
-                  style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
-                ),
-              )
-            else
-              // The list scrolls inside the dialog: the dialog itself never grows past the
-              // screen, however many requests the agent is waiting on.
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  itemCount: pending.length,
-                  itemBuilder: (BuildContext context, int index) {
-                    final AgyPermissionEvent request = pending[index];
-                    return _RequestRow(
-                      key: ValueKey<String>('agy-permission-${request.requestId}'),
-                      request: request,
-                      now: now,
-                      onAnswer: _answer,
-                    );
-                  },
-                ),
-              ),
-            if (pending.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                child: Text(
-                  AgyText.permissionOnceOnly,
-                  style: theme.textTheme.labelSmall?.copyWith(color: dsh.textTertiary),
-                ),
-              ),
           ],
         ),
       ),
