@@ -25,23 +25,20 @@ import 'package:dsh_app/agy/agy_mode.dart';
 import 'package:dsh_app/agy/agy_text.dart';
 import 'package:dsh_app/agy/agy_wire.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
-import 'package:dsh_app/state/connection_state.dart' show activeConnectionProvider;
-import 'package:dsh_app/state/drawer_view_state.dart' show DrawerView;
+import 'package:dsh_app/state/drawer_view_state.dart' show DrawerScope, DrawerView, drawerScopeProvider;
 import 'package:dsh_app/state/session_attention_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
-import 'package:dsh_app/state/workspaces_state.dart' show WorkspacePrefs;
 import 'package:dsh_app/ui/shell/drawer/agy_conversation_list.dart';
+import 'package:dsh_app/ui/shell/drawer/drawer_list.dart' show DrawerConversationList;
 import 'package:dsh_app/ui/shell/drawer/session_tile.dart';
 import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:dsh_client/dsh_client.dart' show SessionSummary;
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer, ProviderScope;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../shell/golden_harness.dart';
-import '../workspace/support.dart' show FakeWorkspaceHost, workspaceOverrides;
 
 /// The list the chat page writes: `[{id, title}]`, newest first.
 String _sessionsDoc() => jsonEncode(<Object?>[
@@ -170,6 +167,7 @@ Future<void> _pumpDrawer(
   AgyController? agy,
   List<SessionSummary>? sessions,
   String? current = 's2',
+  List<Override> extra = const <Override>[],
 }) async {
   SharedPreferences.setMockInitialValues(_seed());
   usePhoneSurface(tester);
@@ -182,6 +180,7 @@ Future<void> _pumpDrawer(
     pendingInteractionsProvider.overrideWith(_FixedPending.new),
     unreadSessionIdsProvider.overrideWithValue(const <String>{}),
     if (agy != null) agyModeProvider.overrideWith(() => _AgyMode(agy)),
+    ...extra,
   ];
   await tester.pumpWidget(
     goldenApp(
@@ -223,34 +222,27 @@ void main() {
   });
 
   testWidgets('DSH shown: the drawer is the DSH list, with no agy row', (WidgetTester tester) async {
-    // The DSH list is the shell's real one, so this case is drawn against the
-    // shell's real fixture: a connected local host that answers `sessions/list`.
-    // A hand-built minimum (`sessionsProvider` alone, no drawer view in
-    // preferences) does not reach it — the drawer keeps its loading body and the
-    // rows never appear, which is how this test failed in CI.
-    final FakeWorkspaceHost host = FakeWorkspaceHost();
-    for (final SessionSummary session in sampleSessions()) {
-      host.seedSession(session.sessionId, session.title ?? '', session.updatedAt, running: session.running);
-    }
-    host.seedWorkspace('/root/workspace', title: 'default-workspace');
-    usePhoneSurface(tester);
-    await tester.pumpWidget(
-      goldenApp(
-        brightness: Brightness.light,
-        home: HomeShell(chatBuilder: (_) => const SizedBox.expand(), initiallyOpen: true),
-        overrides: <Override>[
-          ...workspaceOverrides(host, prefs: const WorkspacePrefs(loaded: true)),
-          pendingInteractionsProvider.overrideWith(_FixedPending.new),
-          unreadSessionIdsProvider.overrideWithValue(const <String>{}),
-        ],
-      ),
+    // What this asserts is the *branch*: with agy not selected the drawer draws
+    // the DSH list, never agy's. So the scope is handed in rather than derived —
+    // in a bare widget test the real chain (identity → account → root → cache)
+    // resolves to null, and `_SessionList` would draw its loading body instead of
+    // rows, which is not what this case is about.
+    final List<SessionSummary> dsh = sampleSessions();
+    await _pumpDrawer(
+      tester,
+      sessions: dsh,
+      extra: <Override>[
+        drawerScopeProvider.overrideWithValue(
+          DrawerScope(sessions: dsh, bots: const <SessionSummary>[], scoped: false),
+        ),
+      ],
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
-    final ProviderContainer container = ProviderScope.containerOf(tester.element(find.byType(HomeShell)));
-    addTearDown(container.read(activeConnectionProvider).value!.client.close);
 
     expect(find.byType(AgyConversationList), findsNothing);
+    // Named separately from the row assertion: if this ever fails, the branch is
+    // wrong; if only the title below fails, the branch is right and the rows are.
+    expect(find.byType(DrawerConversationList), findsOneWidget);
+    expect(find.byType(SessionTile), findsWidgets);
     expect(find.text('修复登录按钮重复提交'), findsOneWidget);
     expect(find.text('newer question'), findsNothing);
     expect(find.text('older question'), findsNothing);
