@@ -36,7 +36,6 @@ import '../../web/web_target.dart';
 import '../plugin_detail_sheet.dart' show showBundleSheet;
 import '../seats/plugin_seat_page.dart';
 import '../seats/seat_links.dart' show seatBundleOf, seatEntryTitle, seatWebOpenerProvider, seatWebTarget;
-import '../seats/session_plugins_tab.dart' show sessionPluginPlanProvider;
 import 'native_panel.dart';
 
 /// The measured geometry (`chat_plugins_sheet_test.dart`).
@@ -204,41 +203,6 @@ class ChatPluginsSheet extends ConsumerWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// The web plugins' chat-page parts for the side panel: what the sheet shows of them, with
-/// a way on to the plugin pages it doesn't list (those of plugins with no such part).
-class ChatWebPluginsPane extends ConsumerWidget {
-  const ChatWebPluginsPane({super.key, required this.sessionId, required this.onOtherPages});
-
-  final String sessionId;
-  final VoidCallback onOtherPages;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final web = ref.watch(chatWebPluginsProvider(sessionId));
-    // What 对话详情's tab holds. A conversation's own pages of these plugins are rows under
-    // their parts; global pages, even beside those views, are listed nowhere here.
-    final plan = ref.watch(sessionPluginPlanProvider(sessionId));
-    final others = plan.visible.where(
-      (item) => item.occupant.slot == Slots.main || !web.packages.contains(item.occupant.package),
-    );
-    return ListView(
-      key: const ValueKey('chat-plugins-pane'),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-      children: [
-        _WebPlugins(web: web, sessionId: sessionId),
-        if (others.isNotEmpty)
-          ListPageCard(
-            key: const ValueKey('chat-plugins-other-pages'),
-            margin: const EdgeInsets.only(top: ChatPluginsMetrics.gap),
-            children: [
-              ListPageRow(icon: AppIcons.plugin, title: context.l10n.hubPlugins, chevron: true, onTap: onOtherPages),
-            ],
-          ),
-      ],
     );
   }
 }

@@ -12,6 +12,7 @@ import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/chat/empty_state.dart' show chatClock;
 import 'package:dsh_app/ui/chat/model_sheet.dart';
 import 'package:dsh_app/ui/chat/widgets/attachments.dart' show AttachButton;
+import 'package:dsh_app/ui/common/segmented_pill.dart';
 import 'package:dsh_app/ui/session/conversation_overview.dart';
 import 'package:dsh_app/ui/session/conversation_panel.dart';
 import 'package:dsh_app/ui/session/conversation_panes.dart';
@@ -427,70 +428,31 @@ void main() {
       expect(tester.getTopRight(name).dx, lessThanOrEqualTo(tester.getTopRight(row).dx));
     });
 
-    testWidgets('a panel that asked only for its plugin page stays out of 插件', (tester) async {
+    testWidgets('信息 is the whole panel: no 插件 to switch to', (tester) async {
+      final opened = await panel(tester);
+      expect(find.byType(ConversationOverview), findsOneWidget);
+      expect(find.byType(SegmentedPill<String>), findsNothing, reason: 'one pane needs no segments');
+      expect(find.text('插件'), findsNothing, reason: 'no second page to switch to');
+      // The shortcuts are the panel's only ways out, 插件 among them.
+      await tester.tap(find.byKey(const ValueKey('quick-panel-plugins')), warnIfMissed: false);
+      expect(opened, [DrawerDestination.plugins]);
+    });
+
+    testWidgets('a plugin\'s panel stays out of the side panel', (tester) async {
       await panel(
         tester,
         harness: _harness(
           extra: [
             nativePanelsProvider.overrideWithValue(const [
               NativePanel(package: 'toolbox', id: 'about', title: '状态', placement: {DshGoPanel.pluginPage}),
+              NativePanel(package: 'toolbox', id: 'chat', title: '工具', placement: {DshGoPanel.chatPanel}),
             ]),
           ],
         ),
       );
-      await tester.tap(find.text('插件').first);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('pane-find-plugins')), findsOneWidget);
-    });
-
-    testWidgets('插件 is there with no plugins, and says where they come from', (tester) async {
-      final opened = await panel(tester);
-      await tester.tap(find.text('插件'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byType(ConversationOverview), findsNothing);
-      expect(find.text('这段对话还没有插件面板'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('pane-find-plugins')));
-      expect(opened, [DrawerDestination.plugins]);
-    });
-
-    Future<void> withPanels(WidgetTester tester, List<NativePanel> panels) async {
-      usePhoneView(tester);
-      mockClipboard(tester);
-      await tester.pumpWidget(
-        testApp(
-          Scaffold(
-            body: SizedBox(
-              width: 334,
-              child: ConversationPanel(sessionId: 's1', onOpen: (_) {}),
-            ),
-          ),
-          overrides: [..._harness().overrides, nativePanelsProvider.overrideWithValue(panels)],
-        ),
-      );
-      await tester.pump();
-      await tester.tap(find.text('插件').first);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-    }
-
-    testWidgets('several plugin panels get a row, whichever place they asked for', (tester) async {
-      await withPanels(tester, const [
-        NativePanel(package: 'a', id: 'chat', title: '工具', placement: {DshGoPanel.chatPanel}),
-        NativePanel(package: 'a', id: 'tab', title: '统计', placement: {DshGoPanel.sessionTab}),
-        NativePanel(package: 'b', id: 'all', title: '大全', placement: {DshGoPanel.features}),
-      ]);
-      expect(find.byKey(const ValueKey('pane-native|a|chat')), findsOneWidget);
-      expect(find.byKey(const ValueKey('pane-native|a|tab')), findsOneWidget);
-      expect(find.byKey(const ValueKey('pane-native|b|all')), findsOneWidget);
-    });
-
-    testWidgets('one plugin panel fills it, no row', (tester) async {
-      await withPanels(tester, const [
-        NativePanel(package: 'a', id: 'chat', title: '工具', placement: {DshGoPanel.chatPanel}),
-      ]);
-      expect(find.byKey(const ValueKey('pane-native|a|chat')), findsNothing);
-      expect(find.text('这段对话还没有插件面板'), findsNothing);
+      expect(find.byType(ConversationOverview), findsOneWidget);
+      expect(find.text('状态'), findsNothing);
+      expect(find.text('工具'), findsNothing);
     });
 
     testWidgets('every shortcut ticked on a narrow phone still fits', (tester) async {

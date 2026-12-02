@@ -51,7 +51,7 @@ class QuickPanel extends ConsumerWidget {
   /// Short labels need less than the drawer's 320.
   static const width = 260.0;
 
-  /// With a conversation, as wide as what it shows wants: its panes are the page's tabs.
+  /// With a conversation, as wide as what it shows wants: 信息 is the whole panel.
   static const conversationWidth = 360.0;
 
   static const _radius = BorderRadius.only(
