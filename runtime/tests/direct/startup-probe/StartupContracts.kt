@@ -22,3 +22,12 @@ object AppAuthGuest {
     fun file(root: File): File = File(root, "missing-auth-overlay")
     fun launchArg(arg: String): String? = null
 }
+
+// `DshProcess.reapStraysLocked` asks which recorded hosts are exempt from the engine's own reap.
+// The real object reads Pi-era host records and fingerprints the runtime, and pulls in
+// `pi.lifecycle`; neither is part of this probe. Its documented empty answer (no valid record) is
+// exactly the state these probes run in, so the stub returns it instead of the production file.
+object CooperativeExemptions {
+    fun exemptions(context: android.content.Context, manifest: RuntimeManifest, rootfs: File): Map<Int, String> =
+        emptyMap()
+}
