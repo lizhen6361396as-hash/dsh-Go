@@ -14,6 +14,7 @@ import android.os.Build
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
 import io.github.ccch1mneyyy.dsh_app.pi.LegacyPi
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.A11yKeeper
+import kotlin.concurrent.thread
 
 /**
  * One boot opportunity, not a periodic service or an authorization bypass: it only asks the
@@ -41,19 +42,41 @@ class PrivilegedKeepJob : JobService() {
 
     class Receiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-                schedule(context)
-                // A reboot or an APK upgrade also ends any Pi-era process an older build recorded
-                // (and nothing else): each one is ended only while its pid + kernel start time + uid
-                // still match the record and it is still this app's PRoot child. The keep-alive
-                // rescheduling above is unchanged.
-                runCatching { LegacyPi.sweep(context, "boot-or-upgrade") }
+            if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) {
+                return
+            }
+            schedule(context)
+            // A reboot or an APK upgrade also ends any Pi-era process an older build recorded (and
+            // nothing else): each one is ended only while its pid + kernel start time + uid still
+            // match the record and it is still this app's PRoot child. The keep-alive rescheduling
+            // above is unchanged.
+            //
+            // Not on this thread and not after this method returns: the sweep waits on signals, and
+            // the main thread of a receiver that outlives ~10 s is an ANR. `goAsync()` keeps the
+            // broadcast alive for the worker, and `finish()` releases it on every path (a bounded
+            // budget keeps the worker inside the same window).
+            val app = context.applicationContext
+            val pending = goAsync()
+            thread(name = "dsh-legacy-pi-sweep", isDaemon = true) {
+                try {
+                    runCatching { LegacyPi.sweep(app, "boot-or-upgrade", SWEEP_BUDGET_MS) }
+                } finally {
+                    runCatching { pending.finish() }
+                }
             }
         }
     }
 
     companion object {
         private const val JOB_ID = 0x44534850
+
+        /**
+         * What the Pi-era sweep may spend inside the broadcast. A boot has nothing live left to end and
+         * an upgrade usually has one host; the cap is here so a stuck signal can never eat the whole
+         * receiver window — a process it cut short stays recorded and the next launch tries again.
+         */
+        private const val SWEEP_BUDGET_MS = 6_000L
+
         private fun wanted(context: Context): String {
             if (Build.VERSION.SDK_INT < BackgroundPolicy.MIN_SDK || !PhoneControl.switchedOn(context)) return "off"
             return context.getSharedPreferences("phone-privileged-keep", Context.MODE_PRIVATE)

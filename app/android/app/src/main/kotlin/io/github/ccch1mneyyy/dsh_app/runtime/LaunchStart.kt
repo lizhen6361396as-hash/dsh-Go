@@ -50,9 +50,13 @@ object LaunchStart {
         // process that build started and recorded. Once per process, before anything else runs: end
         // exactly the recorded identities (pid + start time + uid, re-confirmed as this app's PRoot
         // child) and clear their records. It starts nothing and touches no engine state.
-        runCatching { LegacyPi.sweepOnce(app, "activity-create") }
-        // The first device probe includes sysfs. Start it beside Flutter, never on the UI thread.
+        //
+        // On the launch thread, not this one: ending a verified PRoot child waits for a signal to land
+        // (seconds, and a signal PRoot may ignore until the last step), and this is the thread building
+        // the first frame. It still finishes before the start below is posted.
         thread(name = "dsh-launch-policy", isDaemon = true) {
+            runCatching { LegacyPi.sweepOnce(app, "activity-create") }
+            // The first device probe includes sysfs. Start it beside Flutter, never on the UI thread.
             val profile = runCatching { DevicePerformance.read(app) }.getOrDefault(DeviceProfile())
             Handler(Looper.getMainLooper()).post { startIfAllowed(app, profile) }
         }
