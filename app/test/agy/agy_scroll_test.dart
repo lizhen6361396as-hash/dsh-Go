@@ -258,6 +258,9 @@ void main() {
     for (int i = 0; i < 60 && _gap(tester).abs() >= 0.5; i++) {
       await tester.pump(const Duration(milliseconds: 32));
     }
+    // One more frame: the page finishes the landing itself when the list grew while
+    // the animation ran (otherwise it can stop two pixels short).
+    await tester.pump();
     expect(_gap(tester).abs(), lessThan(1), reason: 'one tap lands at the newest row');
     expect(_keyOpacity(tester), 0, reason: 'and the key goes away when the end is on screen');
 
