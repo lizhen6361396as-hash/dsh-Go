@@ -102,11 +102,34 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-/// Back to the foreground so a later test in this file does not inherit a paused app.
-void _resumeAfterTest(WidgetTester tester) {
-  addTearDown(() {
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-  });
+/// The chain Flutter itself walks, from the detached end to the paused end.
+///
+/// `handleAppLifecycleStateChanged` is not a free-form setter: Flutter's own `AppLifecycleListener`
+/// asserts that a change moves **one step** along this chain, so a test that jumps straight from
+/// `paused` to `resumed` fails with `Invalid state transition from AppLifecycleState.paused to
+/// AppLifecycleState.resumed`. That is a defect in the test's driving, not in the page, so every
+/// change here walks the chain and [_moveTo] is a no-op when it is already where it wants to be.
+const List<AppLifecycleState> _lifecycleOrder = <AppLifecycleState>[
+  AppLifecycleState.detached,
+  AppLifecycleState.resumed,
+  AppLifecycleState.inactive,
+  AppLifecycleState.hidden,
+  AppLifecycleState.paused,
+];
+
+void _moveTo(WidgetTester tester, AppLifecycleState target) {
+  int from = _lifecycleOrder.indexOf(tester.binding.lifecycleState ?? AppLifecycleState.resumed);
+  final int to = _lifecycleOrder.indexOf(target);
+  if (from < 0 || to < 0) return;
+  while (from != to) {
+    from += to > from ? 1 : -1;
+    tester.binding.handleAppLifecycleStateChanged(_lifecycleOrder[from]);
+  }
+}
+
+/// Leaves the binding in the foreground, so a later test in this file does not inherit a paused app.
+void _restoreForeground(WidgetTester tester) {
+  addTearDown(() => _moveTo(tester, AppLifecycleState.resumed));
 }
 
 Future<void> _teardown(WidgetTester tester, AgyController agy) async {
@@ -125,7 +148,7 @@ void main() {
     WidgetTester tester,
   ) async {
     _phone(tester);
-    _resumeAfterTest(tester);
+    _restoreForeground(tester);
     final _Host host = _Host();
     final AgyController agy = AgyController(transport: host);
     await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: agy, embedded: true)));
@@ -136,7 +159,7 @@ void main() {
 
     // The app goes to the background: the host says so, and the page hears it.
     host.foreground = false;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    _moveTo(tester, AppLifecycleState.paused);
     await _settle(tester);
 
     expect(agy.pendingPermissionCount, 1, reason: 'a background trip does not retire the request');
@@ -156,7 +179,7 @@ void main() {
 
     // The app comes back on screen, but the plugin has not told the host yet: the page is resumed
     // while the host is still backgrounded. Resuming is not permission — the answer is refused.
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    _moveTo(tester, AppLifecycleState.resumed);
     await _settle(tester);
     expect(find.text(AgyText.permissionReview), findsOneWidget, reason: 'the strip comes back with it');
     expect(agy.pendingPermissionCount, 1);
@@ -178,7 +201,7 @@ void main() {
 
   testWidgets('an expiry that lands after a resume takes its card and leaves no live key', (WidgetTester tester) async {
     _phone(tester);
-    _resumeAfterTest(tester);
+    _restoreForeground(tester);
     final _Host host = _Host();
     final AgyController agy = AgyController(transport: host);
     await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: agy, embedded: true)));
@@ -188,10 +211,10 @@ void main() {
 
     // The host's own deadline fired while the app was away; the event reaches the page on resume.
     host.foreground = false;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    _moveTo(tester, AppLifecycleState.paused);
     await _settle(tester);
     host.foreground = true;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    _moveTo(tester, AppLifecycleState.resumed);
     host.emit(_expired('host:1:r1'));
     await _settle(tester);
 
@@ -213,7 +236,7 @@ void main() {
 
   testWidgets('a request from a replaced session is neither kept nor answerable', (WidgetTester tester) async {
     _phone(tester);
-    _resumeAfterTest(tester);
+    _restoreForeground(tester);
     final _Host host = _Host();
     final AgyController agy = AgyController(transport: host);
     await tester.pumpWidget(_shell(AgyChatPage(transport: host, controller: agy, embedded: true)));
