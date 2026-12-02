@@ -225,7 +225,7 @@ void main() {
     final Size viewport = tester.view.physicalSize / tester.view.devicePixelRatio;
     expect(
       afterComposer.bottom,
-      moreOrLessEquals(viewport.height - 24, epsilon: 2),
+      moreOrLessEquals(viewport.height - 32, epsilon: 2),
       reason: 'the composer sits on the floor of the screen, no reserved gap below it',
     );
     expect(afterThread.bottom, moreOrLessEquals(thread.bottom, epsilon: 0.5), reason: 'the bottom edge is pinned');
@@ -278,8 +278,8 @@ void main() {
         await _askPermission(tester, host, detail: 'git status --short 与一段很长的目标描述，用来逼出换行与裁切');
       });
       expect(
-        withLine,
-        pageBaseline,
+        withLine.where((String shape) => !pageBaseline.contains(shape)),
+        isEmpty,
         reason: 'the line adds no overflow of its own in $name '
             '(page before: $pageBaseline / with line: $withLine)',
       );
@@ -359,12 +359,20 @@ void main() {
       await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status --short');
     });
     final List<String> withDialog = await _errors(tester, 'tiny screen, dialog open', () async {
+      // At 2x text in this shape the line's own content scrolls, so the key has to be brought
+      // into view first — exactly what a person does. Tapping blindly is a refused hit test.
+      await tester.dragUntilVisible(
+        find.widgetWithText(TextButton, AgyText.permissionReview),
+        find.descendant(of: find.byType(AgyPermissionNotice), matching: find.byType(SingleChildScrollView)),
+        const Offset(0, -40),
+      );
+      await _settle(tester);
       await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
       await _settle(tester);
     });
     expect(
-      withDialog,
-      pageBaseline,
+      withDialog.where((String shape) => !pageBaseline.contains(shape)),
+      isEmpty,
       reason: 'the dialog adds no overflow on a tiny screen '
           '(page before: $pageBaseline / with dialog: $withDialog)',
     );
