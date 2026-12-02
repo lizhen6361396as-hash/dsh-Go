@@ -228,12 +228,13 @@ void main() {
     expect(find.byKey(const ValueKey<String>('agy-permission-host:1:r2')), findsOneWidget);
 
     // The key inside r2's own row answers r2 — and only r2.
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const ValueKey<String>('agy-permission-host:1:r2')),
-        matching: find.text(AgyText.permissionAllowOnce),
-      ),
+    final Finder allow = find.descendant(
+      of: find.byKey(const ValueKey<String>('agy-permission-host:1:r2')),
+      matching: find.text(AgyText.permissionAllowOnce),
     );
+    await tester.ensureVisible(allow);
+    await tester.pump();
+    await tester.tap(allow);
     await _settle(tester);
 
     expect(host.answers.length, 1);
@@ -242,6 +243,68 @@ void main() {
     expect(agy.pendingPermissionCount, 1, reason: 'r1 is still the person to answer');
     expect(find.byKey(const ValueKey<String>('agy-permission-host:1:r1')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('agy-permission-host:1:r2')), findsNothing);
+
+    await _teardown(tester, agy);
+  });
+
+  testWidgets('operation review expands only the selected request without answering it', (WidgetTester tester) async {
+    _shortPhone(tester);
+    final _Host host = _Host();
+    final AgyController agy = AgyController(transport: host);
+    await agy.open();
+    await tester.pumpWidget(_standalone(agy));
+
+    const String command = 'git status --short\ngit diff --stat';
+    const String tail = '/some-target-beyond-the-display-limit';
+    final String longTitle = 'Inspect ${List<String>.filled(1100, 'a').join()}$tail';
+    final AgyJson second = _permission('host:1:r2', title: longTitle, detail: command);
+    (second['toolCall'] as AgyJson)['rawInput'] = <String, Object?>{'command': 'raw-input-marker'};
+    (second['toolCall'] as AgyJson)['rawOutput'] = 'raw-output-marker';
+    (second['options'] as List<AgyJson>).add(
+      <String, Object?>{'optionId': 'r2-always', 'kind': 'allow_always', 'label': 'always-option-marker'},
+    );
+    host.emit(_permission('host:1:r1', title: 'Read file'));
+    host.emit(second);
+    await _settle(tester);
+    expect(find.byType(Dialog), findsNothing);
+    await _openSheet(tester);
+
+    final Finder first = find.byKey(const ValueKey<String>('agy-permission-host:1:r1'));
+    final Finder row = find.byKey(const ValueKey<String>('agy-permission-host:1:r2'));
+    Finder toggle(Finder parent) => find.descendant(
+      of: parent,
+      matching: find.byWidgetPredicate((Widget widget) => widget is TextButton),
+    );
+    final Finder multiline = find.descendant(of: row, matching: find.text(command));
+    expect(multiline, findsNothing);
+    await tester.ensureVisible(toggle(row));
+    await tester.pump();
+    await tester.tap(toggle(row));
+    await tester.pump();
+
+    expect(multiline, findsOneWidget);
+    expect(find.descendant(of: first, matching: find.text('Read file')), findsOneWidget);
+    expect(find.text('${longTitle.substring(0, 1024)}…'), findsOneWidget);
+    expect(find.textContaining(tail), findsNothing);
+    expect(find.textContaining('raw-input-marker'), findsNothing);
+    expect(find.textContaining('raw-output-marker'), findsNothing);
+    expect(find.text('always-option-marker'), findsNothing);
+    expect(host.answers, isEmpty);
+
+    await tester.ensureVisible(toggle(row));
+    await tester.pump();
+    await tester.tap(toggle(row));
+    await tester.pump();
+    expect(multiline, findsNothing);
+    expect(host.answers, isEmpty);
+
+    await tester.ensureVisible(toggle(first));
+    await tester.pump();
+    await tester.tap(toggle(first));
+    await tester.pump();
+    expect(find.descendant(of: first, matching: find.text('Read file')), findsNWidgets(2));
+    expect(multiline, findsNothing);
+    expect(host.answers, isEmpty);
 
     await _teardown(tester, agy);
   });
