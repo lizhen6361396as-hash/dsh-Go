@@ -82,7 +82,14 @@ class AgyPermissionNotice extends StatefulWidget {
     // live — or vanish — at any height).
     final double ceiling = body - 8;
     if (ceiling <= 0) return 0;
-    if (cap > ceiling) return ceiling;
+    if (cap > ceiling) {
+      // A region this short cannot hold both the line and a strip of conversation. The line still
+      // gets the height its own key needs (a 24dp key is not reachable), because an unreachable
+      // decision is worse than a conversation temporarily reduced to its floor; the transcript's
+      // Expanded simply takes what is left.
+      final double keyFloor = body < 44 ? body : 44;
+      return ceiling < keyFloor ? keyFloor : ceiling;
+    }
     if (cap >= 24) return cap;
     return ceiling < 24 ? ceiling : 24;
   }
