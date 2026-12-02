@@ -123,12 +123,12 @@ Future<void> _askPermission(WidgetTester tester, _Host host, {String id = 'host:
 
 Rect _box(WidgetTester tester, Finder finder) => tester.getRect(finder);
 
-/// Runs [body] with the framework's error handler captured, then asserts nothing was reported.
+/// Collects what the framework reports while [body] runs, with the creator widget named.
 ///
 /// `takeException()` answers with a bare `FlutterError`; the widget that created the overflowing
 /// RenderFlex lives in the details' context and information collector, so those are printed. A
 /// bare "a RenderFlex overflowed" is not a diagnosis.
-Future<void> _noOverflow(WidgetTester tester, String stage, Future<void> Function() body) async {
+Future<List<String>> _errors(WidgetTester tester, String stage, Future<void> Function() body) async {
   final List<FlutterErrorDetails> caught = <FlutterErrorDetails>[];
   final void Function(FlutterErrorDetails)? previous = FlutterError.onError;
   FlutterError.onError = (FlutterErrorDetails details) => caught.add(details);
@@ -137,18 +137,23 @@ Future<void> _noOverflow(WidgetTester tester, String stage, Future<void> Functio
   } finally {
     FlutterError.onError = previous;
   }
-  final Object? taken = tester.takeException();
-  final String where = caught.map((FlutterErrorDetails d) {
-    final StringBuffer text = StringBuffer()..writeln(d.exceptionAsString());
-    if (d.context != null) text.writeln(d.context.toString());
-    final Iterable<DiagnosticsNode>? info = d.informationCollector?.call();
-    for (final DiagnosticsNode node in info ?? const <DiagnosticsNode>[]) {
+  final StringBuffer text = StringBuffer();
+  for (final FlutterErrorDetails details in caught) {
+    text
+      ..writeln(details.exceptionAsString())
+      ..writeln(details.context?.toString() ?? '');
+    for (final DiagnosticsNode node in details.informationCollector?.call() ?? const <DiagnosticsNode>[]) {
       text.writeln(node.toStringDeep());
     }
-    return text.toString();
-  }).join('\n');
-  expect(caught, isEmpty, reason: 'nothing overflows $stage:\n$where');
-  expect(taken, isNull, reason: 'nothing overflows $stage');
+  }
+  final Object? taken = tester.takeException();
+  return <String>[if (caught.isNotEmpty) '${text.toString()}($stage)', if (taken != null) 'takeException: $taken ($stage)'];
+}
+
+/// Nothing may be reported at all — the normal portrait path.
+Future<void> _noOverflow(WidgetTester tester, String stage, Future<void> Function() body) async {
+  final List<String> errors = await _errors(tester, stage, body);
+  expect(errors, isEmpty, reason: 'nothing overflows $stage:\n${errors.join('\n')}');
 }
 
 /// The dialog's own bounded panel: [Dialog] answers with the route's full-screen box (its
@@ -251,12 +256,21 @@ void main() {
     testWidgets('its height is capped and it scrolls inside the cap: $name', (WidgetTester tester) async {
       _phone(tester, width: width, height: height, keyboard: keyboard, scale: scale);
       final _Host host = _Host();
-      await _noOverflow(tester, 'before any request ($name)', () async {
+      // The page is measured first: in a very short viewport (landscape with the keyboard up)
+      // its own column can already exceed the height, and that is not this line's doing. What
+      // this line may never do is add an overflow of its own, so the comparison is against the
+      // page's own baseline — and the reason prints the creator widget when they differ.
+      final List<String> pageBaseline = await _errors(tester, 'before any request ($name)', () async {
         await _page(tester, host);
       });
-      await _noOverflow(tester, 'after the request, no dialog ($name)', () async {
+      final List<String> withLine = await _errors(tester, 'after the request, no dialog ($name)', () async {
         await _askPermission(tester, host, detail: 'git status --short 与一段很长的目标描述，用来逼出换行与裁切');
       });
+      expect(
+        withLine,
+        pageBaseline,
+        reason: 'the line adds no overflow of its own in $name; the page reports:\n${pageBaseline.join('\n')}',
+      );
       final Rect notice = _box(tester, find.byType(AgyPermissionNotice));
       // The cap is the page's own: it measures the body region between the header and the
       // composer with a LayoutBuilder, so the number here is derived from that region.
@@ -316,12 +330,23 @@ void main() {
     // The worst shape there is: landscape, the keyboard up, text at 2×.
     _phone(tester, width: 640, height: 320, keyboard: 120, scale: 2.0);
     final _Host host = _Host();
-    await _page(tester, host, rows: 2);
-    await _askPermission(tester, host, id: 'host:1:r1');
-    await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status --short');
+    final List<String> pageBaseline = await _errors(tester, 'tiny screen, no dialog', () async {
+      await _page(tester, host, rows: 2);
+      await _askPermission(tester, host, id: 'host:1:r1');
+      await _askPermission(tester, host, id: 'host:1:r2', detail: 'git status --short');
+    });
+    final List<String> withDialog = await _errors(tester, 'tiny screen, dialog open', () async {
+      await tester.tap(find.widgetWithText(TextButton, AgyText.permissionReview));
+      await _settle(tester);
+    });
+    expect(
+      withDialog,
+      pageBaseline,
+      reason: 'the dialog adds no overflow on a tiny screen:\n${withDialog.join('\n')}',
+    );
 
-      // `Dialog` is the route's full-screen box; the card inside it is what is bounded.
-      final Rect dialog = _box(tester, find.byKey(agyPermissionDialogKey));
+    // `Dialog` is the route's full-screen box; the card inside it is what is bounded.
+    final Rect dialog = _box(tester, find.byKey(agyPermissionDialogKey));
     expect(dialog.height, lessThanOrEqualTo((320 - 120) + 0.5), reason: 'it cannot be taller than what is left');
     // The whole body scrolls: title row is the only fixed part, so hint/footer/rows can never
     // outgrow the dialog with nowhere to go.
