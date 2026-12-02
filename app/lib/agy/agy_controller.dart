@@ -161,6 +161,10 @@ class AgyController extends ChangeNotifier {
   /// agent advertised nothing" (unavailable + reason) from "we have not asked yet" (loading).
   bool _configAnswered = false;
 
+  /// A session open (`newSession` / `loadSession`) is in flight: the picker waits instead of
+  /// claiming the agent offered nothing.
+  bool _sessionOpening = false;
+
   /// A `setConfigOption` call is in flight for the current selection.
   bool _modelSwitching = false;
 
@@ -344,7 +348,11 @@ class AgyController extends ChangeNotifier {
 
   AgyModelPhase get _modelPhaseBase {
     if (_modelError != null) return AgyModelPhase.failed;
-    if (_sessionId == null) return AgyModelPhase.unavailable;
+    if (_sessionId == null) {
+      // A session is being opened right now: nothing has been read yet, so the picker waits rather
+      // than claiming the agent offered nothing.
+      return _sessionOpening ? AgyModelPhase.loading : AgyModelPhase.unavailable;
+    }
     if (!_configAnswered) return AgyModelPhase.loading;
     final AgyConfigOption? option = modelOption;
     if (option == null) return AgyModelPhase.unavailable;
@@ -355,7 +363,9 @@ class AgyController extends ChangeNotifier {
   /// One sentence for why there is nothing to choose, from the actual state.
   String? get modelReason {
     if (_modelError != null) return _modelError;
-    if (_sessionId == null) return AgyText.modelReasonNoSession;
+    if (_sessionId == null) {
+      return _sessionOpening ? AgyText.modelReasonLoading : AgyText.modelReasonNoSession;
+    }
     if (!_configAnswered) return AgyText.modelReasonLoading;
     final AgyConfigOption? option = modelOption;
     if (option == null) return AgyText.modelReasonNotAdvertised;
@@ -729,16 +739,21 @@ class AgyController extends ChangeNotifier {
 
   /// A session that ended takes its selectors with it: no picker survives the session it described.
   void _forgetConfigOptions() {
+    _sessionOpening = false;
     _configOptions = const <AgyConfigOption>[];
     _configAnswered = false;
     _modelSwitching = false;
     _modelError = null;
   }
 
-  /// Adopts one answer's selectors. `null` means the answer carried no `configOptions` at all,
-  /// which is a fact of its own: the picker then says "the agent advertised nothing".
+  /// Adopts the selectors of **an answer that arrived**. `null` means that answer carried no
+  /// `configOptions` field at all — a fact about the session ("it advertised nothing"), not a read
+  /// still in flight, so the picker says so instead of spinning forever.
+  ///
+  /// `_configAnswered` therefore tracks "the current session has answered", and only stays false
+  /// between opening a session (`newSession` / `loadSession` clear it) and that answer.
   void _adoptConfigOptions(List<AgyConfigOption>? options) {
-    _configAnswered = options != null;
+    _configAnswered = true;
     _configOptions = options ?? const <AgyConfigOption>[];
   }
 
@@ -834,13 +849,17 @@ class AgyController extends ChangeNotifier {
     _modelError = null;
     _replayCount = 0;
     _replayDropped = 0;
+    _sessionOpening = true;
     _setPhase(AgyPhase.connecting);
     notifyListeners();
     try {
       final AgyCallResult result = AgyCallResult.from(
         await transport.call('newSession', <String, Object?>{if (cwd != null) 'cwd': cwd}),
       );
-      if (_staleOp(op)) return false;
+      if (_staleOp(op)) {
+        _sessionOpening = false;
+        return false;
+      }
       if (!result.ok || result.sessionId == null || result.sessionId!.isEmpty) {
         _applySessionFailure(result.error);
         return false;
@@ -856,6 +875,7 @@ class AgyController extends ChangeNotifier {
       // the old session is still current, so its cards stay.
       await clearPendingPermissions(AgyText.permissionSessionChangedNotice);
       _adoptConfigOptions(result.configOptions);
+      _sessionOpening = false;
       _setPhase(AgyPhase.ready);
       notifyListeners();
       return true;
@@ -885,13 +905,17 @@ class AgyController extends ChangeNotifier {
     _modelError = null;
     _replayCount = 0;
     _replayDropped = 0;
+    _sessionOpening = true;
     _setPhase(AgyPhase.connecting);
     notifyListeners();
     try {
       final AgyCallResult result = AgyCallResult.from(
         await transport.call('loadSession', <String, Object?>{'sessionId': id}),
       );
-      if (_staleOp(op)) return false;
+      if (_staleOp(op)) {
+        _sessionOpening = false;
+        return false;
+      }
       if (!result.ok || result.sessionId == null) {
         _applySessionFailure(result.error, resume: true);
         return false;
@@ -923,6 +947,7 @@ class AgyController extends ChangeNotifier {
         _replayCount = replay.items.length;
         _replayDropped = replay.dropped;
       }
+      _sessionOpening = false;
       _setPhase(AgyPhase.ready);
       notifyListeners();
       return true;
@@ -1959,6 +1984,8 @@ class AgyController extends ChangeNotifier {
   /// would refuse as `agy_busy`. The generic [AgyText.failedBody] cannot do that: it claims the
   /// child is gone, which is exactly wrong here.
   void _applySessionFailure(AgyFailure? failure, {bool resume = false}) {
+    // Whatever the open was doing, it is over: the picker must not keep waiting on it.
+    _sessionOpening = false;
     _failure = failure;
     _hint = failure?.hint;
     if (failure?.isAuth == true) {
