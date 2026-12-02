@@ -127,6 +127,17 @@ class AgyController extends ChangeNotifier {
   /// it. A settle that names another id is a stale one and is dropped.
   int? _hostTurnId;
 
+  /// The last turn state the host pushed for the turn on screen (`prompting`/`cancelling`/`stuck`/`idle`).
+  /// The stop path reads it to know what the host already said, instead of guessing from its absence.
+  String? _hostTurnState;
+
+  /// This turn's `prompting` proof has been seen. If the stop's `idle` answer arrives *after* it,
+  /// the event that would resend the stop is already behind us — see [_requestStop].
+  bool _promptingSeen = false;
+
+  /// The one bounded follow-up a stop gets when its first `idle` answer lands after `prompting`.
+  bool _stopFollowUp = false;
+
   Timer? _stopTimer;
   bool _opened = false;
   bool _closing = false;
@@ -1019,12 +1030,18 @@ class AgyController extends ChangeNotifier {
     _turnPictures = List<DraftAttachment>.unmodifiable(pictures);
     _turnToolRows = _toolRows();
     _turnToken += 1;
+    _promptingSeen = false;
+    _stopFollowUp = false;
+    _hostTurnState = null;
     _turnOpen = true;
     _turnInFlight = true;
     _stopping = false;
     _stopEscalated = false;
     _cancelSent = false;
     _hostTurnId = null;
+    _hostTurnState = null;
+    _promptingSeen = false;
+    _stopFollowUp = false;
     _stopTimer?.cancel();
     _stopTimer = null;
     _setPhase(AgyPhase.busy);
@@ -1387,6 +1404,15 @@ class AgyController extends ChangeNotifier {
           // stays asked for, and the one instruction this turn still owes is sent when the turn
           // really starts (see `_applyTurnState('prompting')`).
           _cancelSent = false;
+          // `prompting` may already have been delivered before this `idle` answer, in which case the
+          // event that resends the stop has already happened and waiting for another would wait
+          // forever. Send the one follow-up this turn is allowed now -- but never over a host that
+          // already reports `cancelling` or `stuck`, which is a stop already on its way.
+          final String? pushed = _hostTurnState;
+          if (_promptingSeen && !_stopFollowUp && pushed != 'cancelling' && pushed != 'stuck') {
+            _stopFollowUp = true;
+            unawaited(_requestStop());
+          }
           notifyListeners();
           return;
         }
@@ -1657,6 +1683,8 @@ class AgyController extends ChangeNotifier {
   void _applyTurnState(String state, {int? turnId, String? stopReason}) {
     switch (state) {
       case 'prompting' || 'cancelling' || 'stuck':
+        _hostTurnState = state;
+        if (state == 'prompting') _promptingSeen = true;
         if (!_turnOpen) {
           // A turn on a host this page only just attached to: adopt it like `status.turn`.
           _adoptHostTurn(state, turnId);

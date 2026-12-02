@@ -259,4 +259,46 @@ void main() {
     expect(controller.pendingPermissionCount, 0);
     expect(_notices(controller), contains(AgyText.permissionCancelledNotice));
   });
+
+  test('F3b: a prompting that lands before the idle answer still gets its one follow-up', () async {
+    final _Host host = await started();
+    final AgyController controller = AgyController(transport: host);
+    await controller.open();
+    await controller.start();
+
+    host.heldPrompt = Completer<AgyJson>();
+    expect(controller.beginSend('先发后停'), isTrue);
+    await _tick();
+
+    // The person presses stop while the cancel answer is still out.
+    host.heldCancel = Completer<AgyJson>();
+    host.replies['cancel'] = <String, Object?>{'ok': true, 'cancelled': false, 'turn': 'idle', 'turnId': 0};
+    final Future<void> stopping = controller.stopTurn();
+    await _tick();
+    expect(host.count('cancel'), 1);
+
+    // The turn really starts **while that answer is held**: the event that would resend the stop
+    // is already behind us by the time `idle` arrives.
+    host.emit(_turn('prompting', turnId: 2));
+    await _tick();
+    expect(host.count('cancel'), 1, reason: 'the first stop is still on the wire');
+
+    // Now the too-early answer lands. The turn is running, so one bounded follow-up goes out
+    // immediately instead of waiting for a `prompting` that has already happened.
+    host.heldCancel!.complete(<String, Object?>{'ok': true, 'cancelled': false, 'turn': 'idle', 'turnId': 0});
+    await stopping;
+    await _tick();
+    expect(host.count('cancel'), 2, reason: 'exactly one follow-up, sent as soon as the race is seen');
+    expect(controller.stopping, isTrue);
+    expect(controller.turnOpen, isTrue, reason: 'nothing was settled: the agent has not answered');
+
+    // A host that already says `cancelling` is a stop on its way: no third instruction.
+    host.emit(_turn('cancelling', turnId: 2));
+    await _tick();
+    host.heldPrompt!.complete(<String, Object?>{'ok': true, 'stopReason': 'cancelled'});
+    await _tick();
+    expect(host.count('cancel'), 2, reason: 'never more than one extra cancel for one turn');
+    expect(controller.turnOpen, isFalse);
+    expect(controller.stopping, isFalse);
+  });
 }
