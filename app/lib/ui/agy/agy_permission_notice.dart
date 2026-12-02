@@ -195,26 +195,24 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
           maxHeight: widget.maxHeight ?? AgyPermissionNotice.maxHeightOf(context),
         ),
         child: Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            color: Color.alphaBlend(dsh.warningContainer.withValues(alpha: 0.55), theme.colorScheme.surface),
-            shape: Squircle.border(
-              AppShape.md,
-              side: BorderSide(color: dsh.warning.withValues(alpha: 0.35), width: 0.5),
+          padding: const EdgeInsets.only(bottom: 6),
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              color: Color.alphaBlend(dsh.warningContainer.withValues(alpha: 0.55), theme.colorScheme.surface),
+              shape: Squircle.border(
+                AppShape.md,
+                side: BorderSide(color: dsh.warning.withValues(alpha: 0.35), width: 0.5),
+              ),
             ),
-          ),
-          // Squeezed (large text, a landscape phone, the keyboard up): the line scrolls
-          // inside the cap above instead of overflowing or growing into the conversation.
-          child: SingleChildScrollView(
-              primary: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-                child: Row(
-                  children: <Widget>[
-                    Icon(AppIcons.approval, size: 18, color: dsh.warning),
-                    const SizedBox(width: 8),
-                    Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: <Widget>[
+                  Icon(AppIcons.approval, size: 18, color: dsh.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      primary: false,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -235,31 +233,34 @@ class _AgyPermissionNoticeState extends State<AgyPermissionNotice> {
                         ],
                       ),
                     ),
-                    if (clock != null)
-                      Padding(
+                  ),
+                  if (clock != null)
+                    Flexible(
+                      child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         child: Text(
                           clock,
                           maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: _overdue(_remainingMs(first, now)) ? dsh.danger : dsh.textTertiary,
                           ),
                         ),
                       ),
-                    TextButton(
-                      onPressed: () => unawaited(_open()),
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(44, 40),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        tapTargetSize: MaterialTapTargetSize.padded,
-                        visualDensity: VisualDensity.compact,
-                        shape: const StadiumBorder(),
-                        textStyle: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      child: Text(AgyText.permissionReview, maxLines: 1),
                     ),
-                  ],
-                ),
+                  TextButton(
+                    onPressed: () => unawaited(_open()),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(44, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      shape: const StadiumBorder(),
+                      textStyle: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    child: Text(AgyText.permissionReview, maxLines: 1),
+                  ),
+                ],
               ),
             ),
           ),
