@@ -21,6 +21,7 @@ import android.os.PowerManager
 import io.github.ccch1mneyyy.dsh_app.MainActivity
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.freeze.Freeze
+import io.github.ccch1mneyyy.dsh_app.paseo.PaseoLiteService
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
 
 /** Foreground service that keeps the local DSH process alive in the background. */
@@ -120,6 +121,7 @@ class DshService : Service() {
                 }
             }
             ACTION_START, null -> if (controller.prepareServiceStart(recreated = intent == null)) {
+                PaseoLiteService.onDshTakingOver(this)
                 ensureChannel(this)
                 val notification = buildNotification(this, controller)
                 foreground(notification)

@@ -91,7 +91,15 @@
                  (MainActivity.getMetaData reads the meta-data above whichever alias opened it.) -->
         </activity>
 
-        <!-- 桌面图标 (icons/LauncherIcons.kt): one launcher entry per icon, all opening MainActivity;
+        <!-- 启动页二选一 (paseo/ModeChooserActivity.kt): 纯原生轻量页，冷启动时选择进 DSH-Go 或轻启动 Paseo。 -->
+        <activity
+            android:name=".paseo.ModeChooserActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- 桌面图标 (icons/LauncherIcons.kt): one launcher entry per icon, opening ModeChooserActivity;
              exactly one is enabled. Each carries the long-press shortcuts (新对话, 语音输入;
              recent conversations are moved over by shortcuts/ShortcutsPlugin.rebind).
              LauncherMist is every install's entry; the others start disabled, and switching one
@@ -100,7 +108,7 @@
              off. Keep names: a launcher's home-screen icon points at one of them. -->
         <activity-alias
             android:name=".LauncherMist"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".paseo.ModeChooserActivity"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -113,7 +121,7 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherMistAlt"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".paseo.ModeChooserActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -126,7 +134,7 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherNight"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".paseo.ModeChooserActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_night"
@@ -139,7 +147,7 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherFrost"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".paseo.ModeChooserActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_frost"
@@ -152,7 +160,7 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherInk"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".paseo.ModeChooserActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_ink"
@@ -318,6 +326,16 @@
                 android:value="Runs the user's local DeepSeek Harness agent server" />
         </service>
 
+        <!-- Paseo 轻启动前台服务：不启动 dsh web，仅挂载手机操控桥并运行 paseo daemon run。 -->
+        <service
+            android:name=".paseo.PaseoLiteService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs Paseo daemon and local phone control bridge in lightweight mode" />
+        </service>
+
         <!-- Helps keep the active remote connection running in the background. -->
         <service
             android:name=".remote.RemoteBackgroundService"
@@ -458,5 +476,7 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
+        <!-- Paseo 轻启动完成后跳转官方 Paseo 原生 App -->
+        <package android:name="sh.paseo" />
     </queries>
 </manifest>
