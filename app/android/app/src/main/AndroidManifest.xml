@@ -2,7 +2,6 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -108,7 +107,7 @@
              off. Keep names: a launcher's home-screen icon points at one of them. -->
         <activity-alias
             android:name=".LauncherMist"
-            android:targetActivity=".paseo.ModeChooserActivity"
+            android:targetActivity=".MainActivity"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -121,7 +120,7 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherMistAlt"
-            android:targetActivity=".paseo.ModeChooserActivity"
+            android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -134,7 +133,7 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherNight"
-            android:targetActivity=".paseo.ModeChooserActivity"
+            android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_night"
@@ -147,7 +146,7 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherFrost"
-            android:targetActivity=".paseo.ModeChooserActivity"
+            android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_frost"
@@ -160,7 +159,7 @@
         </activity-alias>
         <activity-alias
             android:name=".LauncherInk"
-            android:targetActivity=".paseo.ModeChooserActivity"
+            android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_ink"
@@ -412,7 +411,6 @@
         <receiver android:name=".companion.CompanionReminderJob$Receiver"
             android:exported="false" android:process=":companion_reminder">
             <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
@@ -428,7 +426,6 @@
         <!-- Explicit per-channel keep only; no periodic job or foreground service. -->
         <receiver android:name=".phone.background.PrivilegedKeepJob$Receiver" android:exported="false">
             <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
