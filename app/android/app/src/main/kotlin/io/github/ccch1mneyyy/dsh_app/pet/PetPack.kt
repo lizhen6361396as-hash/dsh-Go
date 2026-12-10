@@ -183,6 +183,15 @@ class PetPack(
     fun screenScale(size: PetSize, density: Float): Float =
         if (pixelArt) devicePixels(size, density).toFloat() else size.dp * density / contentBox.h
 
+    /**
+     * 贰号机：按屏宽封顶的缩放。自定义尺寸、思考云这类大画面不再宽出屏幕。
+     */
+    fun screenScaleCapped(key: String, density: Float, maxWidthPx: Int): Float {
+        val s = screenScale(key, density)
+        val w = windowBox().w * s
+        return if (maxWidthPx > 0 && w > maxWidthPx) maxWidthPx.toFloat() / windowBox().w else s
+    }
+
     /** [screenScale] for a size key: a preset, or 自定义's `custom:<dp>`, rounded on its own. */
     fun screenScale(key: String, density: Float): Float {
         val dp = PetSize.customDp(key) ?: return screenScale(PetSize.fromName(key), density)

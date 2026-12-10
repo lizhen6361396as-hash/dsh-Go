@@ -863,7 +863,9 @@ internal object PetOverlay {
         val request = ++loadRequest
         val density = app.resources.displayMetrics.density
         worker.execute {
-            val l = sprites.load(id, worker) { pack -> pack.screenScale(size, density) }
+            // 贰号机：宠物缩放按屏幕宽度封顶。
+            val maxW = app.resources.displayMetrics.widthPixels
+            val l = sprites.load(id, worker) { pack -> pack.screenScaleCapped(size, density, maxW) }
             l?.warmResident()
             main.post {
                 if (request != loadRequest || loadingKey != key || packKey(machine.last) != key) {
