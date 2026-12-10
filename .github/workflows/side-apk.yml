@@ -1,0 +1,110 @@
+# 贰号机云编译：作者 1.8.1 源码 + 官方 1.8.1 包里的本机运行时
+# 产物包名 io.github.ccch1mneyyy.dsh_app.test（可与官方 DSH Go 并存），
+# 固定签名（仓库 Secrets: KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD），
+# 可直接 `pm install -r` 覆盖已装的旧贰号机。
+# 本机编不了 Flutter/Android，所以全部在 GitHub Actions 上跑。
+name: Side APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: side-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+  FLUTTER_VERSION: 3.47.7
+  OFFICIAL_APK: https://github.com/ccch1mneyyy/dsh-Go/releases/download/v1.8.1/dsh-go-1.8.1-arm64.apk
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('app/android/**/*.gradle*', 'app/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: 依赖
+        working-directory: app
+        run: flutter pub get
+
+      - name: 写入签名配置
+        if: env.KEYSTORE_BASE64 != ''
+        working-directory: app/android
+        env:
+          STORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/dshgo.keystore"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/dshgo.keystore" "$STORE_PASS" "$KEY_ALIAS" "$KEY_PASS" > key.properties
+          chmod 600 key.properties
+
+      # 运行时不在仓库里（runtime/out 是 runtime/build-runtime.sh 的产物）。
+      # 直接从同版本官方包里取出 arm64 运行时和 proot 相关 .so，布局与
+      # tooling/check_runtime_bundle.py 期望的一致：runtime/out/<abi>/{assets,jniLibs}。
+      - name: 取出官方运行时（1.8.1）
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 5 -o /tmp/official.apk "$OFFICIAL_APK"
+          ls -l /tmp/official.apk
+          rm -rf /tmp/official && mkdir -p /tmp/official
+          unzip -q /tmp/official.apk -d /tmp/official 'assets/runtime/*' 'lib/arm64-v8a/*'
+          mkdir -p runtime/out/arm64-v8a/assets runtime/out/arm64-v8a/jniLibs/arm64-v8a \
+                   runtime/out-tawcroot/jniLibs/arm64-v8a
+          cp -a /tmp/official/assets/runtime runtime/out/arm64-v8a/assets/
+          for f in libproot.so libproot-loader.so libtalloc.so libandroid-shmem.so; do
+            cp -a "/tmp/official/lib/arm64-v8a/$f" runtime/out/arm64-v8a/jniLibs/arm64-v8a/
+          done
+          if [ -f /tmp/official/lib/arm64-v8a/libtawcroot.so ]; then
+            cp -a /tmp/official/lib/arm64-v8a/libtawcroot.so runtime/out-tawcroot/jniLibs/arm64-v8a/
+          else
+            echo "官方包里没有 libtawcroot.so，tawcroot 启动方式会显示不可用（仍可 proot 启动）"
+          fi
+          test -f runtime/out/arm64-v8a/assets/runtime/manifest.json
+          du -sh runtime/out/arm64-v8a/assets/runtime runtime/out/arm64-v8a/jniLibs/arm64-v8a
+
+      - name: 编译（side / 贰号机）
+        working-directory: app
+        env:
+          DSH_SIDE_BUILD: "1"
+        run: |
+          set -euo pipefail
+          NAME=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml)
+          CODE=$(python3 ../tooling/build_number.py)
+          echo "versionName=$NAME versionCode=$CODE"
+          flutter build apk --release --flavor arm64 --target-platform android-arm64 \
+            --build-name "$NAME" --build-number "$CODE" \
+            --dart-define=DSH_APP_VERSION="$NAME+$CODE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-go-side-apk
+          if-no-files-found: error
+          path: app/build/app/outputs/flutter-apk/*.apk
