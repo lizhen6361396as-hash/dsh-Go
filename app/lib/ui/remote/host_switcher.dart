@@ -8,11 +8,9 @@ import '../../runtime/local_footprint.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
-import '../../state/slim_mode_state.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../common/status_chip.dart';
-import '../companion/companion_page.dart';
 import '../onboarding/local_install.dart';
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
@@ -88,7 +86,6 @@ class HostSheet extends ConsumerWidget {
     final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
     final account = ref.watch(relayAccountProvider).value;
     final relayHosts = account?.signedIn == true ? account!.hosts : const <RelayHost>[];
-    final companion = ref.watch(slimModeProvider.select((s) => s.shows(SlimFeature.companion)));
 
     Future<void> pick(HostRef host) async {
       if (host == active) {
@@ -164,20 +161,6 @@ class HostSheet extends ConsumerWidget {
               SheetGroup(
                 margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
                 children: [
-                  if (companion)
-                    SettingsTile(
-                      icon: AppIcons.pet,
-                      tinted: false,
-                      title: l10n.companionTitle,
-                      subtitle: l10n.companionEntrySubtitle,
-                      onTap: () {
-                        final navigator = Navigator.of(context);
-                        navigator.pop();
-                        unawaited(
-                          navigator.push(MaterialPageRoute<void>(builder: (_) => const CompanionPage(sections: true))),
-                        );
-                      },
-                    ),
                   SettingsTile(
                     icon: ssh.isEmpty && relayHosts.isEmpty ? AppIcons.add : AppIcons.configure,
                     tinted: false,

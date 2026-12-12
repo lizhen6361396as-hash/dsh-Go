@@ -13,11 +13,6 @@ void registerFontLicenses() {
       'JetBrains Mono',
       'Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)',
     ),
-    (
-      'Noto Serif SC',
-      '© 2017-2023 Adobe (http://www.adobe.com/), for Noto Serif SC (https://github.com/notofonts/noto-cjk)',
-    ),
-    ('Cormorant Garamond', 'Copyright 2015 The Cormorant Project Authors (github.com/CatharsisFonts/Cormorant)'),
   ]) {
     LicenseRegistry.addLicense(
       () => Stream<LicenseEntry>.value(LicenseEntryWithLineBreaks(<String>[font], '$copyright\n\n$_ofl')),

@@ -12,9 +12,14 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../companion/companion_residency.dart';
-import '../companion/social/social_models.dart' show companionSocialProvider;
 import 'app_mode_state.dart';
+
+/// 贰号机精简版已从构建中移除的功能模块。
+const _removedSlimFeatures = <SlimFeature>{
+  SlimFeature.companion,
+  SlimFeature.tavern,
+  SlimFeature.whaleIsland,
+};
 
 /// What 精简模式 can put away, in the order it lists them.
 enum SlimFeature {
@@ -32,7 +37,10 @@ enum SlimFeature {
   whaleIsland,
 
   /// 社区: the forum and the groups.
-  community,
+  community;
+
+  /// 当前构建中可供用户切换的功能项。
+  static const selectable = <SlimFeature>[pets, community];
 }
 
 class SlimModeState {
@@ -42,21 +50,14 @@ class SlimModeState {
   final Set<SlimFeature> hidden;
   final bool loaded;
 
-  bool get on => hidden.isNotEmpty;
+  bool get on => hidden.any((f) => !_removedSlimFeatures.contains(f));
 
-  bool shows(SlimFeature feature) => !hidden.contains(feature);
+  bool shows(SlimFeature feature) => !_removedSlimFeatures.contains(feature) && !hidden.contains(feature);
 
-  /// 工作 always; 伙伴 and 酒馆 while they show.
-  bool showsMode(AppMode mode) => switch (mode) {
-    AppMode.work => true,
-    AppMode.companion => shows(SlimFeature.companion),
-    AppMode.tavern => shows(SlimFeature.tavern),
-  };
+  /// 贰号机精简版仅保留工作模式。
+  bool showsMode(AppMode mode) => mode == AppMode.work;
 
-  List<AppMode> get modes => [
-    for (final mode in AppMode.values)
-      if (showsMode(mode)) mode,
-  ];
+  List<AppMode> get modes => const [AppMode.work];
 }
 
 class SlimModeController extends Notifier<SlimModeState> {
@@ -88,14 +89,13 @@ class SlimModeController extends Notifier<SlimModeState> {
 
   /// Puts [hidden] away and brings back everything else.
   Future<void> set(Set<SlimFeature> hidden) async {
-    final away = hidden.difference(state.hidden);
-    state = SlimModeState(hidden: Set.unmodifiable(hidden), loaded: true);
-    if (away.contains(SlimFeature.companion)) _companionAway();
+    final sanitized = hidden.difference(_removedSlimFeatures);
+    state = SlimModeState(hidden: Set.unmodifiable(sanitized), loaded: true);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(key, [
-        for (final feature in SlimFeature.values)
-          if (hidden.contains(feature)) feature.name,
+        for (final feature in SlimFeature.selectable)
+          if (sanitized.contains(feature)) feature.name,
       ]);
     } catch (_) {}
   }
@@ -103,15 +103,6 @@ class SlimModeController extends Notifier<SlimModeState> {
   /// [feature] shown or put away, the rest as they are.
   Future<void> show(SlimFeature feature, bool shown) =>
       set(shown ? state.hidden.difference({feature}) : {...state.hidden, feature});
-
-  /// Her room put away: 她一直在 stops (it is a service of its own, with a
-  /// notification), and so does the porch's sync on every return to the app.
-  /// Her memories, chats and neighbours stay; 她一直在 is hers to turn on again.
-  void _companionAway() {
-    final residency = ref.read(companionResidencyProvider);
-    if (residency.enabled) unawaited(ref.read(companionResidencyProvider.notifier).setEnabled(false));
-    ref.invalidate(companionSocialProvider);
-  }
 }
 
 final slimModeProvider = NotifierProvider<SlimModeController, SlimModeState>(SlimModeController.new);

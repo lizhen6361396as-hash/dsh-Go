@@ -19,9 +19,6 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../whale_island/whale_island_client.dart' show WhaleIslandClaimResult;
-import '../whale_island/whale_island_dna.dart';
-
 const easterEggStorageKey = 'dsh_easter_egg_v1';
 
 /// Number of rapid taps on the author row required to open the secret door.
@@ -131,7 +128,6 @@ class StargazerRecord {
     required this.starredAtMs,
     required this.verifiedAtMs,
     this.serialNo,
-    this.islandDna,
     this.dnaHash,
     this.claimedAt,
     this.totalClaimed,
@@ -146,28 +142,10 @@ class StargazerRecord {
   /// UTC epoch ms when this phone verified the star against GitHub's API.
   final int verifiedAtMs;
 
-  /// Global sequential Whale Island number assigned by `/api/island/claim` (1, 2, 3...).
   final int? serialNo;
-
-  /// Authoritative 9-trait Whale Island DNA locked by the registry.
-  final WhaleIslandDna? islandDna;
-
-  /// Authoritative DNA fingerprint returned by the registry.
   final String? dnaHash;
-
-  /// ISO-8601 timestamp when the island was first claimed on the registry.
   final String? claimedAt;
-
-  /// Snapshot of total claimed islands returned with the claim response.
   final int? totalClaimed;
-
-  bool get hasClaimedIsland => serialNo != null && islandDna != null;
-
-  /// Authoritative server DNA when claimed, otherwise deterministic local preview DNA.
-  WhaleIslandDna get effectiveDna => islandDna ?? WhaleIslandDna.previewFor(githubId: githubId, login: login);
-
-  /// Stable hash keying the preview cache for this record's effective island.
-  String get effectiveDnaHash => (dnaHash != null && dnaHash!.isNotEmpty) ? dnaHash! : effectiveDna.dnaHash;
 
   StargazerRecord copyWith({
     int? githubId,
@@ -175,7 +153,6 @@ class StargazerRecord {
     int? starredAtMs,
     int? verifiedAtMs,
     int? serialNo,
-    WhaleIslandDna? islandDna,
     String? dnaHash,
     String? claimedAt,
     int? totalClaimed,
@@ -185,7 +162,6 @@ class StargazerRecord {
     starredAtMs: starredAtMs ?? this.starredAtMs,
     verifiedAtMs: verifiedAtMs ?? this.verifiedAtMs,
     serialNo: serialNo ?? this.serialNo,
-    islandDna: islandDna ?? this.islandDna,
     dnaHash: dnaHash ?? this.dnaHash,
     claimedAt: claimedAt ?? this.claimedAt,
     totalClaimed: totalClaimed ?? this.totalClaimed,
@@ -197,7 +173,6 @@ class StargazerRecord {
     'starredAtMs': starredAtMs,
     'verifiedAtMs': verifiedAtMs,
     if (serialNo != null) 'serialNo': serialNo,
-    if (islandDna != null) 'islandDna': islandDna!.toJson(),
     if (dnaHash != null) 'dnaHash': dnaHash,
     if (claimedAt != null) 'claimedAt': claimedAt,
     if (totalClaimed != null) 'totalClaimed': totalClaimed,
@@ -213,7 +188,6 @@ class StargazerRecord {
     if (starredAt is! int || verifiedAt is! int) return null;
     final serialRaw = raw['serialNo'];
     final serialNo = serialRaw is int && serialRaw >= 1 ? serialRaw : null;
-    final islandDna = WhaleIslandDna.fromJson(raw['islandDna']);
     final dnaHashRaw = raw['dnaHash'];
     final dnaHash = dnaHashRaw is String && dnaHashRaw.isNotEmpty ? dnaHashRaw : null;
     final claimedAtRaw = raw['claimedAt'];
@@ -226,7 +200,6 @@ class StargazerRecord {
       starredAtMs: starredAt,
       verifiedAtMs: verifiedAt,
       serialNo: serialNo,
-      islandDna: islandDna,
       dnaHash: dnaHash,
       claimedAt: claimedAt,
       totalClaimed: totalClaimed,
@@ -577,7 +550,6 @@ class EasterEggController extends Notifier<EasterEggState> {
     required String login,
     int? starredAtMs,
     int? serialNo,
-    WhaleIslandDna? islandDna,
     String? dnaHash,
     String? claimedAt,
     int? totalClaimed,
@@ -594,7 +566,6 @@ class EasterEggController extends Notifier<EasterEggState> {
       starredAtMs: starTs,
       verifiedAtMs: verifiedAt,
       serialNo: serialNo ?? (sameUser ? existing.serialNo : null),
-      islandDna: islandDna ?? (sameUser ? existing.islandDna : null),
       dnaHash: dnaHash ?? (sameUser ? existing.dnaHash : null),
       claimedAt: claimedAt ?? (sameUser ? existing.claimedAt : null),
       totalClaimed: totalClaimed ?? (sameUser ? existing.totalClaimed : null),
@@ -609,35 +580,6 @@ class EasterEggController extends Notifier<EasterEggState> {
     state = next;
     unawaited(_persist(next));
     return !wasStargazer;
-  }
-
-  /// Locks authoritative global `serialNo` & `dna` returned by `/api/island/claim`.
-  void recordWhaleIslandClaim(WhaleIslandClaimResult claim, {DateTime? now}) {
-    final existing = state.stargazer;
-    final nowMs = (now ?? ref.read(easterEggClockProvider)()).toUtc().millisecondsSinceEpoch;
-    final claimedAtMs = claim.claimedAtTime?.toUtc().millisecondsSinceEpoch;
-    final sameUser = existing != null && existing.githubId == claim.githubId;
-    final starTs = (sameUser ? existing.starredAtMs : null) ?? claimedAtMs ?? nowMs;
-    final record = StargazerRecord(
-      githubId: claim.githubId,
-      login: claim.handle,
-      starredAtMs: starTs,
-      verifiedAtMs: (sameUser ? existing.verifiedAtMs : null) ?? nowMs,
-      serialNo: claim.serialNo,
-      islandDna: claim.dna,
-      dnaHash: claim.dnaHash,
-      claimedAt: claim.claimedAt,
-      totalClaimed: claim.totalClaimed,
-    );
-    final nextBadges = <EasterEggBadgeId, int>{...state.badges};
-    nextBadges.putIfAbsent(EasterEggBadgeId.stargazer, () => starTs);
-    final next = state.copyWith(
-      stargazer: record,
-      pendingStargazerEcho: state.isStargazer ? state.pendingStargazerEcho : true,
-      badges: nextBadges,
-    );
-    state = next;
-    unawaited(_persist(next));
   }
 
   /// Re-evaluates ambient badges once the secret door has already been unlocked.

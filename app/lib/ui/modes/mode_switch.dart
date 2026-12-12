@@ -17,52 +17,19 @@ import '../../state/slim_mode_state.dart';
 import '../../state/ui_mode_state.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
-import '../companion/companion_page.dart';
 import '../settings/settings_widgets.dart';
 import '../shell/page_frame.dart';
-import '../tavern/tavern_home_page.dart';
-import '../fx/waves/distortion_wave.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 
 /// The page of a mode other than 工作.
-Widget appModePage(AppMode mode) => switch (mode) {
-  AppMode.companion => const CompanionPage(sections: true),
-  AppMode.tavern => const TavernHomePage(),
-  AppMode.work => throw ArgumentError.value(mode, 'mode', '工作 is the home, not a page'),
-};
+Widget appModePage(AppMode mode) => throw ArgumentError.value(mode, 'mode', '贰号机精简版仅保留工作模式');
 
-const _modeRoutePrefix = 'mode:';
-
-/// Shows [mode]: back to the home, then that mode's page carried in over it on a
-/// soft wave of the theme's colour (Libraries.dev Distortion waves).
+/// Shows [mode]: back to the home (贰号机精简版仅保留工作模式).
 void openAppMode(BuildContext context, AppMode mode) {
   final navigator = Navigator.of(context);
-  final closing = navigator.canPop();
   navigator.popUntil((route) => route.isFirst);
-  if (mode == AppMode.work) {
-    feelAppMode(mode);
-    return;
-  }
-  // The wave pictures the page under it as it starts: let the sheet and any page leave first.
-  final settle = closing ? AppMotion.of(context, AppMotion.emphasized) : Duration.zero;
-  unawaited(
-    Future<void>.delayed(settle, () {
-      if (!navigator.mounted) return;
-      // The swell under the wave's wind-up, the beat as it sets off.
-      feelAppMode(mode);
-      unawaited(
-        navigator.push(
-          DistortionWaveRoute<void>(
-            settings: RouteSettings(name: '$_modeRoutePrefix${mode.name}'),
-            // Quieter colour fringes than the author's 0.78: the words behind the front stay legible.
-            style: DistortionWaveStyle.vertical.copyWith(aberration: 0.35),
-            builder: (_) => appModePage(mode),
-          ),
-        ),
-      );
-    }),
-  );
+  feelAppMode(AppMode.work);
 }
 
 /// 声音与触感 for arriving in [mode]: a swell over the switch's wind-up, then each mode its own
@@ -240,41 +207,12 @@ class _Launched extends Notifier<bool> {
 class _ModeLaunchState extends ConsumerState<ModeLaunch> {
   @override
   Widget build(BuildContext context) {
-    final mode = ref.watch(appModeProvider);
     final launched = ref.watch(modeLaunchedProvider);
-    if (launched) return widget.child;
-    // 精简模式 too, so nothing put away shows for a frame.
-    final slim = ref.watch(slimModeProvider);
-    if (!mode.loaded || !slim.loaded) return const AppBackdrop(child: SizedBox.expand());
-    // A mode put away opens 工作 instead (the choice stays for when it is back).
-    final startup = slim.showsMode(mode.startup) ? mode.startup : AppMode.work;
-    if (startup == AppMode.work) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(modeLaunchedProvider.notifier).mark());
-      return widget.child;
+    if (!launched) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(modeLaunchedProvider.notifier).mark();
+      });
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || ref.read(modeLaunchedProvider)) return;
-      unawaited(
-        Navigator.of(context).push(
-          _InstantRoute<void>(
-            settings: RouteSettings(name: '$_modeRoutePrefix${startup.name}'),
-            builder: (_) => appModePage(startup),
-          ),
-        ),
-      );
-      ref.read(modeLaunchedProvider.notifier).mark();
-    });
-    return const AppBackdrop(child: SizedBox.expand());
+    return widget.child;
   }
-}
-
-/// Appears at once (the launch), leaves like any page.
-class _InstantRoute<T> extends MaterialPageRoute<T> {
-  _InstantRoute({required super.builder, super.settings});
-
-  @override
-  Duration get transitionDuration => Duration.zero;
-
-  @override
-  Duration get reverseTransitionDuration => AppMotion.page;
 }

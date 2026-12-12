@@ -63,7 +63,7 @@ class SlimModeSection extends ConsumerWidget {
       spot: Spots.slimMode,
       footer: Text(l10n.slimFooter),
       children: [
-        for (final feature in SlimFeature.values)
+        for (final feature in SlimFeature.selectable)
           SettingsSwitchTile(
             key: ValueKey('slim-${feature.name}'),
             icon: feature.icon,
