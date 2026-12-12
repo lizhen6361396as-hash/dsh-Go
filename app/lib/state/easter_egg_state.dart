@@ -492,7 +492,6 @@ class EasterEggController extends Notifier<EasterEggState> {
     if (disk.githubId != memory.githubId) return memory;
     return memory.copyWith(
       serialNo: memory.serialNo ?? disk.serialNo,
-      islandDna: memory.islandDna ?? disk.islandDna,
       dnaHash: memory.dnaHash ?? disk.dnaHash,
       claimedAt: memory.claimedAt ?? disk.claimedAt,
       totalClaimed: memory.totalClaimed ?? disk.totalClaimed,
