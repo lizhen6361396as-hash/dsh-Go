@@ -13,10 +13,12 @@ import 'performance/performance_state.dart';
 import 'performance/refresh_rate.dart';
 import 'remote/remote_background.dart';
 import 'state/app_info.dart';
+import 'state/exec_host_bridge_state.dart' show execHostBridgeStatusProvider;
 import 'state/appearance_state.dart';
 import 'state/locale_state.dart';
 import 'state/notify_state.dart' show notifyChannelProvider;
 import 'state/star_prompt.dart' show starPromptGateProvider, starPromptProvider;
+import 'state/talk_days_state.dart' show talkDaysProvider;
 import 'state/tile_style_state.dart';
 import 'state/visit_days_state.dart' show visitDaysProvider;
 import 'ui/chat/dsh_ui/dsh_ui_model.dart' show DshUiAppAccent;
@@ -216,8 +218,15 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     if (Platform.isAndroid) {
       ref.watch(phoneOperatorBridgeProvider);
     }
-    // Each day the app is opened counts for 来过的日子, from the first launch on.
-    if (widget.home == null) ref.listen(visitDaysProvider, (_, _) {});
+    if (Platform.isAndroid || Platform.operatingSystem == 'ohos') {
+      ref.listen(execHostBridgeStatusProvider, (_, _) {});
+    }
+    // Each day the app is opened counts for 来过的日子, from the first launch on;
+    // and the turns of 过去一年的对话 count from launch, before anything is sent.
+    if (widget.home == null) {
+      ref.listen(visitDaysProvider, (_, _) {});
+      ref.listen(talkDaysProvider, (_, _) {});
+    }
     // 刷新率设置改动时告诉原生;setMode 对同一个值不做任何事。
     unawaited(RefreshRateService.instance.setMode(ref.watch(performancePrefsProvider.select((p) => p.refreshRate))));
     final themeMode = ref.watch(uiThemeModeProvider.select((s) => s.value));
