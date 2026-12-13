@@ -1,4 +1,4 @@
-# 贰号机云编译：作者 1.8.1 源码 + 官方 1.8.1 包里的本机运行时
+# 贰号机云编译：作者最新源码 + 官方 v1.9.0-run.1 包里的本机运行时（r16 / DSH 0.3.0-rc.1）
 # 产物包名 io.github.ccch1mneyyy.dsh_app.test（可与官方 DSH Go 并存），
 # 固定签名（仓库 Secrets: KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD），
 # 可直接 `pm install -r` 覆盖已装的旧贰号机。
@@ -18,7 +18,7 @@ concurrency:
 env:
   TZ: Asia/Shanghai
   FLUTTER_VERSION: 3.47.7
-  OFFICIAL_APK: https://github.com/ccch1mneyyy/dsh-Go/releases/download/v1.8.1/dsh-go-1.8.1-arm64.apk
+  OFFICIAL_APK: https://github.com/ccch1mneyyy/dsh-Go/releases/download/v1.9.0-run.1/dsh-run-1.9.0-run.1-arm64.apk
 
 jobs:
   apk:
@@ -69,7 +69,7 @@ jobs:
       # 运行时不在仓库里（runtime/out 是 runtime/build-runtime.sh 的产物）。
       # 直接从同版本官方包里取出 arm64 运行时和 proot 相关 .so，布局与
       # tooling/check_runtime_bundle.py 期望的一致：runtime/out/<abi>/{assets,jniLibs}。
-      - name: 取出官方运行时（1.8.1）
+      - name: 取出官方运行时（v1.9.0-run.1 / r16 / dsh 0.3.0-rc.1）
         run: |
           set -euo pipefail
           curl -fL --retry 3 --retry-delay 5 -o /tmp/official.apk "$OFFICIAL_APK"
@@ -89,6 +89,8 @@ jobs:
           fi
           test -f runtime/out/arm64-v8a/assets/runtime/manifest.json
           du -sh runtime/out/arm64-v8a/assets/runtime runtime/out/arm64-v8a/jniLibs/arm64-v8a
+          echo '--- runtime manifest ---'
+          cat runtime/out/arm64-v8a/assets/runtime/manifest.json
 
       - name: 编译（side / 贰号机）
         working-directory: app
