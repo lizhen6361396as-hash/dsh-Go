@@ -9,12 +9,12 @@ import '../../state/app_lock_state.dart';
 import '../../state/appearance_state.dart';
 import '../../state/wallpaper_state.dart';
 import '../../wallpaper/custom_wallpaper.dart';
-import '../features/permission_page.dart';
 import '../remote/agents_page.dart';
 import '../shell/page_frame.dart';
-import '../shell/session_search_page.dart';
-import 'about_page.dart';
+import 'antigravity_archive_page.dart';
 import 'antigravity_quota_page.dart';
+import 'antigravity_risk_guard_page.dart';
+import 'antigravity_update_page.dart';
 import 'settings_widgets.dart';
 import 'system_access_page.dart';
 
@@ -117,8 +117,8 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
     final selectedVisible = wallpaper != null && wallpaper.on;
 
     return AppPage.list(
-      title: '三号机功能',
-      subtitle: Text('外观、应用锁、审批与系统入口（从三号机移植）', style: theme.textTheme.bodySmall),
+      title: 'Antigravity 控制中心',
+      subtitle: Text('仅 Antigravity：外观、应用锁、审批、风控、归档与更新', style: theme.textTheme.bodySmall),
       children: [
         SettingsSection(
           title: '强调色',
@@ -246,7 +246,7 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
           children: [
             SettingsSwitchTile(
               title: '全自动模式免弹窗',
-              subtitle: 'Antigravity 处于 auto / bypassPermissions 模式时不弹确认',
+              subtitle: 'Antigravity 处于 auto / bypassPermissions / yolo 模式时不弹确认',
               value: policy.autoApproveInAutoMode,
               onChanged: (v) => unawaited(
                 ref.read(antigravityPolicyProvider.notifier).setAutoApproveInAutoMode(v),
@@ -267,13 +267,13 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
           children: [
             SettingsTile(
               title: '风控红线守护中心',
-              subtitle: '权限策略、手机访问与自动放行检查',
-              onTap: () => _push(const PermissionPage()),
+              subtitle: 'Clash 节点、发前强拦截、并发熔断与六项自检',
+              onTap: () => _push(const AntigravityRiskGuardPage()),
             ),
             SettingsTile(
               title: '已归档对话',
-              subtitle: '查看隐藏的历史对话，支持恢复或彻底删除',
-              onTap: () => showSessionSearch(context, archivedOnly: true),
+              subtitle: 'Antigravity 归档会话，支持恢复或彻底删除',
+              onTap: () => _push(const AntigravityArchivePage()),
             ),
             SettingsTile(
               title: '配额手动查询',
@@ -282,8 +282,8 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
             ),
             SettingsTile(
               title: '检查更新',
-              subtitle: 'DSH Go、插件、Antigravity / agy 与安装包',
-              onTap: () => _push(const AboutPage()),
+              subtitle: 'DSH Go 安装包、Antigravity / agy 与插件自检',
+              onTap: () => _push(const AntigravityUpdatePage()),
             ),
             SettingsTile(
               title: '原生系统管理',
@@ -428,6 +428,11 @@ class _NativeSystemPage extends ConsumerWidget {
               title: 'Agent 登录与账号',
               subtitle: 'Antigravity / Claude / Codex 等',
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgentsPage())),
+            ),
+            SettingsTile(
+              title: 'Clash 锁节点',
+              subtitle: '锁定美国635 中继 AI 与目标策略组',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AntigravityRiskGuardPage())),
             ),
           ],
         ),

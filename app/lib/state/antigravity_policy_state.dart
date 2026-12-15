@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class AntigravityPolicy {
   const AntigravityPolicy({
     this.loaded = false,
-    this.autoApproveInAutoMode = false,
+    this.autoApproveInAutoMode = true,
     this.globalAutoApprove = false,
     this.strictNetworkGuard = true,
     this.maxConcurrent = 2,
@@ -50,7 +50,7 @@ class AntigravityPolicyController extends Notifier<AntigravityPolicy> {
     final prefs = await SharedPreferences.getInstance();
     state = AntigravityPolicy(
       loaded: true,
-      autoApproveInAutoMode: prefs.getBool(_autoModeKey) ?? false,
+      autoApproveInAutoMode: prefs.getBool(_autoModeKey) ?? true,
       globalAutoApprove: prefs.getBool(_globalAutoKey) ?? false,
       strictNetworkGuard: prefs.getBool(_guardKey) ?? true,
       maxConcurrent: (prefs.getInt(_maxConcurrentKey) ?? 2).clamp(1, 8),

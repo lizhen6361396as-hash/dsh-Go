@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/agent_backend_state.dart';
+import '../../../state/agent_archive_state.dart';
 import '../../../state/connection_state.dart';
 import '../../../state/hosts_state.dart';
 import '../../../state/session_search.dart' show folderLabel;
@@ -212,6 +213,7 @@ String _folder(String? path) => (path ?? '').replaceAll(RegExp(r'[/\\]+$'), '');
 final agentSessionRowsProvider = Provider.autoDispose.family<List<AgentSessionRow>, String?>((ref, cwd) {
   final list = ref.watch(agentSessionsProvider(cwd));
   final backend = ref.watch(activeAgentBackendProvider);
+  final archive = ref.watch(agentArchiveProvider);
   final view = ref.watch(
     agentChatProvider.select(
       (v) => (
@@ -255,15 +257,37 @@ final agentSessionRowsProvider = Provider.autoDispose.family<List<AgentSessionRo
   }
   return [
     for (final session in sessions)
-      (
-        session: session,
-        current: session.id == current,
-        running: session.id == current
-            ? view.running
-            : live[session.id] == 'running' || live[session.id] == 'requires-action',
-      ),
+      if (backend != 'acp:agy' || !archive.isHidden(session.id))
+        (
+          session: session,
+          current: session.id == current,
+          running: session.id == current
+              ? view.running
+              : live[session.id] == 'running' || live[session.id] == 'requires-action',
+        ),
   ];
 });
+
+/// 长按归档一个 Antigravity 会话：从历史/抽屉列表隐藏，可在「已归档对话」恢复。
+Future<void> archiveAntigravitySession(BuildContext context, WidgetRef ref, AgentSessionSummary session) async {
+  final title = session.title.isEmpty ? 'Antigravity 对话' : session.title;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('归档对话？'),
+      content: Text('「$title」会从 Antigravity 历史会话中隐藏，可在「已归档对话」恢复。'),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+        TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('归档')),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  await ref.read(agentArchiveProvider.notifier).archive(session.id);
+  if (context.mounted) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('已归档对话')));
+  }
+}
 
 /// The drawer's conversation list while an external agent engine is in use.
 class AgentSessionDrawerList extends ConsumerStatefulWidget {
@@ -341,6 +365,9 @@ class _AgentSessionDrawerListState extends ConsumerState<AgentSessionDrawerList>
                 if (!row.current) unawaited(ref.read(agentChatProvider.notifier).resume(row.session));
                 widget.onClose();
               },
+              onLongPress: backend == 'acp:agy'
+                  ? () => unawaited(archiveAntigravitySession(context, ref, row.session))
+                  : null,
             ),
         ],
       ),
@@ -357,10 +384,11 @@ String agentSessionDetail(AgentSessionSummary session, {bool folder = true, bool
 /// One of an agent's sessions in the drawer: [SessionTile]'s row with a quiet
 /// line under the title (时间 · 文件夹).
 class AgentSessionTile extends StatelessWidget {
-  const AgentSessionTile({super.key, required this.row, required this.onTap, this.folder = true});
+  const AgentSessionTile({super.key, required this.row, required this.onTap, this.onLongPress, this.folder = true});
 
   final AgentSessionRow row;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   /// Whether the second line names the folder.
   final bool folder;
@@ -393,6 +421,7 @@ class AgentSessionTile extends StatelessWidget {
           type: MaterialType.transparency,
           child: InkWell(
             onTap: tap,
+            onLongPress: onLongPress,
             customBorder: shape,
             // Ink, so the splash draws over the fill; the fill fades in and out.
             child: TweenAnimationBuilder<double>(

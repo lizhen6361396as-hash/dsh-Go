@@ -45,6 +45,7 @@ import '../common/think_glyph.dart';
 import '../features/feature_widgets.dart';
 import '../features/schedule_editor/schedule_pickers.dart';
 import '../providers/provider_widgets.dart' show ProviderDot;
+import '../settings/erhaoji_page.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -208,6 +209,19 @@ class AgentSettingsPage extends ConsumerWidget {
               ],
               FeatureNote(l10n.agentsAfterInstall),
             ] else ...[
+              if (_id == 'acp:agy') ...[
+                ListPageCard(
+                  children: [
+                    ListPageRow(
+                      icon: AppIcons.configure,
+                      title: 'Antigravity 控制中心',
+                      subtitle: '外观、应用锁、风控、归档、更新与系统管理',
+                      onTap: () => push(MaterialPageRoute<void>(builder: (_) => const ErhaojiPage())),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+              ],
               ListPageCard(
                 title: l10n.agentSettingsSignInGroup,
                 children: [

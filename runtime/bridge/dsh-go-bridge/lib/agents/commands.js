@@ -4,6 +4,10 @@ import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { AgentError } from './hub.js';
+import {
+  guardSettings, updateGuardSettings, clashSettings, updateClashSettings, pinClashNode,
+  checkClashGuard, runRiskGuardAudit, enforceAgyCreateLimit, enforceAgySend,
+} from './antigravity-guard.js';
 
 const MAX_MESSAGE = 4 * 1024 * 1024;
 let agyUsageCache = null;
@@ -15,6 +19,7 @@ const CONTEXT_DETAILS = new Set(['summary', 'full']);
 export const agentString = (value, max = 4096) => (typeof value === 'string' && value.length <= max ? value : undefined);
 const str = agentString;
 const bad = message => new AgentError('bad-request', message);
+const runningAgy = (hub, excludeKey) => hub.liveSessions().filter(s => s.backendId === 'acp:agy' && s.key !== excludeKey && (s.status === 'running' || s.status === 'initializing')).length;
 
 /** Agents start as plain processes: no shell expands `~`, so the bridge does. */
 const folderOf = cwd => (cwd === '~' ? homedir() : cwd?.startsWith('~/') ? join(homedir(), cwd.slice(2)) : cwd);
@@ -179,6 +184,33 @@ export function createAgentCommands(hub, {
       agyUsageCache = { at: now, value: result };
       return { ...result, cached: false };
     },
+    async 'antigravity-guard-settings'(message) {
+      if (message.strictNetworkGuard !== undefined || message.maxConcurrentAgy !== undefined) {
+        updateGuardSettings({ strictNetworkGuard: message.strictNetworkGuard, maxConcurrentAgy: message.maxConcurrentAgy });
+      }
+      return { ...guardSettings(), runningAgy: runningAgy(hub) };
+    },
+    async 'antigravity-clash-config'(message) {
+      if (message.controllerUrl !== undefined || message.secret !== undefined || message.groups !== undefined ||
+          message.preferredNode !== undefined || message.fallbackKeywords !== undefined) {
+        updateClashSettings({
+          controllerUrl: message.controllerUrl,
+          secret: message.secret,
+          groups: message.groups,
+          preferredNode: message.preferredNode,
+          fallbackKeywords: message.fallbackKeywords,
+        });
+      }
+      return clashSettings();
+    },
+    async 'antigravity-clash-pin'() {
+      const result = await pinClashNode();
+      const check = await checkClashGuard({ bypassCache: true });
+      return { ...result, check };
+    },
+    async 'antigravity-risk-audit'() {
+      return runRiskGuardAudit({ runningAgy: runningAgy(hub) });
+    },
     async sessions(message) {
       return catalog(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang, cached: message.cached === true });
     },
@@ -207,6 +239,10 @@ export function createAgentCommands(hub, {
     async open(message) {
       const backendId = str(message.backend, 128);
       if (!backendId) throw bad('backend is required');
+      if (backendId === 'acp:agy' && message.target?.kind === 'create') {
+        const gate = enforceAgyCreateLimit();
+        if (!gate.allowed) throw new AgentError('risk-guard', gate.error);
+      }
       const key = await hub.start({ backendId, target: targetOf(message.target), locale: message.lang });
       return attach(key);
     },
@@ -234,7 +270,16 @@ export function createAgentCommands(hub, {
       if (text === undefined || !clientMessageId) throw bad('input.text and input.clientMessageId are required');
       const placement = PLACEMENTS.has(message.placement) ? message.placement : 'turn';
       const images = message.input.images;
-      return hub.submit(str(message.key, 1024) ?? '', { text, clientMessageId, ...(images === undefined ? {} : { images }) }, placement);
+      const key = str(message.key, 1024) ?? '';
+      if (key.startsWith('acp:agy/')) {
+        const gate = await enforceAgySend({
+          key,
+          runningOthers: runningAgy(hub, key),
+          hasPrompt: text.trim().length > 0 || (Array.isArray(images) && images.length > 0),
+        });
+        if (!gate.allowed) throw new AgentError('risk-guard', gate.error);
+      }
+      return hub.submit(key, { text, clientMessageId, ...(images === undefined ? {} : { images }) }, placement);
     },
     async cancel(message) {
       return hub.cancel(str(message.key, 1024) ?? '', message.cause === 'interrupt' ? 'interrupt' : 'user', cancelTargetOf(message.target));

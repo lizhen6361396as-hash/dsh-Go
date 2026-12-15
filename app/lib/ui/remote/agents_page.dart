@@ -46,7 +46,6 @@ import 'agent_live_card.dart';
 import 'agent_settings_page.dart';
 import 'model_channels_page.dart';
 import 'agent_sign_in_page.dart' show AgentRowSpinner, agentSignInSummary;
-import '../settings/erhaoji_page.dart';
 
 class AgentsPage extends ConsumerWidget {
   const AgentsPage({super.key});
@@ -166,19 +165,6 @@ class AgentsPage extends ConsumerWidget {
             for (final backend in main) row(backend),
           ],
         ),
-        if (main.any((b) => b.id == 'acp:agy')) ...[
-          const SizedBox(height: 24),
-          ListPageCard(
-            children: [
-              ListPageRow(
-                leading: const AgentMark.icon(AppIcons.configure),
-                title: 'Antigravity 控制中心',
-                subtitle: '壁纸、应用锁、免审批、归档与系统管理',
-                onTap: () => push(MaterialPageRoute<void>(builder: (_) => const ErhaojiPage())),
-              ),
-            ],
-          ),
-        ],
         const SizedBox(height: 24),
         ListPageCard(
           title: l10n.agentBackendMore,

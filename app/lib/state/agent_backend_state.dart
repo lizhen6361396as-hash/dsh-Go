@@ -1040,7 +1040,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     final policy = ref.read(antigravityPolicyProvider);
     final mode = state.mode;
     final allowed =
-        policy.globalAutoApprove || (policy.autoApproveInAutoMode && (mode == 'auto' || mode == 'bypassPermissions'));
+        policy.globalAutoApprove || (policy.autoApproveInAutoMode && (mode == 'auto' || mode == 'bypassPermissions' || mode == 'bypass' || mode == 'yolo'));
     if (!allowed) return;
     for (final request in state.approvals) {
       if (_autoAnsweredAgya.add(request.eventId)) unawaited(allowAlways(request));
