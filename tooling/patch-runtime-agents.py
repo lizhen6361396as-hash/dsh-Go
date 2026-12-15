@@ -31,6 +31,17 @@ def main() -> None:
     with tarfile.open(archive, "r:xz") as tf:
         tf.extractall(work, filter="data")
 
+    manifest_path0 = assets / "manifest.json"
+    manifest0 = json.loads(manifest_path0.read_text(encoding="utf-8"))
+    version0 = str(manifest0.get("runtimeVersion", ""))
+    new_version = version0 if version0.endswith("-agents1") else version0 + "-agents1"
+    info_path = work / "etc/dsh-app/runtime.json"
+    if info_path.is_file():
+        info = json.loads(info_path.read_text(encoding="utf-8"))
+        info["runtimeVersion"] = new_version
+        info_path.write_text(json.dumps(info, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"[agent-bridge] runtimeVersion -> {new_version}")
+
     bridge = work / "opt/dsh-go/dsh-go-bridge"
     src = Path("runtime/bridge/dsh-go-bridge")
     if not (src / "lib/agents/routes.js").is_file():
@@ -104,6 +115,7 @@ def main() -> None:
     manifest_path = assets / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest.update({
+        "runtimeVersion": new_version,
         "rootfsSha256": rootfs_sha,
         "rootfsBytes": rootfs_bytes,
         "tarSha256": tar_sha,

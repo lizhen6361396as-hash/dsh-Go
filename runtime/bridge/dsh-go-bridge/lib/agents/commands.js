@@ -1,10 +1,12 @@
 // Shared agent commands. A carrier supplies attachment ownership; commands
 // never reconnect, retry an input, or choose another backend.
+import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { AgentError } from './hub.js';
 
 const MAX_MESSAGE = 4 * 1024 * 1024;
+let agyUsageCache = null;
 const TARGET_KINDS = new Set(['create', 'resume']);
 const PLACEMENTS = new Set(['turn', 'steer', 'followup', 'now']);
 const DECISIONS = new Set(['allow-once', 'allow-always', 'reject']);
@@ -155,6 +157,27 @@ export function createAgentCommands(hub, {
       if (idleMinutes !== undefined && ![0, 5, 10, 30, 60].includes(idleMinutes)) throw bad('idleMinutes must be 0, 5, 10, 30 or 60');
       if (maxLive !== undefined && (!Number.isInteger(maxLive) || maxLive < 1 || maxLive > 8)) throw bad('maxLive must be an integer from 1 to 8');
       return hub.settings({ idleMinutes, maxLive });
+    },
+    /** Antigravity 配额手动查询：只在按钮点按时运行 agy usage --json，60 秒冷却。 */
+    async 'agy-usage'() {
+      const now = Date.now();
+      if (agyUsageCache && now - agyUsageCache.at < 60_000) {
+        return { ...agyUsageCache.value, cached: true };
+      }
+      const result = await new Promise(resolve => {
+        execFile('agy', ['usage', '--json'], { timeout: 30_000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout, stderr) => {
+          if (error) {
+            resolve({
+              ok: false,
+              error: (stderr?.toString() || error.message || 'agy usage failed').trim().slice(0, 4000),
+            });
+          } else {
+            resolve({ ok: true, output: stdout.toString().trim().slice(0, 200_000) });
+          }
+        });
+      });
+      agyUsageCache = { at: now, value: result };
+      return { ...result, cached: false };
     },
     async sessions(message) {
       return catalog(str(message.backend, 128) ?? '', { cwd: str(message.cwd), locale: message.lang, cached: message.cached === true });

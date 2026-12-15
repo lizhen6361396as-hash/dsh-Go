@@ -9,12 +9,12 @@ import '../../state/app_lock_state.dart';
 import '../../state/appearance_state.dart';
 import '../../state/wallpaper_state.dart';
 import '../../wallpaper/custom_wallpaper.dart';
-import '../account/account_page.dart';
 import '../features/permission_page.dart';
 import '../remote/agents_page.dart';
 import '../shell/page_frame.dart';
 import '../shell/session_search_page.dart';
 import 'about_page.dart';
+import 'antigravity_quota_page.dart';
 import 'settings_widgets.dart';
 import 'system_access_page.dart';
 
@@ -277,8 +277,8 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
             ),
             SettingsTile(
               title: '配额手动查询',
-              subtitle: '账号与订阅用量按需查询',
-              onTap: () => _push(const AccountPage()),
+              subtitle: '官方 agy usage，按需单次查询',
+              onTap: () => _push(const AntigravityQuotaPage()),
             ),
             SettingsTile(
               title: '检查更新',
