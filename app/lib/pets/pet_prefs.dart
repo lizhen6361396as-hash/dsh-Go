@@ -23,7 +23,8 @@ enum PetOverlayRenderer {
   pixel,
   companion;
 
-  static PetOverlayRenderer fromName(String? value) => values.asNameMap()[value] ?? pixel;
+  // 贰号机精简版已移除伙伴小屋，旧偏好强制回退为像素桌宠。
+  static PetOverlayRenderer fromName(String? value) => pixel;
 }
 
 /// 「取景」 for the companion in the overlay, as the stage reads `floatZoom`

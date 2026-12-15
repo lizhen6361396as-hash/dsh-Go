@@ -75,7 +75,7 @@ class _SlimStepPageState extends ConsumerState<SlimStepPage> {
             key: const ValueKey('slim-pick-card'),
             margin: EdgeInsets.zero,
             children: [
-              for (final feature in SlimFeature.values)
+              for (final feature in SlimFeature.selectable)
                 CheckRow(
                   inkKey: ValueKey('slim-feature-${feature.name}'),
                   checkKey: ValueKey('slim-check-${feature.name}'),

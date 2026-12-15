@@ -11,7 +11,6 @@ import '../../l10n/l10n.dart';
 import '../../state/market_stats.dart';
 import '../../state/workshop_dependencies.dart';
 import '../../state/workshop_install_state.dart';
-import '../../whale_island/whale_island_dna.dart' show formatWhaleIslandSerial;
 import '../../workshop/workshop_models.dart';
 import '../../workshop/workshop_repository.dart';
 import '../plugins/engagement_widgets.dart';
@@ -301,7 +300,7 @@ class WorkshopWhaleIslandMark extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = DshColors.of(context);
     final ink = colors.textTertiary;
-    final serial = formatWhaleIslandSerial(serialNo);
+    final serial = 'NO. ${serialNo.toString().padLeft(5, '0')}';
     return Semantics(
       label: '✦ $serial',
       child: DecoratedBox(

@@ -32,22 +32,15 @@ class AppModeController extends Notifier<AppModeState> {
   }
 
   Future<void> _load() async {
-    var startup = AppMode.work;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      startup = AppMode.values.asNameMap()[prefs.getString(key)] ?? AppMode.work;
-    } catch (_) {
-      // No preferences backend (tests) or an unreadable store: 工作.
-    }
-    // A choice made while reading back wins over the stored value.
-    if (!state.loaded) state = AppModeState(startup: startup, loaded: true);
+    // 贰号机精简版：已移除伙伴小屋与酒馆，启动模式始终回落为工作模式（兼容旧版覆盖安装）。
+    if (!state.loaded) state = const AppModeState(startup: AppMode.work, loaded: true);
   }
 
   Future<void> setStartup(AppMode mode) async {
-    state = AppModeState(startup: mode, loaded: true);
+    state = const AppModeState(startup: AppMode.work, loaded: true);
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(key, mode.name);
+      await prefs.setString(key, AppMode.work.name);
     } catch (_) {}
   }
 }
