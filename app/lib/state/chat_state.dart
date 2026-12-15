@@ -19,7 +19,6 @@ import 'hosts_state.dart';
 import 'models_state.dart';
 import 'notify_state.dart' show appForegroundProvider, callChatProvider;
 import 'run_pulse.dart';
-import 'settings_state.dart';
 import 'sessions_state.dart';
 import 'session_detail_state.dart';
 import 'talk_days_state.dart';
@@ -1124,7 +1123,7 @@ class ChatController extends Notifier<ChatState> {
   /// answered once.
   void _trackApprovals(DshEvent event) {
     switch (event) {
-      case ApprovalRequestedEvent(:final request) when _autoApprove || ref.read(settingsProvider).globalAutoApprove:
+      case ApprovalRequestedEvent(:final request) when _autoApprove:
         unawaited(_autoAllow(request));
       case HostRequestCancelledEvent(:final eventId) when _autoAnswered.contains(eventId):
         _autoAnswered = Set.unmodifiable({..._autoAnswered}..remove(eventId));

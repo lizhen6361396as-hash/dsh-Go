@@ -17,7 +17,6 @@ class AppSettings {
     this.autoStartLocal = true,
     this.autoStartLocalExplicit = true,
     this.autoApproveCommands = false,
-    this.globalAutoApprove = false,
     this.automaticDiagnostics = false,
     this.phoneStorage = false,
     this.webPhoneLayout = true,
@@ -43,9 +42,6 @@ class AppSettings {
   /// New local sessions use DSH's `danger-full-access` preset (commands run without asking).
   /// Off by default: there is no sandbox on Android, so each command escalation asks first.
   final bool autoApproveCommands;
-
-  /// 三号机「全局免审批」：所有对话的审批请求都由客户端自动放行。
-  final bool globalAutoApprove;
 
   /// Explicit opt-in to sending content-free local failure facts to the model.
   final bool automaticDiagnostics;
@@ -95,7 +91,6 @@ class AppSettings {
     bool? autoStartLocal,
     bool? autoStartLocalExplicit,
     bool? autoApproveCommands,
-    bool? globalAutoApprove,
     bool? automaticDiagnostics,
     bool? phoneStorage,
     bool? webPhoneLayout,
@@ -113,7 +108,6 @@ class AppSettings {
     autoStartLocal: autoStartLocal ?? this.autoStartLocal,
     autoStartLocalExplicit: autoStartLocalExplicit ?? this.autoStartLocalExplicit,
     autoApproveCommands: autoApproveCommands ?? this.autoApproveCommands,
-    globalAutoApprove: globalAutoApprove ?? this.globalAutoApprove,
     automaticDiagnostics: automaticDiagnostics ?? this.automaticDiagnostics,
     phoneStorage: phoneStorage ?? this.phoneStorage,
     webPhoneLayout: webPhoneLayout ?? this.webPhoneLayout,
@@ -142,7 +136,6 @@ class SettingsController extends Notifier<AppSettings> {
   static const _themeKey = 'theme_mode';
   static const _autoStartKey = 'auto_start_local';
   static const _autoApproveKey = 'auto_approve_commands';
-  static const _globalAutoApproveKey = 'global_auto_approve';
   static const _automaticDiagnosticsKey = 'automatic_diagnostics';
   static const _phoneStorageKey = 'phone_storage';
   static const _webPhoneLayoutKey = 'web_phone_layout';
@@ -215,7 +208,6 @@ class SettingsController extends Notifier<AppSettings> {
       autoStartLocal: prefs?.getBool(_autoStartKey) ?? ref.read(performanceDefaultsProvider).autoStartLocal,
       autoStartLocalExplicit: explicitAutoStart,
       autoApproveCommands: prefs?.getBool(_autoApproveKey) ?? false,
-      globalAutoApprove: prefs?.getBool(_globalAutoApproveKey) ?? false,
       automaticDiagnostics: prefs?.getBool(_automaticDiagnosticsKey) ?? false,
       phoneStorage: prefs?.getBool(_phoneStorageKey) ?? false,
       webPhoneLayout: prefs?.getBool(_webPhoneLayoutKey) ?? true,
@@ -276,12 +268,6 @@ class SettingsController extends Notifier<AppSettings> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_autoApproveKey, value);
     state = state.copyWith(autoApproveCommands: value);
-  }
-
-  Future<void> setGlobalAutoApprove(bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_globalAutoApproveKey, value);
-    state = state.copyWith(globalAutoApprove: value);
   }
 
   Future<void> setAutomaticDiagnostics(bool value) async {

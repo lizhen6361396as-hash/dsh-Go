@@ -12,6 +12,7 @@ import '../l10n/l10n.dart';
 import '../share_code/image_shrink.dart';
 import 'agent_known_state.dart';
 import 'agent_settings_state.dart';
+import 'antigravity_policy_state.dart';
 import 'agent_transcript_cache.dart';
 import 'attachments.dart' show DraftAttachment, withUploadedFiles;
 import 'chat_state.dart' show PendingPrompt, SendMode;
@@ -263,6 +264,7 @@ class AgentChatView {
 /// session. While the app is in the background an idle conversation is
 /// detached, so the Host can count it idle and close it.
 class AgentChatController extends Notifier<AgentChatView> {
+  final Set<String> _autoAnsweredAgya = <String>{};
   static String _keyPref(HostRef host, String backend) => 'agent_session.${host.kind.name}.${host.id}.$backend';
 
   /// The remembered conversations as last read or written (by [_keyPref]):
@@ -666,6 +668,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     _commandsRevision = _transcript.commandsRevision;
     _settlePending();
     state = _view(session: session, saved: null, capabilities: attachment.capabilities, connected: true);
+    _autoApproveAgya();
     unawaited(_remember(_conversationOf(session)));
     _save();
     // The agent's settings page offers what its sessions offer.
@@ -801,6 +804,7 @@ class AgentChatController extends Notifier<AgentChatView> {
           _toasts.add(toast.text);
         }
         state = _view(stopping: state.stopping && _transcript.running);
+        _autoApproveAgya();
         if (!_transcript.running) {
           // A turn ended, or a fact arrived between turns (the title): kept.
           _save();
@@ -1029,6 +1033,20 @@ class AgentChatController extends Notifier<AgentChatView> {
     if (state.error != null) state = _view(opening: state.opening, loading: state.loading, stopping: state.stopping);
   }
 
+
+  /// 三号机「免审批」策略只对 Antigravity（acp:agy）生效。
+  void _autoApproveAgya() {
+    if (state.backendId != 'acp:agy' || state.session == null) return;
+    final policy = ref.read(antigravityPolicyProvider);
+    final mode = state.mode;
+    final allowed =
+        policy.globalAutoApprove || (policy.autoApproveInAutoMode && (mode == 'auto' || mode == 'bypassPermissions'));
+    if (!allowed) return;
+    for (final request in state.approvals) {
+      if (_autoAnsweredAgya.add(request.eventId)) unawaited(allowAlways(request));
+    }
+  }
+
   /// DSH's approval card answered: the backend's own option of that kind.
   Future<void> respond(ApprovalRequest request, ApprovalDecision decision) async {
     final kind = switch (decision) {
@@ -1077,6 +1095,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     await _channel!.setMode(key, mode);
     _transcript.mode = mode;
     state = _view(capabilities: state.capabilities.copyWith(mode: mode));
+    _autoApproveAgya();
   });
 
   Future<void> setEffort(String? effort) => _control((key) async {

@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/antigravity_policy_state.dart';
 import '../../state/app_lock_state.dart';
 import '../../state/appearance_state.dart';
-import '../../state/settings_state.dart';
 import '../../state/wallpaper_state.dart';
 import '../../wallpaper/custom_wallpaper.dart';
 import '../account/account_page.dart';
@@ -108,7 +108,7 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
   Widget build(BuildContext context) {
     final appearance = ref.watch(appearanceProvider);
     final wallpaper = ref.watch(customWallpaperProvider).value;
-    final settings = ref.watch(settingsProvider);
+    final policy = ref.watch(antigravityPolicyProvider);
     final lock = ref.watch(appLockProvider);
     final theme = Theme.of(context);
     final brightness = theme.brightness;
@@ -246,15 +246,19 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
           children: [
             SettingsSwitchTile(
               title: '全自动模式免弹窗',
-              subtitle: '全自动模式（完全权限）下不弹确认',
-              value: settings.autoApproveCommands,
-              onChanged: (v) => unawaited(ref.read(settingsProvider.notifier).setAutoApproveCommands(v)),
+              subtitle: 'Antigravity 处于 auto / bypassPermissions 模式时不弹确认',
+              value: policy.autoApproveInAutoMode,
+              onChanged: (v) => unawaited(
+                ref.read(antigravityPolicyProvider.notifier).setAutoApproveInAutoMode(v),
+              ),
             ),
             SettingsSwitchTile(
               title: '全局免审批（所有模式）',
-              subtitle: '所有对话的工具与命令请求都自动放行',
-              value: settings.globalAutoApprove,
-              onChanged: (v) => unawaited(ref.read(settingsProvider.notifier).setGlobalAutoApprove(v)),
+              subtitle: 'Antigravity 会话的工具与命令请求全部自动放行',
+              value: policy.globalAutoApprove,
+              onChanged: (v) => unawaited(
+                ref.read(antigravityPolicyProvider.notifier).setGlobalAutoApprove(v),
+              ),
             ),
           ],
         ),
