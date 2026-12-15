@@ -26,6 +26,7 @@ import 'ui/chat/run_info.dart' show runActivityProvider;
 import 'ui/common/keyboard_motion.dart';
 import 'ui/common/side_insets.dart';
 import 'ui/fx/bot_avatar/bot_avatar.dart' show BotAvatar;
+import 'ui/app_lock_overlay.dart';
 import 'ui/launch/launch_overlay.dart';
 import 'ui/shell/root_gate.dart';
 import 'ui/theme/theme.dart';
@@ -313,6 +314,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
                         : MirroredSideInsets(child: child!),
                   ),
                   const LaunchLayer(),
+                  const AppLockOverlay(),
                 ],
               ),
             ),

@@ -182,6 +182,9 @@ flutter:
     - assets/connectors/
     # External agents' marks (lib/ui/chat/agent/agent_mark.dart), from lobe-icons (MIT).
     - assets/agents/
+    # 三号机壁纸预设（lib/ui/settings/erhaoji_page.dart）。
+    - assets/rei-wallpaper-light.jpg
+    - assets/rei-wallpaper-dark.jpg
     # 声音与触感 (lib/feel/feel.dart), made by tool/make_feel_sounds.py.
     - assets/sounds/
     - assets/skills/dsh-go-ui/

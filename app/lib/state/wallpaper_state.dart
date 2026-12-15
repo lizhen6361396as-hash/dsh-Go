@@ -1,6 +1,7 @@
 // 设置 › 主题 › 壁纸: the user's own wallpaper (lib/wallpaper/custom_wallpaper.dart), whether it's
 // the one in use, and the picture baked for the screen it's on.
 
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'dart:ui' show Brightness;
 
@@ -137,6 +138,23 @@ class CustomWallpaperController extends AsyncNotifier<CustomWallpaper?> {
     final current = await _current;
     if (current == null || current.play == play) return;
     await _store(current.copyWith(play: play));
+  }
+
+  /// 把内置图片字节直接设为自定义壁纸并启用（三号机壁纸预设）。
+  Future<LaunchImportProblem?> applyBytes(List<int> bytes) async {
+    final current = state.hasValue ? state.value : await _current;
+    final (wallpaper, problem) = await ref
+        .read(wallpaperImportProvider)
+        .keep(Stream.value(bytes), previous: current);
+    if (wallpaper == null) return problem ?? LaunchImportProblem.unreadable;
+    final selected = wallpaper.copyWith(on: true);
+    try {
+      if (!await _store(selected)) return LaunchImportProblem.unreadable;
+    } on Object {
+      return LaunchImportProblem.unreadable;
+    }
+    if (current != null) await WallpaperImport.removeFiles(current, kept: selected);
+    return null;
   }
 
   Future<bool> _store(CustomWallpaper wallpaper) {

@@ -61,6 +61,7 @@ import 'appearance/appearance_page.dart';
 import 'background_guide_page.dart';
 import 'chat_text_size_tile.dart';
 import 'diagnostics_page.dart';
+import 'erhaoji_page.dart';
 import 'interface_page.dart';
 import 'language_tile.dart';
 import 'linux_environment_page.dart';
@@ -172,6 +173,13 @@ class SettingsScreen extends ConsumerWidget {
                   ref.watch(agentBackendsProvider).value?.backends.where((b) => b.id == id).firstOrNull?.label,
               }),
               onTap: () => _push(context, const AgentsPage()),
+            ),
+            SettingsTile(
+              icon: AppIcons.engine,
+              tint: SettingsHues.ai,
+              title: '三号机功能',
+              subtitle: '壁纸、应用锁、审批与系统管理',
+              onTap: () => _push(context, const ErhaojiPage()),
             ),
             SettingsTile(
               icon: AppIcons.permissions,
