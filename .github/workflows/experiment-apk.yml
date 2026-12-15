@@ -1,0 +1,85 @@
+# 贰号机实验：作者多后端 Agent 测试分支 + 官方 v1.9.2 运行时（r16）。
+# 独立包名 ...experiment，新签名在本地重签；只用于实验，不覆盖现有贰号机。
+name: Experiment APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experiment-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+  FLUTTER_VERSION: 3.47.7
+  OFFICIAL_APK: https://github.com/ccch1mneyyy/dsh-Go/releases/download/v1.9.2/dsh-go-1.9.2-arm64.apk
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('app/android/**/*.gradle*', 'app/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: 依赖
+        working-directory: app
+        run: flutter pub get
+
+      - name: 取出官方运行时并合入多 Agent 桥
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 5 -o /tmp/official.apk "$OFFICIAL_APK"
+          rm -rf /tmp/official && mkdir -p /tmp/official
+          unzip -q /tmp/official.apk -d /tmp/official 'assets/runtime/*' 'lib/arm64-v8a/*'
+          mkdir -p runtime/out/arm64-v8a/assets runtime/out/arm64-v8a/jniLibs/arm64-v8a \
+                   runtime/out-tawcroot/jniLibs/arm64-v8a
+          cp -a /tmp/official/assets/runtime runtime/out/arm64-v8a/assets/
+          for f in libproot.so libproot-loader.so libtalloc.so libandroid-shmem.so; do
+            cp -a "/tmp/official/lib/arm64-v8a/$f" runtime/out/arm64-v8a/jniLibs/arm64-v8a/
+          done
+          if [ -f /tmp/official/lib/arm64-v8a/libtawcroot.so ]; then
+            cp -a /tmp/official/lib/arm64-v8a/libtawcroot.so runtime/out-tawcroot/jniLibs/arm64-v8a/
+          fi
+          python3 tooling/patch-runtime-agents.py
+          test -f runtime/out/arm64-v8a/assets/runtime/rootfs-arm64-v8a.tar.xz
+
+      - name: 编译（贰号机实验，本地重签前的临时签名）
+        working-directory: app
+        env:
+          DSH_EXPERIMENT_BUILD: "1"
+        run: |
+          set -euo pipefail
+          NAME=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml)
+          CODE=$(python3 ../tooling/build_number.py)
+          echo "versionName=$NAME versionCode=$CODE"
+          flutter build apk --release --flavor arm64 --target-platform android-arm64 \
+            --build-name "$NAME" --build-number "$CODE" \
+            --dart-define=DSH_APP_VERSION="$NAME+$CODE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-go-experiment-apk
+          if-no-files-found: error
+          path: app/build/app/outputs/flutter-apk/*.apk

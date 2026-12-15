@@ -20,14 +20,19 @@ val hasWholeReleaseKey = listOf("storeFile", "keyAlias").all { !keyProps.getProp
     file(keyProps.getProperty("storeFile")).exists()
 
 // Side-by-side builds:
-// - `--side` (DSH_SIDE_BUILD=1): local dev/test build (.test, "DSH Go 测试").
+// - `--side` (DSH_SIDE_BUILD=1): local dev/test build (.test, "贰号机").
+// - `--experiment` (DSH_EXPERIMENT_BUILD=1): 贰号机实验 (.experiment, "贰号机实验").
 // - `--run`  (DSH_RUN_BUILD=1): public preview track (.run, "DSH Run", own icon tint & update feed).
 // Both install next to the released app with the same signing key.
 val sideBuild = providers.environmentVariable("DSH_SIDE_BUILD").orNull == "1"
 val runBuild = providers.environmentVariable("DSH_RUN_BUILD").orNull == "1"
-check(!(sideBuild && runBuild)) { "DSH_SIDE_BUILD and DSH_RUN_BUILD cannot both be 1" }
+val experimentBuild = providers.environmentVariable("DSH_EXPERIMENT_BUILD").orNull == "1"
+check(listOf(sideBuild, runBuild, experimentBuild).count { it } <= 1) {
+    "DSH_SIDE_BUILD, DSH_RUN_BUILD and DSH_EXPERIMENT_BUILD cannot be combined"
+}
 val variantSuffix = when {
     runBuild -> ".run"
+    experimentBuild -> ".experiment"
     sideBuild -> ".test"
     else -> ""
 }
@@ -121,7 +126,8 @@ android {
         if (variantSuffix.isNotEmpty()) applicationIdSuffix = variantSuffix
         manifestPlaceholders["appLabel"] = when {
             runBuild -> "DSH Run"
-            sideBuild -> "DSH Go 测试"
+            experimentBuild -> "贰号机实验"
+            sideBuild -> "贰号机"
             else -> "DSH Go"
         }
         // java.nio.file (symlinks while unpacking the rootfs) needs API 26.

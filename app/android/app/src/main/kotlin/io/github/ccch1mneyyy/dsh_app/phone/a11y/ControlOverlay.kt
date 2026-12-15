@@ -222,6 +222,8 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     init {
         spot = OverlayPrefs.spot(overlayPrefs)
+        // 贰号机：固定顶端居中，丢掉以前拖动存下的锚点与高度。
+        spot = CapsuleSpot(CapsuleAnchor.CENTRE, CapsulePlacement.TOP)
         fold.setAutoFold(OverlayPrefs.from(overlayPrefs).autoFold, SystemClock.uptimeMillis())
         overlayPrefs.registerOnSharedPreferenceChangeListener(prefsListener)
         LiveActivity.islandListener = islandListener
@@ -922,7 +924,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             gravity = Gravity.BOTTOM or Gravity.LEFT
             flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         }
-        capsule.anchor = spot.anchor
+        capsule.anchor = CapsuleAnchor.CENTRE
         placeCapsule(capsule)
         return capsule
     }
@@ -941,7 +943,8 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     /** The capsule's centre y with nothing in the way: where a ball the person never moved rests too. */
     private fun capsuleCentre(a: SafeArea = safeArea(), obstacle: Int? = null, cardH: Int = 0) =
-        CapsulePlacement.centreY(a, dp(CapsuleMetrics.HEIGHT_DP), dp(CapsulePlacement.GAP_DP), obstacle, spot.fraction, cardH)
+        // 贰号机：固定顶端（不再用拖动存下来的高度比例）。
+        CapsulePlacement.centreY(a, dp(CapsuleMetrics.HEIGHT_DP), dp(CapsulePlacement.GAP_DP), obstacle, CapsulePlacement.TOP, cardH)
 
     /**
      * The capsule's window offset clear of what is in the way. Opening down, it stays put and the
@@ -983,14 +986,19 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     /** The capsule window's x: its steady capsule on the anchor, or where the finger has it. */
     private fun capsuleX(p: OverlayCapsule): Int {
-        val left = dragAt?.x ?: CapsulePlacement.capsuleLeft(p.anchor, safeArea(), p.capsuleWidth, dp(CapsulePlacement.EDGE_DP))
+        // 贰号机：横向固定居中，忽略拖动中的位置。
+        val left = CapsulePlacement.capsuleLeft(CapsuleAnchor.CENTRE, safeArea(), p.capsuleWidth, dp(CapsulePlacement.EDGE_DP))
         return CapsulePlacement.windowX(left, p.padX, p.steadyLeft())
     }
 
     // ---- dragging the capsule -------------------------------------------------------------------
 
+    /** 贰号机：悬浮条锁死在顶端居中，不跟手指走。 */
+    private val capsuleLocked: Boolean get() = true
+
     /** The header is being dragged: the card goes back to the capsule first, nothing folds meanwhile. */
     private fun startDrag() {
+        if (capsuleLocked) return
         val p = pill ?: return
         lift?.cancel()
         lift = null
@@ -1060,10 +1068,11 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     /** The screen reader's 移到左侧 / 中间 / 右侧: the same anchors, at the same height. */
     private fun moveTo(anchor: CapsuleAnchor) {
+        // 贰号机：悬浮条只固定在顶端居中，移到左/右的菜单项不再改变位置。
         val p = pill ?: return
-        spot = spot.copy(anchor = anchor)
+        spot = CapsuleSpot(CapsuleAnchor.CENTRE, CapsulePlacement.TOP)
         OverlayPrefs.saveSpot(overlayPrefs, spot)
-        p.anchor = anchor
+        p.anchor = CapsuleAnchor.CENTRE
         avoidObstacles()
     }
 
@@ -1771,7 +1780,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     private fun parkCapsule(p: OverlayCapsule) {
         lift?.cancel()
         lift = null
-        p.anchor = spot.anchor
+        p.anchor = CapsuleAnchor.CENTRE
         syncDirection(p)
         p.params.x = capsuleX(p)
         p.params.y = capsuleY(p, safeArea())
