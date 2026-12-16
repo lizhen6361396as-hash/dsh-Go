@@ -88,6 +88,13 @@ class PhoneA11yService : AccessibilityService() {
     /** User-initiated display captures must omit the service's own controls too. */
     internal fun hideControlOverlayForPetScreenshot(hide: Boolean) { overlay?.hideForCapture(hide) }
 
+    /** Manual 5-second test of the phone-control floating bar with live window diagnostics. */
+    internal fun testOverlay(): Map<String, Any?> = overlay?.showTestPill() ?: linkedMapOf(
+        "ok" to false,
+        "a11yConnected" to false,
+        "error" to "overlay not initialized",
+    )
+
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             // l10n:keep agent stop reason
