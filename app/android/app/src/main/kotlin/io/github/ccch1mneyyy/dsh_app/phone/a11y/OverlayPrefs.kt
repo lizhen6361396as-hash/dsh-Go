@@ -50,8 +50,8 @@ data class OverlayPrefs(
         /** On: while DSH works the screen's edge glows; off leaves the screen as it is. */
         const val DEFAULT_EDGE_GLOW = true
 
-        /** On: where the phone's own island takes the task (LiveActivity.islandShows), it is shown there instead of the floating bar. */
-        const val DEFAULT_SYSTEM_ISLAND = true
+        /** Off by default on 贰号机: keep the floating bar visible instead of deferring to system island. */
+        const val DEFAULT_SYSTEM_ISLAND = false
 
         /** Within 30–100 %, on whole percents (the slider's steps are 5). */
         fun clampOpacity(v: Float): Float =

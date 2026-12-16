@@ -94,7 +94,8 @@ import java.util.concurrent.TimeUnit
  */
 internal class ControlOverlay(private val service: AccessibilityService) : UserGate, PhonePromptPresenter {
     private val main = Handler(Looper.getMainLooper())
-    private val wm = service.getSystemService(WindowManager::class.java)
+    private val host = ControlWindowHost(service)
+    private val wm: WindowManager get() = host.metricsWindowManager()
 
     /** Keeps the screen on while the phone's own island shows instead of the capsule ([syncAwake]). */
     private var awake: View? = null
@@ -172,7 +173,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     private var ball: OverlayBall? = null
 
     /** The beam round the screen's edge, on exactly while the control shows for a live task (§12). */
-    private val beam = EdgeBeam(service, wm)
+    private val beam = EdgeBeam(service, host)
 
     /** The top of a keyboard on screen (any app's, or 插话's), from the service's windows; null when none shows. */
     private var imeTop: Int? = null
@@ -669,7 +670,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             view = s(R.string.overlay_screen_view), separator = s(R.string.overlay_meta_separator),
             minimize = s(R.string.overlay_screen_minimize), restore = s(R.string.overlay_screen_restore),
         )
-        return OverlayScreen(service, wm, islandColors(), strings, ::safeArea, object : OverlayScreen.Actions {
+        return OverlayScreen(service, host, islandColors(), strings, ::safeArea, object : OverlayScreen.Actions {
             override fun touched() = onPillTouched()
             override fun pause() = togglePause()
             override fun stop() = stopFromPill()
@@ -1712,7 +1713,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     private fun ensureBall(): OverlayBall? {
         ball?.let { return it }
         val b = OverlayBall(
-            service, wm, ::safeArea, islandColors(), ::onBallTapped, ::stopFromPill, ::onBallTouched,
+            service, host, ::safeArea, islandColors(), ::onBallTapped, ::stopFromPill, ::onBallTouched,
             capsuleCentre = { capsuleCentre() },
             bottomLimit = { obstacleTop()?.minus(dp(CapsulePlacement.GAP_DP)) },
             islandAtTop = { pill?.down == true },
@@ -1907,16 +1908,16 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     // ---- window plumbing ------------------------------------------------------------------------
 
-    private fun params(top: Boolean, keepScreenOn: Boolean) = WindowManager.LayoutParams(
+    private fun params(top: Boolean, keepScreenOn: Boolean) = host.applyCutout(WindowManager.LayoutParams(
         WindowManager.LayoutParams.MATCH_PARENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        host.preferredType(),
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             (if (keepScreenOn) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0) or
             (if (passThrough) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0),
         PixelFormat.TRANSLUCENT,
-    ).apply {
+    )).apply {
         gravity = (if (top) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
         softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         title = s(R.string.overlay_window_title)
@@ -1996,17 +1997,11 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         try { node.windowId == windowId } finally { node.recycle() }
     }
 
-    private fun add(view: View, params: WindowManager.LayoutParams): Boolean = try {
-        wm.addView(view, params); true
-    } catch (e: Exception) { Log.w(TAG, "overlay addView failed", e); false }
+    private fun add(view: View, params: WindowManager.LayoutParams): Boolean = host.add(view, params)
 
-    private fun update(view: View, params: WindowManager.LayoutParams) {
-        try { if (view.isAttachedToWindow) wm.updateViewLayout(view, params) } catch (e: Exception) { Log.w(TAG, "overlay update failed", e) }
-    }
+    private fun update(view: View, params: WindowManager.LayoutParams) = host.update(view, params)
 
-    private fun remove(view: View) {
-        try { wm.removeView(view) } catch (_: Exception) {}
-    }
+    private fun remove(view: View) = host.remove(view)
 
     private fun enter(view: View) {
         if (!animationsOn()) return

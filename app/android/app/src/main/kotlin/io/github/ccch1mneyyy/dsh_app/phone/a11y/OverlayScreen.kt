@@ -50,7 +50,7 @@ import kotlin.math.roundToInt
  */
 internal class OverlayScreen(
     private val ctx: Context,
-    private val wm: WindowManager,
+    private val host: ControlWindowHost,
     private val c: OverlayPalette,
     private val strings: Strings,
     private val area: () -> SafeArea,
@@ -359,8 +359,8 @@ internal class OverlayScreen(
         syncForm()
         fit()
         root.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        if (!host.add(root, params)) return false
         return try {
-            wm.addView(root, params)
             if (OverlayMotion.on()) {
                 val f = face()
                 f.alpha = 0f
@@ -395,7 +395,7 @@ internal class OverlayScreen(
     }
 
     private fun removeNow() {
-        try { wm.removeView(root) } catch (_: Exception) {}
+        host.remove(root)
         for (f in listOf(surface, mini)) {
             f.animate().cancel()
             f.alpha = 1f
@@ -601,7 +601,7 @@ internal class OverlayScreen(
     }
 
     private fun update() {
-        try { if (attached) wm.updateViewLayout(root, params) } catch (e: Exception) { Log.w(TAG, "screen window update failed", e) }
+        if (attached) host.update(root, params)
     }
 
     // ---- dragging -----------------------------------------------------------------------------------

@@ -21,6 +21,8 @@ jobs:
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +48,20 @@ jobs:
       - name: 依赖
         working-directory: app
         run: flutter pub get
+
+      - name: 写入签名配置
+        if: env.KEYSTORE_BASE64 != ''
+        working-directory: app/android
+        env:
+          STORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/dshgo.keystore"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/dshgo.keystore" "$STORE_PASS" "$KEY_ALIAS" "$KEY_PASS" > key.properties
+          chmod 600 key.properties
 
       - name: 取出官方运行时并合入多 Agent 桥
         run: |

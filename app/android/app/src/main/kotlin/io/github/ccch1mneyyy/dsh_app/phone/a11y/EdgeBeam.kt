@@ -36,7 +36,8 @@ import kotlin.math.roundToInt
  * the beams' and the palette's uniforms and the paint's alpha change. Android 9–12 draw an even,
  * still band (a blurred stroke) and the stroke; Android 8.x only the still line.
  */
-internal class EdgeBeam(private val context: Context, private val wm: WindowManager) {
+internal class EdgeBeam(private val context: Context, private val host: ControlWindowHost) {
+    private val wm: WindowManager get() = host.metricsWindowManager()
     private val view = BeamView(context)
     private var clock = EdgeBeamClock(motion = true)
     private var scheduled = false
@@ -76,13 +77,7 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
         view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
         params.title = title
         fitScreen()
-        return try {
-            wm.addView(view, params)
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "edge rim addView failed", e)
-            false
-        }
+        return host.add(view, params)
     }
 
     /** [on]: a task's control shows; [paused]: the rim settles into its still line. */
@@ -118,7 +113,7 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
     fun relayout() {
         if (!attached) return
         fitScreen()
-        try { wm.updateViewLayout(view, params) } catch (e: Exception) { Log.w(TAG, "edge rim update failed", e) }
+        host.update(view, params)
     }
 
     /** The display's full size, bars and cutout included. */
@@ -145,7 +140,7 @@ internal class EdgeBeam(private val context: Context, private val wm: WindowMana
         if (scheduled) Choreographer.getInstance().removeFrameCallback(frame)
         scheduled = false
         removeWhenGone = false
-        try { wm.removeView(view) } catch (_: Exception) {}
+        host.remove(view)
     }
 
     private fun schedule() {

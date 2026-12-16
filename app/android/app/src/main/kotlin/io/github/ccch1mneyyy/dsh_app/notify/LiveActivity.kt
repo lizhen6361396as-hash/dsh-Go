@@ -73,8 +73,8 @@ object LiveActivity {
     private const val PORTRAIT_DP = 64
     private const val ISLAND_TTL_MS = 60_000L
 
-    /** Where SystemUI draws promoted notifications in an island: HyperOS 3.1+, ColorOS 16 (OPPO, OnePlus, realme), MagicOS 10. */
-    private val ISLAND_VENDORS = setOf(VendorSettings.XIAOMI, VendorSettings.OPPO, VendorSettings.HONOR)
+    /** Where SystemUI draws promoted notifications in an island: HyperOS 3.1+, ColorOS 16 (Honor removed: MagicOS promoted notifications do not enter the island and hide the floating bar). */
+    private val ISLAND_VENDORS = setOf(VendorSettings.XIAOMI, VendorSettings.OPPO)
 
     private val handler: Handler by lazy { Handler(HandlerThread("dsh-live").apply { start() }.looper) }
 

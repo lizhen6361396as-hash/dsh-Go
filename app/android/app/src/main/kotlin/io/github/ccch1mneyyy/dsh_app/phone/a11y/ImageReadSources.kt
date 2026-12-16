@@ -17,7 +17,8 @@ internal object ImageReadSources {
         val windowId = shot.capturedWindowId
         val sources = windows.filter { window ->
             if (windowId != null) window.id == windowId
-            else !(window.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
+            else !((window.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY ||
+                window.type == AccessibilityWindowInfo.TYPE_SYSTEM) &&
                 window.packageName == ownPackage && window.id in shot.hiddenOverlayWindowIds)
         }
         if (sources.isEmpty() || sources.any { it.packageName.isNullOrBlank() }) return null
