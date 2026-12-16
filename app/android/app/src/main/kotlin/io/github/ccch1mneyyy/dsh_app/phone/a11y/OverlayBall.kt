@@ -52,7 +52,7 @@ import kotlin.math.roundToInt
  */
 internal class OverlayBall(
     private val context: Context,
-    private val wm: WindowManager,
+    private val host: ControlWindowHost,
     private val area: () -> SafeArea,
     private val palette: OverlayPalette,
     private val onTap: () -> Unit,
@@ -161,13 +161,7 @@ internal class OverlayBall(
         params.x = at.x
         params.y = at.y
         root.visibility = View.GONE
-        return try {
-            wm.addView(root, params)
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "ball addView failed", e)
-            false
-        }
+        return host.add(root, params)
     }
 
     fun detach() {
@@ -177,7 +171,7 @@ internal class OverlayBall(
         endHold()
         endDrag()
         root.animate().cancel()
-        try { wm.removeView(root) } catch (_: Exception) {}
+        host.remove(root)
     }
 
     /** What the mark says, the screen reader's line, and whether a lifted limit badges it. */
@@ -273,7 +267,7 @@ internal class OverlayBall(
     }
 
     private fun update() {
-        try { if (root.isAttachedToWindow) wm.updateViewLayout(root, params) } catch (e: Exception) { Log.w(TAG, "ball update failed", e) }
+        host.update(root, params)
     }
 
     // ---- touch ----------------------------------------------------------------------------------

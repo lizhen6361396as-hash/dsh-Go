@@ -142,8 +142,16 @@ internal object TreeCapture {
                 when (w.type) {
                     AccessibilityWindowInfo.TYPE_APPLICATION -> apps += w.id
                     AccessibilityWindowInfo.TYPE_SYSTEM -> {
-                        if (box.area.toDouble() / screen.area.coerceAtLeast(1) >= 0.5) complete = false
-                        occlusions += box
+                        val root = w.root
+                        val isOwn = try {
+                            if (root != null) st.visitedNodes++
+                            refreshTyped(root, st)
+                            root?.packageName?.toString() == ownPackage
+                        } finally { root?.let(::release) }
+                        if (!isOwn) {
+                            if (box.area.toDouble() / screen.area.coerceAtLeast(1) >= 0.5) complete = false
+                            occlusions += box
+                        }
                     }
                     AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> {
                         val root = w.root
@@ -201,6 +209,10 @@ internal object TreeCapture {
                 }
                 refreshTyped(root, st)
                 val pkg = root.packageName?.toString()
+                if (w.type == AccessibilityWindowInfo.TYPE_SYSTEM && pkg == ownPackage) {
+                    release(root)
+                    continue
+                }
                 if (chosen.isEmpty()) {
                     topPackage = pkg
                     ownFront = pkg == ownPackage
