@@ -9,10 +9,22 @@ const PREFIX = 'dsh/';
 const keyOf = session => PREFIX + session.id;
 const CALLS = 8;
 const textOf = content => (Array.isArray(content) ? content : []).filter(part => part.type === 'text').map(part => part.text).join('');
+const MODEL_LIST_TTL = 15_000;
+const modelAgentId = (provider, model) => `dsh:${encodeURIComponent(provider)}:${encodeURIComponent(model)}`;
+const parseModelAgent = agent => {
+  if (typeof agent !== 'string' || !agent.startsWith('dsh:')) return undefined;
+  const parts = agent.split(':');
+  if (parts.length !== 3 || !parts[1] || !parts[2]) return undefined;
+  try {
+    return { provider: decodeURIComponent(parts[1]), model: decodeURIComponent(parts[2]) };
+  } catch {
+    return undefined;
+  }
+};
 
 /** `getPeers` may open the hub; `wanted()` says whether there is anybody else to talk to. */
 export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerDefaults }) {
-  let peers, numbered = 0;
+  let peers, numbered = 0, modelCache;
   const asked = new Map(); // session key -> what it waits for the person to decide (asks.js)
   const held = new Map(); // ask id -> { key, kind, settle }
   const calls = new Map(); // session key -> call id -> what that call is about, for what a permission is about
@@ -23,6 +35,40 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
   const agents = () => ctx.get('agents'), controller = () => ctx.get('sessionController');
   const liveAgent = key => agents()?.get(key.slice(PREFIX.length));
   const belongs = agent => agent.session.header.origin !== 'subagent' && !skips(agent);
+  const modelsOf = async () => {
+    const llm = ctx.get('llm');
+    if (typeof llm?.listProviders !== 'function' || typeof llm?.listModels !== 'function') return [];
+    if (modelCache && Date.now() - modelCache.at < MODEL_LIST_TTL) return modelCache.rows;
+    const rows = [], seen = new Set();
+    try {
+      for (const provider of llm.listProviders()) {
+        if (!provider?.id) continue;
+        let models = [];
+        try { models = await llm.listModels(provider.id); } catch {}
+        for (const model of models ?? []) {
+          if (!model?.id || !model?.name) continue;
+          const id = modelAgentId(provider.id, model.id);
+          if (seen.has(id)) continue;
+          seen.add(id);
+          rows.push({ id, label: `DSH · ${model.name}` });
+        }
+      }
+    } catch {}
+    modelCache = { at: Date.now(), rows };
+    return rows;
+  };
+  const applyModel = async (sessionId, selection) => {
+    const controller = ctx.get('sessionController'), llm = ctx.get('llm');
+    const selected = { provider: selection.provider, model: selection.model };
+    if (typeof llm?.resolveCallConfig === 'function') await llm.resolveCallConfig(selected);
+    let agent = agents()?.get(sessionId);
+    if (!agent && typeof controller?.resume === 'function') {
+      const resumed = await controller.resume(sessionId);
+      agent = resumed?.agent ?? agents()?.get(sessionId);
+    }
+    if (typeof agent?.model?.select !== 'function') throw new Error(`DSH session ${sessionId} cannot select model ${selection.provider}/${selection.model}`);
+    agent.model.select(selected);
+  };
 
   ctx.on('agent/created', ({ agent }) => {
     if (!belongs(agent) || !wanted()) return;
@@ -102,10 +148,14 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
   };
   const driver = {
     owns: key => key.startsWith(PREFIX),
-    agents: async () => (controller() ? [{ id: 'dsh', label: 'DSH, the DeepSeek agent of this host' }] : []),
+    agents: async () => controller()
+      ? [{ id: 'dsh', label: 'DSH · 默认模型' }, ...await modelsOf()]
+      : [],
     // A session that is not loaded is loaded by the prompt it gets.
-    open: async (_agent, cwd, sessionId, { mode } = {}) => {
+    open: async (agent, cwd, sessionId, { mode } = {}) => {
       const key = PREFIX + (sessionId ?? (await controller().create({ cwd })).sessionId);
+      const selection = parseModelAgent(agent);
+      if (selection) await applyModel(key.slice(PREFIX.length), selection);
       const targetMode = mode ?? (!sessionId ? (await defaultsOf()?.of?.('dsh'))?.mode : undefined);
       if (targetMode) {
         modes.set(key, targetMode);

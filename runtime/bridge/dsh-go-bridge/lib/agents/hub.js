@@ -116,6 +116,17 @@ const commandsOf = async capabilities => (capabilities.commands === undefined ? 
 
 /** DSH as its own command offers it (`dsh --profile acp`), for a host DSH does not run in. */
 const DSH_AGENT = { key: 'dsh', label: 'DSH', command: 'dsh', args: ['--profile', 'acp'], versionArgs: ['--version'], hint: 'Install DSH: npm i -g @deepseek-ai/dsh' };
+const SEAT_MODEL_SEP = '|';
+const seatModelId = (backendId, model) => `${backendId}${SEAT_MODEL_SEP}${encodeURIComponent(model)}`;
+const splitSeatAgent = value => {
+  const at = typeof value === 'string' ? value.indexOf(SEAT_MODEL_SEP) : -1;
+  if (at <= 0) return { backendId: value };
+  try {
+    return { backendId: value.slice(0, at), model: decodeURIComponent(value.slice(at + 1)) };
+  } catch {
+    return { backendId: value };
+  }
+};
 
 export class AgentHub {
   #dataRoot;
@@ -1477,7 +1488,14 @@ export class AgentHub {
       // Detecting an agent may start it, so what was last seen is good enough.
       let rows = await this.list({ only: [] });
       if (rows.every(row => row.installed === undefined)) rows = await this.list();
-      return rows.filter(row => row.installed && row.auth !== 'missing').map(({ id, label }) => ({ id, label }));
+      const ready = rows.filter(row => row.installed && row.auth !== 'missing').map(({ id, label }) => ({ id, label }));
+      if (ready.some(({ id }) => id === 'acp:agy')) {
+        const picked = await this.#peerDefaults?.of('acp:agy').catch(() => ({}));
+        const models = new Set(['gemini-4-neon']);
+        if (picked?.model) models.add(picked.model);
+        for (const model of models) ready.push({ id: seatModelId('acp:agy', model), label: `Antigravity · ${model}` });
+      }
+      return ready;
     };
     const resting = ({ session, activeTurn, queue, cancellation }) => session.status === 'idle' && !activeTurn && queue.length === 0 && !cancellation;
     const describe = ({ key, backendId, label, title, session, asks, desiredMode, syntheticBypass }) => {
@@ -1500,7 +1518,8 @@ export class AgentHub {
     return {
       owns: key => !key.startsWith('dsh/'),
       agents,
-      open: async (backendId, cwd, sessionId, { mode, requesterKey } = {}) => {
+      open: async (seatId, cwd, sessionId, { mode, requesterKey } = {}) => {
+        const { backendId, model } = splitSeatAgent(seatId);
         const key = await this.start({
           backendId,
           target: { kind: sessionId ? 'resume' : 'create', cwd: cwd ?? process.cwd(), ...(sessionId ? { sessionId } : {}) },
@@ -1511,7 +1530,11 @@ export class AgentHub {
         try {
           if (!sessionId) {
             const defaults = await this.#peerDefaults.of(backendId);
-            await this.#setUp(key, mode ? { model: defaults.model, effort: defaults.effort } : defaults);
+            await this.#setUp(key, mode
+              ? { model: model ?? defaults.model, effort: defaults.effort }
+              : { ...defaults, ...(model ? { model } : {}) });
+          } else if (model) {
+            await this.#setUp(key, { model });
           }
           return key;
         } finally {
