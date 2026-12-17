@@ -28,7 +28,6 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
   String? _error;
   String? _notice;
   Map<String, dynamic> _guard = const {};
-  Map<String, dynamic> _clash = const {};
   Map<String, dynamic> _audit = const {};
 
   final _url = TextEditingController();
@@ -57,38 +56,50 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
     return connection.client.openAgentChannel();
   }
 
-  Future<Object?> _requestOnce(String op, [Map<String, Object?> args = const {}]) async {
+  Future<T> _withChannel<T>(Future<T> Function(AgentChannel channel) action) async {
     final channel = _openChannel();
     if (channel == null) throw Exception('当前没有连接的主机');
     try {
-      return await channel.request(op, args);
+      return await action(channel);
     } finally {
       await channel.dispose();
     }
   }
+
+  List<String> _parseGroups() => _groups.text
+      .split(RegExp(r'[,，\n\r]+'))
+      .map((x) => x.trim())
+      .where((x) => x.isNotEmpty)
+      .toList();
+
+  Map<String, Object?> _clashPayload() => {
+    'controllerUrl': _url.text.trim(),
+    'secret': _secret.text.trim(),
+    'preferredNode': _node.text.trim(),
+    'groups': _parseGroups(),
+  };
 
   Future<void> _refresh() async {
     if (_busy) return;
     setState(() {
       _loading = true;
       _error = null;
+      _notice = null;
     });
-    final channel = _openChannel();
-    if (channel == null) {
-      setState(() {
-        _loading = false;
-        _error = '当前没有连接的主机';
-      });
-      return;
-    }
     try {
-      final guard = _asMap(await channel.request('antigravity-guard-settings', {}));
-      final clash = _asMap(await channel.request('antigravity-clash-config', {}));
-      final audit = _asMap(await channel.request('antigravity-risk-audit', {}));
+      final results = await _withChannel(
+        (channel) => Future.wait<Object?>([
+          channel.request('antigravity-guard-settings', {}),
+          channel.request('antigravity-clash-config', {}),
+          channel.request('antigravity-risk-audit', {}),
+        ]),
+      );
+      final guard = _asMap(results[0]);
+      final clash = _asMap(results[1]);
+      final audit = _asMap(results[2]);
       if (!mounted) return;
       setState(() {
         _guard = guard;
-        _clash = clash;
         _audit = audit;
         _loading = false;
         _fillClashControllers(clash);
@@ -99,8 +110,6 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
         _loading = false;
         _error = '读取风控状态失败：$e';
       });
-    } finally {
-      await channel.dispose();
     }
   }
 
@@ -122,8 +131,11 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
       final args = <String, Object?>{};
       if (strict != null) args['strictNetworkGuard'] = strict;
       if (concurrent != null) args['maxConcurrentAgy'] = concurrent;
-      final result = _asMap(await _requestOnce('antigravity-guard-settings', args));
-      final audit = _asMap(await _requestOnce('antigravity-risk-audit'));
+      final (result, audit) = await _withChannel((channel) async {
+        final nextGuard = _asMap(await channel.request('antigravity-guard-settings', args));
+        final nextAudit = _asMap(await channel.request('antigravity-risk-audit', {}));
+        return (nextGuard, nextAudit);
+      });
       if (!mounted) return;
       setState(() {
         _guard = result;
@@ -144,16 +156,13 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
       _notice = null;
     });
     try {
-      final result = _asMap(await _requestOnce('antigravity-clash-config', {
-        'controllerUrl': _url.text.trim(),
-        'secret': _secret.text.trim(),
-        'preferredNode': _node.text.trim(),
-        'groups': _groups.text.split(',').map((x) => x.trim()).where((x) => x.isNotEmpty).toList(),
-      }));
-      final audit = _asMap(await _requestOnce('antigravity-risk-audit'));
+      final (result, audit) = await _withChannel((channel) async {
+        final saved = _asMap(await channel.request('antigravity-clash-config', _clashPayload()));
+        final nextAudit = _asMap(await channel.request('antigravity-risk-audit', {}));
+        return (saved, nextAudit);
+      });
       if (!mounted) return;
       setState(() {
-        _clash = result;
         _audit = audit;
         _notice = 'Clash 配置已保存';
         _fillClashControllers(result);
@@ -173,15 +182,22 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
       _notice = null;
     });
     try {
-      final result = _asMap(await _requestOnce('antigravity-clash-pin'));
-      final audit = _asMap(await _requestOnce('antigravity-risk-audit'));
+      final (saved, result, audit) = await _withChannel((channel) async {
+        final nextClash = _asMap(await channel.request('antigravity-clash-config', _clashPayload()));
+        final pinResult = _asMap(await channel.request('antigravity-clash-pin', {}));
+        final nextAudit = _asMap(await channel.request('antigravity-risk-audit', {}));
+        return (nextClash, pinResult, nextAudit);
+      });
       if (!mounted) return;
       setState(() {
+        _fillClashControllers(saved);
         _audit = audit;
-        _notice = result['ok'] == true ? '已锁定节点：${result['note'] ?? ''}' : '锁节点失败：${result['note'] ?? '请检查 Clash 连接与节点名'}';
+        _notice = result['ok'] == true
+            ? '配置已保存并锁定节点：${result['note'] ?? ''}'
+            : '配置已保存，但锁节点失败：${result['note'] ?? '请检查 Clash 连接与节点名'}';
       });
     } catch (e) {
-      if (mounted) setState(() => _error = 'Clash 锁节点失败：$e');
+      if (mounted) setState(() => _error = 'Clash 保存并锁节点失败：$e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -194,8 +210,7 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
     final level = (_audit['level'] ?? 'warn').toString();
     final items = (_audit['items'] is List) ? (_audit['items'] as List) : const [];
     final running = _guard['runningAgy'] is num ? (_guard['runningAgy'] as num).toInt() : 0;
-    final strict = _guard['strictNetworkGuard'] == true;
-    final cap = _guard['maxConcurrentAgy'] is num ? (_guard['maxConcurrentAgy'] as num).toInt() : 2;
+    final cap = _guard['maxConcurrentAgy'] is num ? (_guard['maxConcurrentAgy'] as num).toInt() : 3;
     final bannerText = _loading
         ? '正在执行 6 项风控红线实时自检…'
         : _error != null
@@ -268,10 +283,10 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
           title: '守门设置',
           children: [
             SettingsSwitchTile(
-              title: '发消息前强拦截',
-              subtitle: 'Clash 断开或节点漂移时，直接阻止 Antigravity 发送',
-              value: strict,
-              onChanged: _busy ? null : (v) => unawaited(_updateGuard(strict: v)),
+              title: '启动/发送前强拦截（强制开启）',
+              subtitle: '未开 Clash 或未锁定「美国635 中继 AI」时，Antigravity 无法启动、恢复会话或发送',
+              value: true,
+              onChanged: null,
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
@@ -288,13 +303,20 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final n in const [0, 1, 2, 3, 4, 5])
+                  for (final n in const [1, 2, 3])
                     ChoiceChip(
-                      label: Text(n == 0 ? '不限' : '$n 路'),
+                      label: Text('$n 路'),
                       selected: cap == n,
                       onSelected: _busy ? null : (_) => unawaited(_updateGuard(concurrent: n)),
                     ),
                 ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(
+                'Antigravity 并发硬上限 3 路；同会话插话不额外占位。',
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ),
           ],
@@ -328,7 +350,7 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: TextField(
                 controller: _groups,
-                decoration: const InputDecoration(labelText: '策略组（逗号分隔）', hintText: '🤖AI服务, 🔰国外流量'),
+                decoration: const InputDecoration(labelText: '策略组（支持中英文逗号分隔）', hintText: '🤖AI服务, 🔰国外流量'),
               ),
             ),
             Padding(

@@ -678,6 +678,7 @@ class AgentChatController extends Notifier<AgentChatView> {
     // and is in the cache as it is.
     if (_touched || _key != session.key || !_sameLog(_events, attachment.events)) {
       _transcript.reset(attachment.events);
+      _autoAnsweredAgya.clear();
       _touched = false;
       _unsaved = true;
     }
@@ -1125,16 +1126,49 @@ class AgentChatController extends Notifier<AgentChatView> {
   }
 
 
-  /// 三号机「免审批」策略只对 Antigravity（acp:agy）生效。
+  static const _autoApproveModes = <String>{
+    'auto',
+    'bypasspermissions',
+    'bypass_permissions',
+    'bypass',
+    'yolo',
+    'full-auto',
+    'full_auto',
+  };
+
+  /// 贰号机「免审批」策略只对 Antigravity（acp:agy）生效。
   void _autoApproveAgya() {
     if (_backend != 'acp:agy' || state.session == null) return;
     final policy = ref.read(antigravityPolicyProvider);
-    final mode = (_transcript.mode ?? state.mode ?? state.capabilities.mode)?.toLowerCase();
-    final allowed = policy.globalAutoApprove ||
-        (policy.autoApproveInAutoMode && (mode == 'auto' || mode == 'bypassPermissions' || mode == 'bypass' || mode == 'yolo'));
+    final mode = (_transcript.mode ?? state.mode ?? state.capabilities.mode)?.trim().toLowerCase();
+    final allowed =
+        policy.globalAutoApprove || (policy.autoApproveInAutoMode && mode != null && _autoApproveModes.contains(mode));
     if (!allowed) return;
+    final activeIds = {for (final r in _transcript.approvals) r.eventId};
+    _autoAnsweredAgya.retainAll(activeIds);
     for (final request in _transcript.approvals) {
-      if (_autoAnsweredAgya.add(request.eventId)) unawaited(allowAlways(request));
+      if (_autoAnsweredAgya.add(request.eventId)) {
+        unawaited(_autoRespondAgya(request));
+      }
+    }
+  }
+
+  Future<void> _autoRespondAgya(ApprovalRequest request) async {
+    final key = state.session?.key;
+    final channel = _channel;
+    if (key == null || channel == null) {
+      _autoAnsweredAgya.remove(request.eventId);
+      return;
+    }
+    final option = request.agentOptions.where((o) => o.kind == 'allow-always').firstOrNull;
+    final fallback = option == null ? 'allow-once' : 'allow-always';
+    try {
+      await channel.respondPermission(key, request.eventId, fallback, optionId: option?.id);
+    } catch (error) {
+      _autoAnsweredAgya.remove(request.eventId);
+      if (!ref.mounted) return;
+      if (_notLive(error)) _ended();
+      state = _view(error: _describe(error));
     }
   }
 

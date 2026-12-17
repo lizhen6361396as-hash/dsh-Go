@@ -7,7 +7,7 @@ import { BadAnswer } from './asks.js';
 import { AgentError } from './hub.js';
 import {
   guardSettings, updateGuardSettings, clashSettings, updateClashSettings, pinClashNode,
-  checkClashGuard, runRiskGuardAudit, enforceAgyCreateLimit, enforceAgySend,
+  checkClashGuard, runRiskGuardAudit, enforceAgySend,
 } from './antigravity-guard.js';
 
 const MAX_MESSAGE = 4 * 1024 * 1024;
@@ -20,6 +20,7 @@ export const agentString = (value, max = 4096) => (typeof value === 'string' && 
 const str = agentString;
 const bad = message => new AgentError('bad-request', message);
 let agyUsageCache = null;
+let agyUsageInFlight = null;
 const runningAgy = (hub, excludeKey) => hub.liveSessions().filter(s => s.backendId === 'acp:agy' && s.key !== excludeKey && (s.status === 'running' || s.status === 'initializing')).length;
 
 /** Agents start as plain processes: no shell expands `~`, so the bridge does. */
@@ -236,16 +237,23 @@ export function createAgentCommands(hub, {
     },
     /** Antigravity 配额手动查询：只在按钮点按时运行 agy usage --json，60 秒冷却。 */
     async 'agy-usage'() {
-      const now = Date.now();
-      if (agyUsageCache && now - agyUsageCache.at < 60_000) return { ...agyUsageCache.value, cached: true };
-      const result = await new Promise(resolve => {
-        execFile('agy', ['usage', '--json'], { timeout: 30_000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout, stderr) => {
-          if (error) resolve({ ok: false, error: (stderr?.toString() || error.message || 'agy usage failed').trim().slice(0, 4000) });
-          else resolve({ ok: true, output: stdout.toString().trim().slice(0, 200_000) });
+      if (agyUsageInFlight) return agyUsageInFlight;
+      if (agyUsageCache && Date.now() - agyUsageCache.at < 60_000) return { ...agyUsageCache.value, cached: true };
+      agyUsageInFlight = (async () => {
+        const result = await new Promise(resolve => {
+          execFile('agy', ['usage', '--json'], { timeout: 30_000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout, stderr) => {
+            if (error) resolve({ ok: false, error: (stderr?.toString() || error.message || 'agy usage failed').trim().slice(0, 4000) });
+            else resolve({ ok: true, output: stdout.toString().trim().slice(0, 200_000) });
+          });
         });
-      });
-      agyUsageCache = { at: now, value: result };
-      return { ...result, cached: false };
+        if (result.ok === true) agyUsageCache = { at: Date.now(), value: result };
+        return { ...result, cached: false };
+      })();
+      try {
+        return await agyUsageInFlight;
+      } finally {
+        agyUsageInFlight = null;
+      }
     },
     async 'antigravity-guard-settings'(message) {
       if (message.strictNetworkGuard !== undefined || message.maxConcurrentAgy !== undefined) {
@@ -300,10 +308,6 @@ export function createAgentCommands(hub, {
       const backendId = str(message.backend, 128);
       if (!backendId) throw bad('backend is required');
       const mode = str(message.mode, 128) || undefined;
-      if (backendId === 'acp:agy' && message.target?.kind === 'create') {
-        const gate = enforceAgyCreateLimit();
-        if (!gate.allowed) throw new AgentError('risk-guard', gate.error);
-      }
       const key = await hub.start({ backendId, target: targetOf(message.target), locale: message.lang, ...(mode ? { mode } : {}) });
       return message.feed === true ? hub.view(key) : attach(key);
     },

@@ -21,6 +21,13 @@ class _AntigravityArchivePageState extends ConsumerState<AntigravityArchivePage>
   bool _loading = true;
   String? _error;
   List<AgentSessionSummary> _sessions = const [];
+  final Set<String> _busyIds = <String>{};
+
+  void _toast(String text) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(SnackBar(content: Text(text)));
+  }
 
   @override
   void initState() {
@@ -54,7 +61,20 @@ class _AntigravityArchivePageState extends ConsumerState<AntigravityArchivePage>
     }
   }
 
+  Future<void> _restore(String id) async {
+    if (!_busyIds.add(id)) return;
+    setState(() {});
+    try {
+      await ref.read(agentArchiveProvider.notifier).restore(id);
+      if (mounted) _toast('已恢复到 Antigravity 历史列表');
+    } finally {
+      _busyIds.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
   Future<void> _delete(String id) async {
+    if (_busyIds.contains(id)) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -66,8 +86,14 @@ class _AntigravityArchivePageState extends ConsumerState<AntigravityArchivePage>
         ],
       ),
     );
-    if (ok == true) {
+    if (ok != true || !_busyIds.add(id)) return;
+    setState(() {});
+    try {
       await ref.read(agentArchiveProvider.notifier).deleteForever(id);
+      if (mounted) _toast('已从本机列表彻底隐藏');
+    } finally {
+      _busyIds.remove(id);
+      if (mounted) setState(() {});
     }
   }
 
@@ -84,7 +110,10 @@ class _AntigravityArchivePageState extends ConsumerState<AntigravityArchivePage>
     final theme = Theme.of(context);
     return AppPage.list(
       title: '已归档对话',
-      subtitle: Text('只显示 Antigravity 会话；在历史会话中长按即可归档', style: theme.textTheme.bodySmall),
+      subtitle: Text(
+        archived.isEmpty ? '只显示 Antigravity 会话；在历史会话中长按即可归档' : '共 ${archived.length} 条已归档 Antigravity 会话',
+        style: theme.textTheme.bodySmall,
+      ),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
@@ -142,11 +171,11 @@ class _AntigravityArchivePageState extends ConsumerState<AntigravityArchivePage>
                           ),
                         ),
                         TextButton(
-                          onPressed: () => unawaited(ref.read(agentArchiveProvider.notifier).restore(id)),
+                          onPressed: _busyIds.contains(id) ? null : () => unawaited(_restore(id)),
                           child: const Text('恢复'),
                         ),
                         TextButton(
-                          onPressed: () => unawaited(_delete(id)),
+                          onPressed: _busyIds.contains(id) ? null : () => unawaited(_delete(id)),
                           child: const Text('彻底删除'),
                         ),
                       ],

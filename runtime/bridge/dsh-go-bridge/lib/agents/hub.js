@@ -37,6 +37,7 @@ import { cleanAgentDiagnostic } from './diagnostics.js';
 import { activeApiKey, agyApiKeyEnv, API_KEY_BACKENDS, listApiKeys, removeApiKey, saveApiKey, useApiKey } from './api-keys.js';
 import { Asks, permissionOf } from './asks.js';
 import { AgentError } from './errors.js';
+import { enforceAgyCreateLimit, enforceAgyNetworkGate, enforceAgySend } from './antigravity-guard.js';
 import { createHandoff } from './handoff.js';
 import { decodeImages, imageLimits, StagedImages } from './image-input.js';
 import { AgentLogin } from './login.js';
@@ -572,6 +573,17 @@ export class AgentHub {
     await this.settings();
     const backend = (await this.#backends()).backends.get(backendId);
     if (backend === undefined) throw new AgentError('unknown-backend', `unknown backend ${backendId}`);
+    if (backendId === 'acp:agy') {
+      // Phone runtime hard gate: no Clash or a drifted node means no Antigravity process at all.
+      if (this.#phone) {
+        const network = await enforceAgyNetworkGate({ bypassCache: true });
+        if (!network.allowed) throw new AgentError('risk-guard', network.error);
+      }
+      if (target.kind === 'create') {
+        const limit = enforceAgyCreateLimit();
+        if (!limit.allowed) throw new AgentError('risk-guard', limit.error);
+      }
+    }
     // A closing process keeps its slot until its dispose resolves.
     for (;;) {
       if (this.#closing.size > 0) {
@@ -767,6 +779,14 @@ export class AgentHub {
     if (previous) {
       if (previous.fingerprint !== fingerprint) throw new AgentError('input-id-conflict', 'clientMessageId already belongs to a different input');
       return previous.promise;
+    }
+    if (live.backendId === 'acp:agy' && this.#phone) {
+      const hasPrompt = Boolean(String(input.text ?? '').trim()) || (Array.isArray(input.images) && input.images.length > 0);
+      const runningOthers = [...this.#live.values()].filter(other =>
+        other.backendId === 'acp:agy' && other.key !== key &&
+        (other.session.status === 'running' || other.session.status === 'initializing')).length;
+      const gate = await enforceAgySend({ key, runningOthers, hasPrompt, bypassCache: true });
+      if (!gate.allowed) throw new AgentError('risk-guard', gate.error);
     }
     // A malformed or oversized image is refused before the id is taken.
     const images = input.images === undefined ? [] : decodeImages(input.images, live.session.capabilities.images?.limits);

@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
+import 'package:flutter/services.dart' show FilteringTextInputFormatter, HapticFeedback, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/antigravity_policy_state.dart';
@@ -78,27 +78,11 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
     }
   }
 
-  Future<void> _editPin(String current) async {
-    final ctrl = TextEditingController(text: current);
+  Future<void> _editPin() async {
     final next = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('修改应用锁密码'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          maxLength: 4,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: '4 位数字密码', counterText: ''),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()), child: const Text('保存')),
-        ],
-      ),
+      builder: (_) => const _EditPinDialog(),
     );
-    ctrl.dispose();
     if (next == null) return;
     final ok = await ref.read(appLockProvider.notifier).setPin(next);
     if (mounted) _toast(ok ? '应用锁密码已更新' : '密码需要是 4 位数字');
@@ -172,6 +156,7 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
                     child: _SimpleWallpaperButton(
                       label: '纯色',
                       icon: Icons.palette_outlined,
+                      selected: !selectedVisible,
                       onTap: () => unawaited(ref.read(customWallpaperProvider.notifier).use(false)),
                     ),
                   ),
@@ -213,7 +198,7 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
             ),
             SettingsTile(
               title: '跟随昼夜',
-              subtitle: '按当前明暗选晨光白 / 月夜蓝',
+              subtitle: '按当前深浅主题一键应用晨光白或月夜蓝',
               onTap: _wallpaperBusy
                   ? null
                   : () => _applyAsset(brightness == Brightness.dark ? _wallpaperDark : _wallpaperLight),
@@ -224,15 +209,15 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
           title: '应用锁',
           children: [
             SettingsSwitchTile(
-              title: '应用锁（PIN ${lock.pin}）',
-              subtitle: '每次回到 App 时验证 4 位密码',
+              title: '应用锁',
+              subtitle: lock.enabled ? '已开启 · 每次回到 App 时验证 4 位数字密码' : '未开启 · 开启后回到 App 时需验证 4 位数字密码',
               value: lock.enabled,
               onChanged: (v) => unawaited(ref.read(appLockProvider.notifier).setEnabled(v)),
             ),
             Row(
               children: [
                 const SizedBox(width: 16),
-                TextButton(onPressed: () => _editPin(lock.pin), child: const Text('修改密码')),
+                TextButton(onPressed: _editPin, child: const Text('修改密码')),
                 TextButton(
                   onPressed: lock.enabled ? () => ref.read(appLockProvider.notifier).lockNow() : null,
                   child: const Text('立即锁定'),
@@ -267,7 +252,7 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
           children: [
             SettingsTile(
               title: '风控红线守护中心',
-              subtitle: 'Clash 节点、发前强拦截、并发熔断与六项自检',
+              subtitle: '未开 Clash 或未锁定美国635 中继 AI 时禁止启动/使用 Antigravity，并发上限 3 路',
               onTap: () => _push(const AntigravityRiskGuardPage()),
             ),
             SettingsTile(
@@ -292,7 +277,7 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
             ),
             SettingsTile(
               title: '切回原版 DSH Go 界面',
-              subtitle: '回到普通对话页，三号机功能仍可从设置再进',
+              subtitle: '回到普通对话页，贰号机控制中心仍可从 Antigravity 设置再进',
               onTap: () => Navigator.of(context).popUntil((route) => route.isFirst),
             ),
           ],
@@ -374,32 +359,79 @@ class _WallpaperThumb extends StatelessWidget {
   }
 }
 
+class _EditPinDialog extends StatefulWidget {
+  const _EditPinDialog();
+
+  @override
+  State<_EditPinDialog> createState() => _EditPinDialogState();
+}
+
+class _EditPinDialogState extends State<_EditPinDialog> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_ctrl.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('修改应用锁密码'),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        maxLength: 4,
+        obscureText: true,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(labelText: '输入新的 4 位数字密码', counterText: ''),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
+        TextButton(onPressed: _submit, child: const Text('保存')),
+      ],
+    );
+  }
+}
+
 class _SimpleWallpaperButton extends StatelessWidget {
-  const _SimpleWallpaperButton({required this.label, required this.icon, required this.onTap});
+  const _SimpleWallpaperButton({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.selected = false,
+  });
 
   final String label;
   final IconData icon;
   final VoidCallback onTap;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final fg = selected ? scheme.primary : scheme.onSurfaceVariant;
     return GestureDetector(
       onTap: onTap,
       child: AspectRatio(
         aspectRatio: 0.72,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: scheme.surfaceContainerHighest,
+            color: selected ? scheme.primaryContainer.withValues(alpha: 0.45) : scheme.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: scheme.outlineVariant),
+            border: Border.all(color: selected ? scheme.primary : scheme.outlineVariant, width: selected ? 1.8 : 1),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 22, color: scheme.onSurfaceVariant),
+              Icon(icon, size: 22, color: fg),
               const SizedBox(height: 6),
-              Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+              Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: fg)),
             ],
           ),
         ),

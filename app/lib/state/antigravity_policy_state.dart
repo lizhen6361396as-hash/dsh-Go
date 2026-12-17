@@ -3,42 +3,33 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 三号机带过来的、只作用于 Antigravity（acp:agy）会话的策略。
+/// 贰号机只作用于 Antigravity（acp:agy）会话的自动审批策略。
+/// 风控守门设置（Clash 强拦截、并发上限）统一以本机桥接 ~/.dsh-go/antigravity-guard.json 为权威源。
 class AntigravityPolicy {
   const AntigravityPolicy({
     this.loaded = false,
     this.autoApproveInAutoMode = true,
     this.globalAutoApprove = false,
-    this.strictNetworkGuard = true,
-    this.maxConcurrent = 2,
   });
 
   final bool loaded;
   final bool autoApproveInAutoMode;
   final bool globalAutoApprove;
-  final bool strictNetworkGuard;
-  final int maxConcurrent;
 
   AntigravityPolicy copyWith({
     bool? loaded,
     bool? autoApproveInAutoMode,
     bool? globalAutoApprove,
-    bool? strictNetworkGuard,
-    int? maxConcurrent,
   }) => AntigravityPolicy(
     loaded: loaded ?? this.loaded,
     autoApproveInAutoMode: autoApproveInAutoMode ?? this.autoApproveInAutoMode,
     globalAutoApprove: globalAutoApprove ?? this.globalAutoApprove,
-    strictNetworkGuard: strictNetworkGuard ?? this.strictNetworkGuard,
-    maxConcurrent: maxConcurrent ?? this.maxConcurrent,
   );
 }
 
 class AntigravityPolicyController extends Notifier<AntigravityPolicy> {
   static const _autoModeKey = 'antigravity_auto_approve_in_auto_mode';
   static const _globalAutoKey = 'antigravity_global_auto_approve';
-  static const _guardKey = 'antigravity_strict_network_guard';
-  static const _maxConcurrentKey = 'antigravity_max_concurrent';
 
   @override
   AntigravityPolicy build() {
@@ -48,12 +39,11 @@ class AntigravityPolicyController extends Notifier<AntigravityPolicy> {
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!ref.mounted) return;
     state = AntigravityPolicy(
       loaded: true,
       autoApproveInAutoMode: prefs.getBool(_autoModeKey) ?? true,
       globalAutoApprove: prefs.getBool(_globalAutoKey) ?? false,
-      strictNetworkGuard: prefs.getBool(_guardKey) ?? true,
-      maxConcurrent: (prefs.getInt(_maxConcurrentKey) ?? 2).clamp(1, 8),
     );
   }
 
@@ -73,21 +63,6 @@ class AntigravityPolicyController extends Notifier<AntigravityPolicy> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_globalAutoKey, value);
     if (ref.mounted) state = state.copyWith(globalAutoApprove: value);
-  }
-
-  Future<void> setStrictNetworkGuard(bool value) async {
-    await _ready();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_guardKey, value);
-    if (ref.mounted) state = state.copyWith(strictNetworkGuard: value);
-  }
-
-  Future<void> setMaxConcurrent(int value) async {
-    if (value < 1 || value > 8) return;
-    await _ready();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_maxConcurrentKey, value);
-    if (ref.mounted) state = state.copyWith(maxConcurrent: value);
   }
 }
 

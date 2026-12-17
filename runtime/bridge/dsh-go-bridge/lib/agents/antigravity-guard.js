@@ -1,6 +1,6 @@
 // Antigravity-only risk guard: Clash node check/pin, concurrency cap, and a
 // manual six-item audit. State is per host, under ~/.dsh-go/.
-import { existsSync, mkdirSync, readFileSync, statSync, openSync, readSync, closeSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, openSync, readSync, closeSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -8,11 +8,11 @@ const FILE = join(homedir(), '.dsh-go', 'antigravity-guard.json');
 const CLASH_CACHE_MS = 5_000;
 const CREATE_WINDOW_MS = 60_000;
 const MAX_CREATES = 6;
-const CACHE_MS = 5_000;
+const MAX_CONCURRENT_AGY = 3;
 const FALLBACK_GROUPS = ['🤖AI服务', '🔰国外流量', '🚀 节点选择', 'Proxy', 'GLOBAL'];
 const DEFAULTS = {
   strictNetworkGuard: true,
-  maxConcurrentAgy: 2,
+  maxConcurrentAgy: MAX_CONCURRENT_AGY,
   clash: {
     controllerUrl: 'http://127.0.0.1:9090',
     secret: '',
@@ -36,8 +36,9 @@ function sanitize(raw) {
     ? clash.fallbackKeywords.map(x => String(x || '').trim()).filter(Boolean)
     : DEFAULTS.clash.fallbackKeywords;
   return {
-    strictNetworkGuard: src.strictNetworkGuard !== false,
-    maxConcurrentAgy: Number.isInteger(num) && num >= 0 && num <= 5 ? num : DEFAULTS.maxConcurrentAgy,
+    // Hard gate: Antigravity cannot be started or used without Clash + target node.
+    strictNetworkGuard: true,
+    maxConcurrentAgy: Number.isInteger(num) && num >= 1 && num <= MAX_CONCURRENT_AGY ? num : DEFAULTS.maxConcurrentAgy,
     clash: {
       controllerUrl: String(clash.controllerUrl || DEFAULTS.clash.controllerUrl).trim().replace(/\/+$/, ''),
       secret: String(clash.secret || '').trim(),
@@ -57,10 +58,14 @@ export function loadGuard() {
 
 function saveGuard(state) {
   const next = sanitize(state);
+  const tmp = `${FILE}.${process.pid}.${Date.now()}.tmp`;
   try {
     mkdirSync(dirname(FILE), { recursive: true });
-    writeFileSync(FILE, JSON.stringify(next, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
-  } catch {}
+    writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+    renameSync(tmp, FILE);
+  } catch {
+    try { unlinkSync(tmp); } catch {}
+  }
   return next;
 }
 
@@ -71,10 +76,10 @@ export function guardSettings() {
 
 export function updateGuardSettings(patch = {}) {
   const s = loadGuard();
-  if (typeof patch.strictNetworkGuard === 'boolean') s.strictNetworkGuard = patch.strictNetworkGuard;
+  s.strictNetworkGuard = true;
   if (patch.maxConcurrentAgy !== undefined) {
     const v = Number(patch.maxConcurrentAgy);
-    if (Number.isInteger(v) && v >= 0 && v <= 5) s.maxConcurrentAgy = v;
+    if (Number.isInteger(v) && v >= 1 && v <= MAX_CONCURRENT_AGY) s.maxConcurrentAgy = v;
   }
   return saveGuard(s);
 }
@@ -96,7 +101,9 @@ export function updateClashSettings(patch = {}) {
     const kw = patch.fallbackKeywords.map(x => String(x || '').trim()).filter(Boolean);
     if (kw.length) s.clash.fallbackKeywords = kw;
   }
-  return saveGuard(s).clash;
+  const next = saveGuard(s).clash;
+  clashCache = { at: 0, result: null };
+  return next;
 }
 
 function resolveLeafNode(proxies, groupName) {
@@ -129,6 +136,13 @@ function chooseNode(candidates, expected, keywords) {
   return usable.find(n => nodeMatches(n, expected)) || usable.find(n => keywords.some(k => nodeMatches(n, k))) || null;
 }
 
+function selectClashGroups(proxies, groups) {
+  const configured = groups.filter(g => proxies[g]);
+  if (configured.length) return configured;
+  const fallback = FALLBACK_GROUPS.find(g => proxies[g]);
+  return fallback ? [fallback] : [];
+}
+
 export async function checkClashGuard({ bypassCache = false } = {}) {
   if (!bypassCache && clashCache.result && Date.now() - clashCache.at < CLASH_CACHE_MS) return clashCache.result;
   const cfg = clashSettings();
@@ -151,8 +165,7 @@ export async function checkClashGuard({ bypassCache = false } = {}) {
       if (!proxies || typeof proxies !== 'object') {
         result = { ...base, ok: false, reason: 'bad_response', title: 'Clash 响应格式异常', detail: '未返回有效 proxies 数据', controllerReachable: true };
       } else {
-        const candidateGroups = cfg.groups.filter(g => proxies[g]);
-        if (!candidateGroups.length) for (const fb of FALLBACK_GROUPS) if (proxies[fb]) { candidateGroups.push(fb); break; }
+        const candidateGroups = selectClashGroups(proxies, cfg.groups);
         const currentNodes = {};
         const mismatched = {};
         for (const group of candidateGroups) {
@@ -202,11 +215,15 @@ export async function pinClashNode() {
     if (proxiesResp.status === 401 || proxiesResp.status === 403) return { ok: false, note: `Clash 鉴权失败 (HTTP ${proxiesResp.status})`, pinnedGroups: {} };
     if (!proxiesResp.ok) return { ok: false, note: `Clash 返回异常 (HTTP ${proxiesResp.status})`, pinnedGroups: {} };
     const proxies = (await proxiesResp.json())?.proxies || {};
+    const groups = selectClashGroups(proxies, cfg.groups);
+    if (!groups.length) {
+      const tried = [...new Set([...cfg.groups, ...FALLBACK_GROUPS])].join('、');
+      return { ok: false, note: `未找到 Clash 策略组（已尝试 ${tried}）`, pinnedGroups: {} };
+    }
     const pinnedGroups = {};
     const misses = [];
-    for (const group of cfg.groups) {
+    for (const group of groups) {
       const obj = proxies[group];
-      if (!obj) { misses.push(`${group}(未找到策略组)`); continue; }
       const chosen = chooseNode(Array.isArray(obj.all) ? obj.all : [], cfg.preferredNode, cfg.fallbackKeywords);
       if (!chosen) { misses.push(`${group}(无匹配节点)`); continue; }
       const resp = await clashRequest('PUT', `/proxies/${encodeURIComponent(group)}`, { name: chosen }, cfg);
@@ -230,31 +247,46 @@ export function enforceAgyCreateLimit() {
   return { allowed: true };
 }
 
-export async function enforceAgySend({ key, runningOthers = 0, hasPrompt = false } = {}) {
-  if (!hasPrompt) return { allowed: true };
-  const s = loadGuard();
-  if (s.maxConcurrentAgy > 0 && runningOthers >= s.maxConcurrentAgy) {
-    return { allowed: false, error: `风控保护：已有 ${runningOthers} 个 Antigravity 对话正在运行，已触发并发上限（${s.maxConcurrentAgy} 路）。请等待完成或先停止后再发送。` };
-  }
-  if (s.strictNetworkGuard) {
-    const guard = await checkClashGuard();
-    if (!guard.ok) return { allowed: false, error: `风控拦截：${guard.title}（${guard.detail}）。已阻止本次发送，请先开启 Clash 并切回目标节点。` };
+/** Start/resume gate: no Clash or wrong node means Antigravity never starts. */
+export async function enforceAgyNetworkGate({ bypassCache = true } = {}) {
+  const guard = await checkClashGuard({ bypassCache });
+  if (!guard.ok) {
+    return {
+      allowed: false,
+      error: `风控拦截：${guard.title}（${guard.detail}）。未开启 Clash 或未锁定目标节点时，Antigravity 禁止启动与使用，请先开启 Clash 并切到「${guard.expectedNode}」。`,
+    };
   }
   return { allowed: true };
 }
 
-function readAgyBinary() {
-  for (const p of ['/usr/local/bin/agy', '/root/.local/bin/agy', join(homedir(), '.local/bin/agy')]) {
+export async function enforceAgySend({ key, runningOthers = 0, hasPrompt = false, bypassCache = false } = {}) {
+  if (!hasPrompt) return { allowed: true };
+  const s = loadGuard();
+  if (runningOthers >= s.maxConcurrentAgy) {
+    return { allowed: false, error: `风控保护：已有 ${runningOthers} 个 Antigravity 对话正在运行，已触发并发上限（${s.maxConcurrentAgy} 路）。请等待完成或先停止后再发送。` };
+  }
+  const guard = await checkClashGuard({ bypassCache });
+  if (!guard.ok) return { allowed: false, error: `风控拦截：${guard.title}（${guard.detail}）。已阻止本次发送，请先开启 Clash 并切回目标节点。` };
+  return { allowed: true };
+}
+
+export function readAgyBinary(candidates = ['/usr/local/bin/agy', '/root/.local/bin/agy', join(homedir(), '.local/bin/agy')]) {
+  for (const p of candidates) {
+    let fd;
     try {
       if (!existsSync(p)) continue;
-      const fd = openSync(p, 'r');
+      fd = openSync(p, 'r');
       const magic = Buffer.alloc(4);
       readSync(fd, magic, 0, 4, 0);
-      closeSync(fd);
       const isElf = magic[0] === 0x7f && magic[1] === 0x45 && magic[2] === 0x4c && magic[3] === 0x46;
       const size = statSync(p).size;
       return { ok: isElf && size > 20 * 1024 * 1024, detail: isElf ? `原版 ELF 二进制完好（${(size / 1024 / 1024).toFixed(1)} MB，非壳脚本反代）` : `异常：${p} 不是标准 ELF 二进制文件！` };
-    } catch {}
+    } catch {
+    } finally {
+      if (fd !== undefined) {
+        try { closeSync(fd); } catch {}
+      }
+    }
   }
   return { ok: false, detail: '未找到或无法读取官方 agy 二进制（/usr/local/bin/agy）' };
 }
@@ -268,8 +300,8 @@ export async function runRiskGuardAudit({ runningAgy = 0 } = {}) {
     { id: 'dsh_local', title: 'DSH Go 本地回环与接入校验', status: existsSync('/etc/dsh-app/runtime.json') ? 'ok' : 'fail', detail: existsSync('/etc/dsh-app/runtime.json') ? '本地 DSH 运行时完好；Antigravity 通过本机 agent-host 接入' : '未找到 /etc/dsh-app/runtime.json' },
     { id: 'zero_prewarm', title: '后台零静默预热与防刷冷却', status: 'ok', detail: 'Antigravity 配额只在手动点按时查询，内置 60 秒防误触冷却；不后台轮询' },
     { id: 'clash_node', title: 'Clash 代理与目标节点校验', status: clash.ok ? 'ok' : 'fail', detail: clash.ok ? `已命中目标节点「${clash.expectedNode}」（${clash.detail}）` : `${clash.title}：${clash.detail}` },
-    { id: 'send_network_guard', title: '发消息前代理/节点强拦截', status: s.strictNetworkGuard ? 'ok' : 'warn', detail: s.strictNetworkGuard ? '已开启：掉代理或节点漂移时直接阻止发送，避免裸连/错节点' : '已关闭（建议开启，防止中途掉节点误发请求）' },
-    { id: 'concurrency_guard', title: 'Antigravity 并发熔断护栏', status: s.maxConcurrentAgy === 1 ? 'ok' : 'warn', detail: s.maxConcurrentAgy > 0 ? `当前限制最多 ${s.maxConcurrentAgy} 路并发（运行中 ${runningAgy} 路）` : `未限制并发（运行中 ${runningAgy} 路，建议设为 1 路严格单并发）` },
+    { id: 'send_network_guard', title: '启动/发送前代理与节点强拦截', status: 'ok', detail: `已强制开启：未开启 Clash 或未锁定「${s.clash.preferredNode}」时，Antigravity 无法启动、恢复会话或发送消息` },
+    { id: 'concurrency_guard', title: 'Antigravity 并发熔断护栏', status: 'ok', detail: `当前限制最多 ${s.maxConcurrentAgy} 路并发（硬上限 ${MAX_CONCURRENT_AGY} 路，运行中 ${runningAgy} 路）` },
   ];
   const hasFail = items.some(i => i.status === 'fail');
   const hasWarn = items.some(i => i.status === 'warn');
