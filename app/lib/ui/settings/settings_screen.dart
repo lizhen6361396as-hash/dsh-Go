@@ -60,6 +60,8 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../update/update_tiles.dart' show UpdateBadge;
 import 'about_page.dart';
+import 'antigravity_quota_page.dart';
+import 'antigravity_risk_guard_page.dart';
 import 'appearance/appearance_page.dart';
 import 'background_guide_page.dart';
 import 'chat_text_size_tile.dart';
@@ -184,6 +186,20 @@ class SettingsScreen extends ConsumerWidget {
                   ref.watch(agentBackendsProvider).value?.backends.where((b) => b.id == id).firstOrNull?.label,
               }),
               onTap: () => _push(context, const AgentsPage()),
+            ),
+            SettingsTile(
+              icon: Icons.verified_user_rounded,
+              tint: SettingsHues.ai,
+              title: 'Antigravity 风控红线守护中心',
+              subtitle: 'Clash 强门禁 · 仅美国635 中继 AI 可用 · 最多 3 路并发',
+              onTap: () => _push(context, const AntigravityRiskGuardPage()),
+            ),
+            SettingsTile(
+              icon: Icons.speed_rounded,
+              tint: SettingsHues.ai,
+              title: 'Antigravity 配额手动查询',
+              subtitle: '手动单次 agy usage · 60 秒防误触冷却',
+              onTap: () => _push(context, const AntigravityQuotaPage()),
             ),
             SettingsTile(
               icon: AppIcons.permissions,
