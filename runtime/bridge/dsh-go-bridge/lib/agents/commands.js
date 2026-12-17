@@ -3,6 +3,7 @@
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { BadAnswer } from './asks.js';
 import { AgentError } from './hub.js';
 import {
   guardSettings, updateGuardSettings, clashSettings, updateClashSettings, pinClashNode,
@@ -10,7 +11,6 @@ import {
 } from './antigravity-guard.js';
 
 const MAX_MESSAGE = 4 * 1024 * 1024;
-let agyUsageCache = null;
 const TARGET_KINDS = new Set(['create', 'resume']);
 const PLACEMENTS = new Set(['turn', 'steer', 'followup', 'now']);
 const DECISIONS = new Set(['allow-once', 'allow-always', 'reject']);
@@ -19,6 +19,7 @@ const CONTEXT_DETAILS = new Set(['summary', 'full']);
 export const agentString = (value, max = 4096) => (typeof value === 'string' && value.length <= max ? value : undefined);
 const str = agentString;
 const bad = message => new AgentError('bad-request', message);
+let agyUsageCache = null;
 const runningAgy = (hub, excludeKey) => hub.liveSessions().filter(s => s.backendId === 'acp:agy' && s.key !== excludeKey && (s.status === 'running' || s.status === 'initializing')).length;
 
 /** Agents start as plain processes: no shell expands `~`, so the bridge does. */
@@ -103,6 +104,76 @@ export function createAgentCommands(hub, {
   catalog = async (backend, { cwd, locale }) => ({ sessions: await hub.sessions(backend, { cwd, locale }) }),
 } = {}) {
   return {
+    /** `defaults`: agent -> {model?, mode?, effort?}, for sessions agents open for each other. */
+    async 'peer-defaults'(message) {
+      const { defaults } = message;
+      if (!defaults || typeof defaults !== 'object' || Array.isArray(defaults) || Object.keys(defaults).length > 64) throw bad('defaults is required');
+      await hub.keepPeerDefaults(defaults);
+      return {};
+    },
+    // Rooms (rooms.js): what they look like is read from their feeds.
+    async 'room-open'(message) {
+      const text = str(message.text, 100_000), agents = message.agents;
+      if (!text?.trim() || !Array.isArray(agents) || agents.length > 16 || agents.some(id => !str(id, 128))) throw bad('text and agents are required');
+      const folders = Object.fromEntries(Object.entries(message.folders ?? {}).filter(([host, cwd]) => str(host, 64) && str(cwd)));
+      if (message.modes !== undefined && (!message.modes || typeof message.modes !== 'object' || Array.isArray(message.modes))) {
+        throw bad('modes must be an object');
+      }
+      const modes = Object.fromEntries(Object.entries(message.modes ?? {}).filter(([agent, mode]) => str(agent, 128) && str(mode, 128)));
+      const first = Array.isArray(message.first) ? message.first.filter(id => agents.includes(id)) : [];
+      return { room: await hub.rooms.open({ title: str(message.title, 200)?.trim(), agents, cwd: folderOf(str(message.cwd)) || homedir(), folders, ...(Object.keys(modes).length > 0 ? { modes } : {}), each: message.each === true, first, text }) };
+    },
+    async 'room-say'(message) {
+      const text = str(message.text, 100_000);
+      if (!text?.trim()) throw bad('text is required');
+      // `files`: [{name, mediaType, data}] with base64 data (room-files.js). An older host does not read them.
+      await hub.rooms.say({ room: str(message.room, 64), to: str(message.to, 128), text, ...(message.files === undefined ? {} : { files: message.files }) });
+      return {};
+    },
+    // The bytes of a file said in a room, from the host that kept them.
+    async 'room-file'(message) {
+      const room = str(message.room, 64), id = str(message.file, 64);
+      if (!room || !id) throw bad('room and file are required');
+      return fitting(message, await hub.rooms.file({ room, id }), 'too-large', 'file');
+    },
+    // The bytes of a file a finished task listed as made, from the host where it was made.
+    async 'room-made'(message) {
+      const room = str(message.room, 64), task = str(message.task, 64), path = str(message.path, 4096);
+      if (!room || !task || !path) throw bad('room, task and path are required');
+      return fitting(message, await hub.rooms.made({ room, task, path }), 'too-large', 'file');
+    },
+    async 'room-add'(message) {
+      const title = str(message.title, 1000);
+      if (!title?.trim()) throw bad('title is required');
+      await hub.rooms.add({ room: str(message.room, 64), title: title.trim(), to: str(message.to, 128) });
+      return {};
+    },
+    async 'room-assign'(message) {
+      await hub.rooms.assign({ room: str(message.room, 64), task: str(message.task, 64), to: str(message.to, 128) });
+      return {};
+    },
+    async 'room-answer'(message) {
+      const text = str(message.text, 100_000);
+      if (!text?.trim()) throw bad('text is required');
+      await hub.rooms.answer({ room: str(message.room, 64), task: str(message.task, 64), text });
+      return {};
+    },
+    async 'room-stop'(message) {
+      await hub.rooms.stop({ room: str(message.room, 64) });
+      return {};
+    },
+    async 'room-seat-mode'(message) {
+      const room = str(message.room, 64), seat = str(message.seat, 128), mode = str(message.mode, 128);
+      if (!room || !seat || !mode?.trim()) throw bad('room, seat and mode are required');
+      await hub.rooms.setSeatMode({ room, seat, mode: mode.trim() });
+      return {};
+    },
+    // What a session waits for the person to decide (asks.js): `ask` is the id the hive showed.
+    async 'ask-answer'(message) {
+      const key = str(message.key, 1024), ask = str(message.ask, 1024), option = str(message.option, 512), text = str(message.text, 100_000);
+      if (!key || !ask) throw bad('key and ask are required');
+      try { return await hub.answerAsk(key, ask, { option, text }); } catch (error) { throw error instanceof BadAnswer ? bad(error.message) : error; }
+    },
     async 'custom-agents'() {
       return { agents: await hub.customAgents() };
     },
@@ -166,19 +237,11 @@ export function createAgentCommands(hub, {
     /** Antigravity 配额手动查询：只在按钮点按时运行 agy usage --json，60 秒冷却。 */
     async 'agy-usage'() {
       const now = Date.now();
-      if (agyUsageCache && now - agyUsageCache.at < 60_000) {
-        return { ...agyUsageCache.value, cached: true };
-      }
+      if (agyUsageCache && now - agyUsageCache.at < 60_000) return { ...agyUsageCache.value, cached: true };
       const result = await new Promise(resolve => {
         execFile('agy', ['usage', '--json'], { timeout: 30_000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout, stderr) => {
-          if (error) {
-            resolve({
-              ok: false,
-              error: (stderr?.toString() || error.message || 'agy usage failed').trim().slice(0, 4000),
-            });
-          } else {
-            resolve({ ok: true, output: stdout.toString().trim().slice(0, 200_000) });
-          }
+          if (error) resolve({ ok: false, error: (stderr?.toString() || error.message || 'agy usage failed').trim().slice(0, 4000) });
+          else resolve({ ok: true, output: stdout.toString().trim().slice(0, 200_000) });
         });
       });
       agyUsageCache = { at: now, value: result };
@@ -194,11 +257,8 @@ export function createAgentCommands(hub, {
       if (message.controllerUrl !== undefined || message.secret !== undefined || message.groups !== undefined ||
           message.preferredNode !== undefined || message.fallbackKeywords !== undefined) {
         updateClashSettings({
-          controllerUrl: message.controllerUrl,
-          secret: message.secret,
-          groups: message.groups,
-          preferredNode: message.preferredNode,
-          fallbackKeywords: message.fallbackKeywords,
+          controllerUrl: message.controllerUrl, secret: message.secret, groups: message.groups,
+          preferredNode: message.preferredNode, fallbackKeywords: message.fallbackKeywords,
         });
       }
       return clashSettings();
@@ -239,15 +299,18 @@ export function createAgentCommands(hub, {
     async open(message) {
       const backendId = str(message.backend, 128);
       if (!backendId) throw bad('backend is required');
+      const mode = str(message.mode, 128) || undefined;
       if (backendId === 'acp:agy' && message.target?.kind === 'create') {
         const gate = enforceAgyCreateLimit();
         if (!gate.allowed) throw new AgentError('risk-guard', gate.error);
       }
-      const key = await hub.start({ backendId, target: targetOf(message.target), locale: message.lang });
-      return attach(key);
+      const key = await hub.start({ backendId, target: targetOf(message.target), locale: message.lang, ...(mode ? { mode } : {}) });
+      return message.feed === true ? hub.view(key) : attach(key);
     },
+    // `feed`: the client reads the session's feed over its link, so only the rest is answered.
     async attach(message) {
-      return attach(str(message.key, 1024) ?? '');
+      const key = str(message.key, 1024) ?? '';
+      return message.feed === true ? hub.view(key) : attach(key);
     },
     async close(message) {
       await hub.close(str(message.key, 1024) ?? '');
@@ -290,8 +353,7 @@ export function createAgentCommands(hub, {
       return hub.submission(str(message.key, 1024) ?? '', clientMessageId);
     },
     permission(message) {
-      hub.respondPermission(str(message.key, 1024) ?? '', str(message.requestId, 512) ?? '', decisionOf(message.decision));
-      return {};
+      return hub.respondPermission(str(message.key, 1024) ?? '', str(message.requestId, 512) ?? '', decisionOf(message.decision));
     },
     question(message) {
       const answers = message.answers === null ? null : Array.isArray(message.answers?.answers) ? message.answers : undefined;
@@ -307,8 +369,7 @@ export function createAgentCommands(hub, {
     async mode(message) {
       const mode = str(message.mode, 256);
       if (!mode) throw bad('mode is required');
-      await hub.setMode(str(message.key, 1024) ?? '', mode);
-      return {};
+      return hub.setMode(str(message.key, 1024) ?? '', mode);
     },
     async effort(message) {
       const effort = message.effort === null ? null : str(message.effort, 256);

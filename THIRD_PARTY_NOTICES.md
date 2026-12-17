@@ -414,6 +414,11 @@ Libraries.dev metal-fx, translated to Flutter GLSL.
 | smart-turn v3.2（模型文件 `assets/speech/smart-turn-v3.2-cpu.onnx`） | `f766f81` | BSD-2-Clause | Copyright (c) 2024–2025, Daily | 语音通话判断一句话说完没有 |
 | sherpa-onnx（pub 包 `sherpa_onnx`、`sherpa_onnx_android_*`） | 1.13.4 | Apache-2.0 | Xiaomi Corporation 与 k2-fsa 贡献者 | 手机上的流式语音识别；它带的 `libonnxruntime.so` 也是 ONNX Runtime 1.27.0，只打包一份 |
 | Streaming Zipformer 中英双语模型（不随 APK，按需下载，csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20） | `98590b7` | Apache-2.0 | csukuangfj；上游 pfluo/k2fsa-zipformer-chinese-english-mixed | 实时字幕；许可全文随 APK 的 `assets/licenses/streaming-asr-model-APACHE-2.0.txt` |
+| window_manager、tray_manager（pub 包，只用于 Windows 桌面版；含各自的 Windows 插件代码） | 0.5.2、0.5.3 | MIT | Copyright (c) 2022-present LiJianying | 桌面版的自绘标题栏、窗口大小与位置记忆、系统托盘；移动端构建不含 |
+| screen_retriever、menu_base（上两者的依赖） | 0.2.2、0.1.1 | MIT | Copyright (c) 2022 LiJianying | 窗口落在哪块屏幕上；托盘菜单模型 |
+| shortid（pub 包，menu_base 的依赖） | 0.1.2 | BSD-3-Clause | Copyright (c) 2018, 0xff00ff | 托盘菜单项的编号 |
+| Node.js（Windows 桌面版随包的 `data/node/node.exe`，由 tooling/build-desktop.ps1 从 nodejs.org 下载并核对 SHA-256） | 22 LTS（版本与哈希固定在脚本里） | MIT 及其捆绑组件的许可 | Node.js contributors | 桌面版的主机（`runtime/agent-host`）用它运行 |
+| Microsoft Visual C++ Redistributable（Windows 桌面版 Profile/Release 随包的 VC143 CRT DLL：`msvcp140*.dll`、`vcruntime140*.dll`、`concrt140.dll`，由 `app/windows/CMakeLists.txt` 通过 CMake `InstallRequiredSystemLibraries` 从构建机 Visual Studio Redist 目录收集） | 随构建机 MSVC v143 工具集（VS 2022） | [Microsoft Visual Studio 可再分发代码条款](https://learn.microsoft.com/visualstudio/releases/2022/redistribution)（Microsoft 免费分发的运行时二进制，非开源） | Microsoft Corporation | 桌面版 `dsh_go.exe` 与各 Windows 原生插件 DLL 的 C++ 运行时，免预装 VC++ Redistributable |
 
 ### tawcroot（tawc，MIT）
 
@@ -496,21 +501,21 @@ APK 内置的 Linux 运行时由 `runtime/build-runtime.sh` 构建，以下组�
 | Node.js | 24.22.3 | https://nodejs.org | MIT 及其捆绑组件的许可 |
 | CPython | 3.12.15 | astral-sh/python-build-standalone | PSF-2.0 及其捆绑组件的许可 |
 | pnpm | 11.28.5 | npm | MIT |
-| DeepSeek Harness 主包（`@deepseek-ai/dsh`） | 0.3.0-rc.1 | npm | MIT；构建补丁集合由 `runtime/patches/pins.json` 决定 |
+| DeepSeek Harness 主包（`@deepseek-ai/dsh`） | 0.3.0-rc.2 | npm | MIT；构建补丁集合由 `runtime/patches/pins.json` 决定 |
 
 GPL / LGPL 组件的对应源码：proot、libtalloc、libandroid-shmem 的二进制取自 Termux 官方 apt 仓库（https://packages.termux.dev/apt/termux-main ），`runtime/build-runtime.sh` 固定了每个 .deb 的 SHA-256。源码分别在 https://github.com/termux/proot （tag `v5.1.107.105`，构建时一并下载并核对哈希）、https://www.samba.org/ftp/talloc/ （2.5.0）、https://github.com/termux/libandroid-shmem （0.7）；Termux 的构建配方在 https://github.com/termux/termux-packages 。本项目对这三个二进制的修改只有上面说的 DT_NEEDED / DT_SONAME 改名。
 
 ### npm 传递依赖与发行核验
 
-主包的 MIT 许可不覆盖所有传递依赖。当前默认依赖由 [`runtime/locks/dsh-0.3.0-rc.1/package-lock.json`](runtime/locks/dsh-0.3.0-rc.1/package-lock.json) 固定。以下版本和许可对应这份 lock；可选平台包是否分发，以目标 ABI 的实际 rootfs 文件清单为准。
+主包的 MIT 许可不覆盖所有传递依赖。当前默认依赖由 [`runtime/locks/dsh-0.3.0-rc.2/package-lock.json`](runtime/locks/dsh-0.3.0-rc.2/package-lock.json) 固定。以下版本和许可对应这份 lock；可选平台包是否分发，以目标 ABI 的实际 rootfs 文件清单为准。
 
 | 组件 | 固定版本 | 许可声明与随包条款 | 发行边界 |
 |---|---|---|---|
-| DeepSeek Harness 功能包（`@deepseek-ai/dsh-*`，包括对话导入、设备管理、SessionData、SQLite 存储及工具 registry） | 0.3.0-rc.1 | MIT | 保留各包 LICENSE；该范围不包括下面单列的 LibreOffice 与原生系统包 |
+| DeepSeek Harness 功能包（`@deepseek-ai/dsh-*`，包括对话导入、设备管理、SessionData、SQLite 存储及工具 registry） | 0.3.0-rc.2 | MIT | 保留各包 LICENSE；该范围不包括下面单列的 LibreOffice 与原生系统包 |
 | `@deepseek-ai/libreoffice-kit` | 0.2.5 | MPL-2.0，另附组件通知 | 保留 LICENSE、NOTICE 与 `frame-forwarding/LICENSE`；字体数据和 Windows delay-load 的独立通知也随对应文件保留 |
 | `@deepseek-ai/libreoffice-kit-linux-arm64-glibc`、`@deepseek-ai/libreoffice-kit-linux-x64-glibc` | 0.2.4 | MPL-2.0；捆绑库另有各自许可 | 按 ABI 保留平台包的 LICENSE、`licenses/` 与 `sources/`；对应源码和第三方通知由具体引擎发行物确定 |
 | `@deepseek-ai/node-addon-system` 及 Linux 原生平台包 | 0.1.2 | 包声明 BSD-3-Clause；入口包另附 DeepSeek MIT 通知 | 保留原生平台包的 BSD 三条款及 node-addon-landlock-run contributors 版权声明，同时保留入口包通知 |
-| `@earendil-works/pi-ai` | 1.9.1 | MIT | 版权所有 © 2026 Earendil Inc.；来源为[上游 v1.9.1 许可](https://github.com/earendil-works/pi/blob/v1.9.1/LICENSE)，版权行与 MIT 全文见下文 |
+| `@earendil-works/pi-ai` | 1.10.0 | MIT | 版权所有 © 2026 Earendil Inc.；来源为[上游 v1.10.0 许可](https://github.com/earendil-works/pi/blob/v1.10.0/LICENSE)，版权行与 MIT 全文见下文 |
 | `@modelcontextprotocol/core`、`@modelcontextprotocol/client`、`@modelcontextprotocol/server` | 2.2.0 | 包声明 MIT；实际 LICENSE 同时包含 Apache-2.0 与 MIT 文本 | 保留完整迁移说明与许可全文，按各贡献适用的条款分发，见下文 |
 | `@img/sharp-libvips-linux-arm64`、`@img/sharp-libvips-linux-x64` | 1.3.4 | LGPL-3.0-or-later | 按目标 ABI 的实际安装结果核对 libvips 及其捆绑组件许可与对应源码 |
 | `@isaacs/fs-minipass` | 4.0.1 | ISC | 保留 Isaac Z. Schlueter and Contributors 的版权与 ISC 许可 |
@@ -590,6 +595,7 @@ Copyright (c) 2023 LobeHub                                     (Lobe Icons)
 Copyright (c) 2021 RikkaW                                      (Shizuku-API)
 Copyright (c) 2018 湖北捷智云技术有限公司                        (flutter_webrtc)
 Copyright (c) 2015 Howard Yang                                 (react-native-webrtc)
+Copyright (c) 2022-present LiJianying                           (window_manager, tray_manager, screen_retriever, menu_base)
 Copyright © 2010-2026 three.js authors                         (Three.js)
 ```
 

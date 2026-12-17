@@ -1,4 +1,4 @@
-# 贰号机覆盖版：作者多后端 Agent 测试分支 + lite 精简 + 官方 v1.9.2 运行时。
+# 贰号机覆盖版：作者 v2.1.0（多 Agent 集合/蜂巢/Super Agent）+ lite 精简 + 官方 v2.1.0 运行时。
 # 包名 io.github.ccch1mneyyy.dsh_app.test；云端临时签名，本地用固定签名重签。
 name: Antigravity Side APK
 
@@ -15,7 +15,7 @@ concurrency:
 env:
   TZ: Asia/Shanghai
   FLUTTER_VERSION: 3.47.7
-  OFFICIAL_APK: https://github.com/ccch1mneyyy/dsh-Go/releases/download/v1.9.2/dsh-go-1.9.2-arm64.apk
+  OFFICIAL_APK: https://github.com/ccch1mneyyy/dsh-Go/releases/download/v2.1.0/dsh-go-2.1.0-arm64.apk
 
 jobs:
   apk:
@@ -63,7 +63,7 @@ jobs:
             "$RUNNER_TEMP/dshgo.keystore" "$STORE_PASS" "$KEY_ALIAS" "$KEY_PASS" > key.properties
           chmod 600 key.properties
 
-      - name: 取出官方运行时并合入多 Agent 桥
+      - name: 取出官方 2.1.0 运行时并合入多 Agent/蜂巢桥
         run: |
           set -euo pipefail
           curl -fL --retry 3 --retry-delay 5 -o /tmp/official.apk "$OFFICIAL_APK"
