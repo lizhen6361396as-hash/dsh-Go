@@ -58,7 +58,9 @@ typedef _HiveHostClient = ({HostRef host, DshClient client});
 /// start the same way, and again whenever a pick changes.
 final _hiveDefaultsProvider = Provider.autoDispose.family<void, _HiveHostClient>((ref, target) {
   final agents = ref.watch(
-    _hiveViewProvider(target.client).select((view) => [...?view.value?.agents.map((agent) => agent.id)].join('\n')),
+    _hiveViewProvider(target.client).select((view) => [
+      ...?view.value?.agents.where((agent) => !hiveAgentIsModelSeat(agent.id)).map((agent) => agent.id),
+    ].join('\n')),
   );
   if (agents.isEmpty) return;
   final defaults = <String, ({String? model, String? mode, String? effort})>{};
@@ -159,7 +161,8 @@ List<HiveSource> _hiveSources(Ref ref, {required bool across}) {
     if (reach) ref.watch(_hiveDefaultsProvider((host: host, client: client)));
     final view = reach ? ref.watch(_hiveViewProvider(client)).value : null;
     final defaultModes = <String, String>{
-      for (final agent in view?.agents ?? const <({String id, String label})>[])
+      for (final agent in (view?.agents ?? const <({String id, String label})>[])
+          .where((agent) => !hiveAgentIsModelSeat(agent.id)))
         agent.id: ?ref.watch(agentHostDefaultsProvider((host: host, backend: agent.id)).select((d) => d.mode)),
     };
     return HiveSource(
@@ -742,17 +745,24 @@ class HiveModel {
 /// it at work.
 class _Device {
   _Device(this.index, this.source) : at = '${source.host.kind.name}:${source.host.id}' {
+    final seen = <String>{};
     for (final agent in source.view.agents) {
+      final baseId = hiveAgentBaseId(agent.id);
+      if (!seen.add(baseId)) continue;
+      var base = agent;
+      for (final candidate in source.view.agents) {
+        if (candidate.id == baseId) { base = candidate; break; }
+      }
       final working = [
         for (final session in source.view.sessions)
-          if (session.agent == agent.id && (session.busy || session.waiting || session.room != null)) session,
+          if (hiveAgentBaseId(session.agent) == baseId && (session.busy || session.waiting || session.room != null)) session,
       ];
-      final name = hiveAgentName(agent.id, agent.label);
-      found['$at/${agent.id}'] = (agent: agent.id, name: name, session: working.firstOrNull);
+      final name = hiveAgentName(baseId, base.label);
+      found['$at/$baseId'] = (agent: baseId, name: name, session: working.firstOrNull);
       for (final (n, session) in working.indexed) {
-        final id = n == 0 ? '$at/${agent.id}' : '$at/${session.key}';
+        final id = n == 0 ? '$at/$baseId' : '$at/${session.key}';
         _bySession[session.key] = id;
-        found[id] = (agent: agent.id, name: name, session: session);
+        found[id] = (agent: baseId, name: name, session: session);
       }
     }
   }
@@ -770,7 +780,7 @@ class _Device {
 
   String cellOfSeat(String room, RoomSeat seat) {
     final session = source.view.sessions.where((s) => s.room == room && s.seat == seat.id).firstOrNull;
-    return session == null ? '$at/${seat.agent}' : cellOf(session.key);
+    return session == null ? '$at/${hiveAgentBaseId(seat.agent)}' : cellOf(session.key);
   }
 }
 
@@ -784,6 +794,16 @@ String hiveAgentName(String id, String label) => switch (id) {
   'codex' => 'Codex',
   _ => label,
 };
+
+/// The real agent behind a per-model Hive seat (`dsh:provider:model`, `acp:agy|model`).
+String hiveAgentBaseId(String id) {
+  if (id.startsWith('dsh:')) return 'dsh';
+  final bar = id.indexOf('|');
+  if (id.startsWith('acp:') && bar > 0) return id.substring(0, bar);
+  return id;
+}
+
+bool hiveAgentIsModelSeat(String id) => hiveAgentBaseId(id) != id;
 
 /// Grace window bridging the short gap between a cross-device `#finish` record (or
 /// direct ask handoff) and the remote host reporting `busy`, without permanently leaking

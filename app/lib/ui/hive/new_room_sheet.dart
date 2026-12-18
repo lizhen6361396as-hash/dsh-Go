@@ -48,11 +48,33 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
   bool _each = false, _opening = false;
 
   String _pickKey(_Pick pick) => '${pick.device.host.kind.name}:${pick.device.host.id}/${pick.agent.id}';
+  bool sameBase(_Pick a, _Pick b) =>
+      a.device.host == b.device.host && hiveAgentBaseId(a.agent.id) == hiveAgentBaseId(b.agent.id);
+
+  Future<void> _pickModels(_Pick base, List<_Pick> current) async {
+    final variants = _agentVariants(base.device, base.agent);
+    final chosen = await showAppSheet<List<_Pick>>(
+      context,
+      isScrollControlled: true,
+      builder: (_) => _ModelChooserSheet(
+        title: hiveAgentName(base.agent.id, base.agent.label),
+        variants: variants,
+        selected: [for (final pick in current) if (sameBase(pick, base)) pick],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _picked = [
+        for (final pick in current) if (!sameBase(pick, base)) pick,
+        ...chosen,
+      ];
+    });
+  }
 
   String _modeOf(_Pick pick) {
     final key = _pickKey(pick);
     if (_modes[key] case final chosen?) return chosen;
-    final saved = pick.device.defaultModes[pick.agent.id];
+    final saved = pick.device.defaultModes[pick.agent.id] ?? pick.device.defaultModes[hiveAgentBaseId(pick.agent.id)];
     if (saved != null && saved.isNotEmpty) return saved;
     return hiveDefaultModeFor(pick.agent.id);
   }
@@ -118,8 +140,8 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
     // Where most can join, unless the person says otherwise.
     final preferred = devices.isEmpty
         ? null
-        : devices.reduce((a, b) => b.view.agents.length >= a.view.agents.length ? b : a);
-    final wanted = _picked ?? (preferred == null ? const <_Pick>[] : all.where((pick) => pick.device == preferred).take(3));
+        : devices.reduce((a, b) => _agentChoices(b).length >= _agentChoices(a).length ? b : a);
+    final wanted = _picked ?? (preferred == null ? const <_Pick>[] : _agentChoices(preferred).take(3));
     final picked = [for (final pick in wanted) ?all.where((each) => same(each, pick)).firstOrNull];
     void toggle(_Pick pick) => setState(() {
       final on = picked.any((each) => same(each, pick));
@@ -221,13 +243,17 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            for (final pick in all.where((each) => each.device == device))
+                            for (final pick in _agentChoices(device))
                               HiveKey(
-                                label: hiveAgentName(pick.agent.id, pick.agent.label),
+                                label: picked.any((each) => sameBase(each, pick))
+                                    ? '${hiveAgentName(pick.agent.id, pick.agent.label)} · ${picked.where((each) => sameBase(each, pick)).length}'
+                                    : hiveAgentName(pick.agent.id, pick.agent.label),
                                 leading: HiveMark(pick.agent.id, name: pick.agent.label),
-                                on: picked.any((each) => same(each, pick)),
+                                on: picked.any((each) => sameBase(each, pick)),
                                 height: 36,
-                                onTap: () => toggle(pick),
+                                onTap: _agentVariants(device, pick.agent).length > 1
+                                    ? () => unawaited(_pickModels(pick, picked))
+                                    : () => toggle(pick),
                               ),
                           ],
                         ),
@@ -387,5 +413,112 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
 
 /// An agent and the device it is on.
 typedef _Pick = ({HiveSource device, ({String id, String label}) agent});
+
+/// One choice per real agent; its model variants are picked in [_ModelChooserSheet].
+List<_Pick> _agentChoices(HiveSource device) {
+  final seen = <String>{}, result = <_Pick>[];
+  for (final agent in device.view.agents) {
+    final baseId = hiveAgentBaseId(agent.id);
+    if (!seen.add(baseId)) continue;
+    var base = agent;
+    for (final candidate in device.view.agents) {
+      if (candidate.id == baseId) { base = candidate; break; }
+    }
+    result.add((device: device, agent: base));
+  }
+  return result;
+}
+
+List<_Pick> _agentVariants(HiveSource device, ({String id, String label}) base) => [
+  for (final agent in device.view.agents)
+    if (hiveAgentBaseId(agent.id) == hiveAgentBaseId(base.id)) (device: device, agent: agent),
+];
+
+class _ModelChooserSheet extends StatefulWidget {
+  const _ModelChooserSheet({required this.title, required this.variants, required this.selected});
+
+  final String title;
+  final List<_Pick> variants;
+  final List<_Pick> selected;
+
+  @override
+  State<_ModelChooserSheet> createState() => _ModelChooserSheetState();
+}
+
+class _ModelChooserSheetState extends State<_ModelChooserSheet> {
+  late final Set<String> _chosen = {for (final pick in widget.selected) pick.agent.id};
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n, theme = Theme.of(context);
+    final needSearch = widget.variants.length > 8;
+    final shown = _query.trim().isEmpty
+        ? widget.variants
+        : widget.variants.where((pick) {
+            final q = _query.trim().toLowerCase();
+            return hiveAgentName(pick.agent.id, pick.agent.label).toLowerCase().contains(q) ||
+                pick.agent.id.toLowerCase().contains(q);
+          }).toList();
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.72),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SheetTitleBar(widget.title),
+            if (needSearch)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: TextField(
+                  onChanged: (value) => setState(() => _query = value),
+                  decoration: InputDecoration(
+                    hintText: l10n.searchSettingsHint,
+                    prefixIcon: const Icon(AppIcons.search, size: 20),
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: shown.length,
+                itemBuilder: (context, index) {
+                  final pick = shown[index];
+                  return CheckboxListTile(
+                    value: _chosen.contains(pick.agent.id),
+                    title: Text(hiveAgentName(pick.agent.id, pick.agent.label)),
+                    subtitle: pick.agent.id == hiveAgentBaseId(pick.agent.id)
+                        ? Text(l10n.commonDefault, style: theme.textTheme.bodySmall)
+                        : null,
+                    onChanged: (on) => setState(() {
+                      if (on == true) _chosen.add(pick.agent.id);
+                      else _chosen.remove(pick.agent.id);
+                    }),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop([
+                    for (final pick in widget.variants)
+                      if (_chosen.contains(pick.agent.id)) pick,
+                  ]),
+                  child: Text(l10n.commonDone),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 String _folderName(String path) => path.split(RegExp(r'[/\\]')).where((part) => part.isNotEmpty).lastOrNull ?? path;
