@@ -36,7 +36,7 @@ def main() -> None:
     manifest0 = json.loads(manifest_path0.read_text(encoding="utf-8"))
     version0 = str(manifest0.get("runtimeVersion", ""))
     base_version = re.sub(r"-agents\d+$", "", version0)
-    new_version = base_version + "-agents6"
+    new_version = base_version + "-agents7"
     info_path = work / "etc/dsh-app/runtime.json"
     if info_path.is_file():
         info = json.loads(info_path.read_text(encoding="utf-8"))

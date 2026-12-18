@@ -27,7 +27,7 @@
 // prompt at a time, so the hub keeps that queue for it (#hold, #drain) and
 // announces it with the same `pending.changed` events the native queues emit.
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { bundledClaude, useInstalledClaudeSdk } from './claude-sdk.js';
@@ -117,6 +117,21 @@ const commandsOf = async capabilities => (capabilities.commands === undefined ? 
 /** DSH as its own command offers it (`dsh --profile acp`), for a host DSH does not run in. */
 const DSH_AGENT = { key: 'dsh', label: 'DSH', command: 'dsh', args: ['--profile', 'acp'], versionArgs: ['--version'], hint: 'Install DSH: npm i -g @deepseek-ai/dsh' };
 const SEAT_MODEL_SEP = '|';
+const AGY_FALLBACK_MODELS = [
+  ['gemini-4-neon', 'Gemini 4 Neon'],
+  ['gemini-4-carbon', 'Gemini 4 Carbon'],
+  ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'],
+  ['gemini-4-argon', 'Gemini 4 Argon'],
+  ['gemini-3.8-flash', 'Gemini 3.8 Flash'],
+  ['gemini-3.7-flash', 'Gemini 3.7 Flash'],
+  ['gemini-3.6-flash', 'Gemini 3.6 Flash'],
+  ['gemini-3.5-flash', 'Gemini 3.5 Flash'],
+  ['claude-opus-5-5', 'Claude Opus 5.5'],
+  ['claude-sonnet-5-5', 'Claude Sonnet 5.5'],
+  ['gemini-pro-orchestrator-neon', 'Orchestrator (Neon)'],
+  ['gemini-pro-orchestrator-carbon', 'Orchestrator (Carbon)'],
+  ['gemini-pro-orchestrator-argon', 'Orchestrator (Argon)'],
+];
 const seatModelId = (backendId, model) => `${backendId}${SEAT_MODEL_SEP}${encodeURIComponent(model)}`;
 const splitSeatAgent = value => {
   const at = typeof value === 'string' ? value.indexOf(SEAT_MODEL_SEP) : -1;
@@ -242,6 +257,44 @@ export class AgentHub {
 
   #dataDir(backendId) {
     return join(this.#dataRoot, 'backends', backendId.replace(/[^A-Za-z0-9._-]/g, '-'));
+  }
+
+  async #agyModels() {
+    const models = new Map(AGY_FALLBACK_MODELS), dir = this.#dataDir('acp:agy');
+    try {
+      const saved = JSON.parse(await readFile(join(dir, 'agy-model-catalog.json'), 'utf8'));
+      for (const row of Array.isArray(saved) ? saved : []) {
+        const id = typeof row?.id === 'string' ? row.id.trim() : '';
+        if (id) models.set(id, (typeof row.label === 'string' && row.label.trim()) || id);
+      }
+    } catch {}
+    try {
+      const seen = JSON.parse(await readFile(join(dir, 'agy-modes.json'), 'utf8'));
+      for (const row of Object.values(seen && typeof seen === 'object' ? seen : {})) {
+        const id = typeof row?.model === 'string' ? row.model.trim() : '';
+        if (id && !models.has(id)) models.set(id, id);
+      }
+    } catch {}
+    const picked = await this.#peerDefaults?.of('acp:agy').catch(() => ({}));
+    if (picked?.model && !models.has(picked.model)) models.set(picked.model, picked.model);
+    return models;
+  }
+
+  async #rememberAgyModels(session) {
+    const listed = await session.capabilities?.models?.list?.();
+    if (!Array.isArray(listed) || listed.length === 0) return;
+    const rows = listed.filter(row => typeof row?.id === 'string' && row.id.trim())
+      .map(row => ({ id: row.id.trim(), label: typeof row.label === 'string' && row.label.trim() ? row.label.trim() : row.id.trim() }));
+    if (rows.length === 0) return;
+    const dir = this.#dataDir('acp:agy'), file = join(dir, 'agy-model-catalog.json');
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    try {
+      await writeFile(tmp, `${JSON.stringify(rows, null, 2)}\n`, { mode: 0o600 });
+      await rename(tmp, file);
+    } catch (error) {
+      this.#logger?.debug?.(`agents: acp:agy model catalog not saved (${error?.message ?? error})`);
+    }
   }
 
   #debug = message => this.#logger?.debug?.(`agents: ${cleanAgentDiagnostic(message)}`);
@@ -627,6 +680,7 @@ export class AgentHub {
     try { session = await backend.open(target, this.#host(backendId, cwd, locale, servers)); }
     catch (error) { lent?.end(); throw error; }
     const key = `${backendId}/${session.ref.sessionId}`;
+    if (backendId === 'acp:agy') void this.#rememberAgyModels(session).catch(error => this.#debug(`acp:agy model catalog not read (${error?.message ?? error})`));
     lent?.bind(key);
     if (this.#live.has(key)) {
       lent?.end();
@@ -1490,10 +1544,9 @@ export class AgentHub {
       if (rows.every(row => row.installed === undefined)) rows = await this.list();
       const ready = rows.filter(row => row.installed && row.auth !== 'missing').map(({ id, label }) => ({ id, label }));
       if (ready.some(({ id }) => id === 'acp:agy')) {
-        const picked = await this.#peerDefaults?.of('acp:agy').catch(() => ({}));
-        const models = new Set(['gemini-4-neon']);
-        if (picked?.model) models.add(picked.model);
-        for (const model of models) ready.push({ id: seatModelId('acp:agy', model), label: `Antigravity · ${model}` });
+        for (const [model, label] of await this.#agyModels()) {
+          ready.push({ id: seatModelId('acp:agy', model), label: `Antigravity · ${label}` });
+        }
       }
       return ready;
     };
