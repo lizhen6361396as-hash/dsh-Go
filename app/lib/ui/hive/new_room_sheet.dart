@@ -11,7 +11,6 @@ import '../../l10n/l10n.dart';
 import '../../state/agent_backend_state.dart' show agentNewChatCwdProvider;
 import '../../state/hive_state.dart';
 import '../../state/hosts_state.dart' show activeHostProvider;
-import '../../state/settings_state.dart';
 import '../common/expand_reveal.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
@@ -45,30 +44,70 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
 
   /// Per-agent permission mode overrides keyed by [_pickKey].
   final _modes = <String, String>{};
+  final _roles = <String, String>{};
   bool _each = false, _opening = false;
 
   String _pickKey(_Pick pick) => '${pick.device.host.kind.name}:${pick.device.host.id}/${pick.agent.id}';
-  bool sameBase(_Pick a, _Pick b) =>
-      a.device.host == b.device.host && hiveAgentBaseId(a.agent.id) == hiveAgentBaseId(b.agent.id);
 
-  Future<void> _pickModels(_Pick base, List<_Pick> current) async {
-    final variants = _agentVariants(base.device, base.agent);
+  Future<void> _chooseModels(List<_Pick> current, List<_Pick> choices) async {
+    final zh = context.l10n.localeName.startsWith('zh');
     final chosen = await showAppSheet<List<_Pick>>(
       context,
       isScrollControlled: true,
       builder: (_) => _ModelChooserSheet(
-        title: hiveAgentName(base.agent.id, base.agent.label),
-        variants: variants,
-        selected: [for (final pick in current) if (sameBase(pick, base)) pick],
+        title: zh ? '选择模型' : 'Choose models',
+        variants: choices,
+        selected: current,
       ),
     );
     if (chosen == null || !mounted) return;
-    setState(() {
-      _picked = [
-        for (final pick in current) if (!sameBase(pick, base)) pick,
-        ...chosen,
-      ];
-    });
+    setState(() => _picked = chosen);
+  }
+
+  String _roleOf(_Pick pick) => _roles[_pickKey(pick)] ?? '辅助';
+
+  Future<void> _editRole(_Pick pick) async {
+    final l10n = context.l10n, zh = l10n.localeName.startsWith('zh');
+    final ctrl = TextEditingController(text: _roleOf(pick));
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(zh ? '角色 / 职位' : 'Role / position'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 10,
+            children: [
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText: zh ? '例如：统领、辅助、开发、测试' : 'e.g. lead, helper, developer, tester',
+                ),
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final role in (zh ? const ['统领', '辅助', '干事', '审查'] : const ['Lead', 'Helper', 'Worker', 'Reviewer']))
+                    ActionChip(
+                      label: Text(role),
+                      onPressed: () => setDialogState(() => ctrl.text = role),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(l10n.commonCancel)),
+            FilledButton(onPressed: () => Navigator.of(dialogContext).pop(ctrl.text.trim()), child: Text(l10n.commonDone)),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (value != null && mounted) setState(() => _roles[_pickKey(pick)] = value);
   }
 
   String _modeOf(_Pick pick) {
@@ -115,6 +154,7 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
         cwd: cwd,
         folders: {if (cwd != null && cwd.isNotEmpty && far.isNotEmpty) far.first.view.id: cwd},
         modes: {for (final pick in picked) name(pick): _modeOf(pick)},
+        roles: {for (final pick in picked) name(pick): _roleOf(pick)},
         each: _each,
         first: _each ? const [] : first.map(name).toList(),
       );
@@ -131,7 +171,6 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
       for (final device in ref.watch(hiveSourcesProvider))
         if (device.watch != null && device.view.agents.isNotEmpty) device,
     ];
-    final across = ref.watch(settingsProvider.select((settings) => settings.hiveAcross));
     final all = [
       for (final device in devices)
         for (final agent in device.view.agents) (device: device, agent: agent),
@@ -140,17 +179,10 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
     // Where most can join, unless the person says otherwise.
     final preferred = devices.isEmpty
         ? null
-        : devices.reduce((a, b) => _agentChoices(b).length >= _agentChoices(a).length ? b : a);
-    final wanted = _picked ?? (preferred == null ? const <_Pick>[] : _agentChoices(preferred).take(3));
+        : devices.reduce((a, b) => _modelChoices(b).length >= _modelChoices(a).length ? b : a);
+    final modelChoices = [for (final device in devices) ..._modelChoices(device)];
+    final wanted = _picked ?? (preferred == null ? const <_Pick>[] : _modelChoices(preferred).take(3));
     final picked = [for (final pick in wanted) ?all.where((each) => same(each, pick)).firstOrNull];
-    void toggle(_Pick pick) => setState(() {
-      final on = picked.any((each) => same(each, pick));
-      _picked = [
-        for (final each in picked)
-          if (on ? !same(each, pick) : across || each.device.host == pick.device.host) each,
-        if (!on) pick,
-      ];
-    });
     final cwd = ref.watch(agentNewChatCwdProvider), spread = {for (final pick in picked) pick.device.host}.length > 1;
     final head = theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant);
     final quiet = theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
@@ -221,44 +253,20 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
               ),
               part(
                 l10n.hiveNewRoomWho,
-                Column(
+                Wrap(
                   key: const ValueKey('new-room-who'),
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    for (final device in devices) ...[
-                      if (devices.length > 1)
-                        Row(
-                          spacing: 6,
-                          children: [
-                            Icon(device.mobile ? AppIcons.thisPhone : AppIcons.computer, size: 14, color: quiet?.color),
-                            Flexible(
-                              child: Text(device.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: quiet),
-                            ),
-                          ],
-                        ),
-                      Padding(
-                        padding: EdgeInsets.only(bottom: device == devices.last ? 0 : 4),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final pick in _agentChoices(device))
-                              HiveKey(
-                                label: picked.any((each) => sameBase(each, pick))
-                                    ? '${hiveAgentName(pick.agent.id, pick.agent.label)} · ${picked.where((each) => sameBase(each, pick)).length}'
-                                    : hiveAgentName(pick.agent.id, pick.agent.label),
-                                leading: HiveMark(pick.agent.id, name: pick.agent.label),
-                                on: picked.any((each) => sameBase(each, pick)),
-                                height: 36,
-                                onTap: _agentVariants(device, pick.agent).length > 1
-                                    ? () => unawaited(_pickModels(pick, picked))
-                                    : () => toggle(pick),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
+                    HiveKey(
+                      label: picked.isEmpty
+                          ? (l10n.localeName.startsWith('zh') ? '选择模型' : 'Choose models')
+                          : '${l10n.localeName.startsWith('zh') ? '选择模型' : 'Choose models'} · ${picked.length}',
+                      leading: const Icon(AppIcons.engine, size: 16),
+                      on: picked.isNotEmpty,
+                      height: 36,
+                      onTap: () => unawaited(_chooseModels(picked, modelChoices)),
+                    ),
                   ],
                 ),
               ),
@@ -291,22 +299,41 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
                                 children: [
                                   HiveMark(pick.agent.id, name: pick.agent.label, size: 22),
                                   Expanded(
-                                    child: Text.rich(
-                                      TextSpan(
-                                        children: [
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text.rich(
                                           TextSpan(
-                                            text: named(pick),
-                                            style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                                            children: [
+                                              TextSpan(
+                                                text: named(pick),
+                                                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                                              ),
+                                              if (spread)
+                                                TextSpan(
+                                                  text: ' · ${pick.device.name}',
+                                                  style: quiet,
+                                                ),
+                                            ],
                                           ),
-                                          if (spread)
-                                            TextSpan(
-                                              text: ' · ${pick.device.name}',
-                                              style: quiet,
-                                            ),
-                                        ],
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        TextButton(
+                                          style: TextButton.styleFrom(
+                                            padding: EdgeInsets.zero,
+                                            minimumSize: const Size(0, 22),
+                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                            alignment: Alignment.centerLeft,
+                                          ),
+                                          onPressed: () => unawaited(_editRole(pick)),
+                                          child: Text(
+                                            '${l10n.localeName.startsWith('zh') ? '角色 / 职位' : 'Role'}：${_roleOf(pick)}',
+                                            style: quiet?.copyWith(color: scheme.primary),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                   HiveModeBadge(
@@ -433,6 +460,20 @@ List<_Pick> _agentVariants(HiveSource device, ({String id, String label}) base) 
   for (final agent in device.view.agents)
     if (hiveAgentBaseId(agent.id) == hiveAgentBaseId(base.id)) (device: device, agent: agent),
 ];
+
+/// What a person picks in a room: models, not the agents that carry them.
+List<_Pick> _modelChoices(HiveSource device) {
+  final result = <_Pick>[];
+  for (final base in _agentChoices(device)) {
+    final models = [
+      for (final pick in _agentVariants(device, base.agent))
+        if (hiveAgentIsModelSeat(pick.agent.id)) pick,
+    ];
+    if (models.isNotEmpty) result.addAll(models);
+    else result.add(base);
+  }
+  return result;
+}
 
 class _ModelChooserSheet extends StatefulWidget {
   const _ModelChooserSheet({required this.title, required this.variants, required this.selected});

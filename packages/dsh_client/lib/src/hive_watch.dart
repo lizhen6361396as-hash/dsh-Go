@@ -435,6 +435,7 @@ class HiveWatch {
     String? cwd,
     Map<String, String> folders = const {},
     Map<String, String> modes = const {},
+    Map<String, String> roles = const {},
     bool each = false,
     List<String> first = const [],
   }) async {
@@ -447,6 +448,7 @@ class HiveWatch {
           'cwd': ?cwd,
           if (folders.isNotEmpty) 'folders': folders,
           if (modes.isNotEmpty) 'modes': modes,
+          if (roles.isNotEmpty) 'roles': roles,
           if (each) 'each': true,
           if (first.isNotEmpty) 'first': first,
         }),

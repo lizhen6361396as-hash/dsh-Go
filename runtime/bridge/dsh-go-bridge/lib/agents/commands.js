@@ -121,8 +121,12 @@ export function createAgentCommands(hub, {
         throw bad('modes must be an object');
       }
       const modes = Object.fromEntries(Object.entries(message.modes ?? {}).filter(([agent, mode]) => str(agent, 128) && str(mode, 128)));
+      if (message.roles !== undefined && (!message.roles || typeof message.roles !== 'object' || Array.isArray(message.roles))) {
+        throw bad('roles must be an object');
+      }
+      const roles = Object.fromEntries(Object.entries(message.roles ?? {}).filter(([agent, role]) => str(agent, 128) && str(role, 128)));
       const first = Array.isArray(message.first) ? message.first.filter(id => agents.includes(id)) : [];
-      return { room: await hub.rooms.open({ title: str(message.title, 200)?.trim(), agents, cwd: folderOf(str(message.cwd)) || homedir(), folders, ...(Object.keys(modes).length > 0 ? { modes } : {}), each: message.each === true, first, text }) };
+      return { room: await hub.rooms.open({ title: str(message.title, 200)?.trim(), agents, cwd: folderOf(str(message.cwd)) || homedir(), folders, ...(Object.keys(modes).length > 0 ? { modes } : {}), ...(Object.keys(roles).length > 0 ? { roles } : {}), each: message.each === true, first, text }) };
     },
     async 'room-say'(message) {
       const text = str(message.text, 100_000);

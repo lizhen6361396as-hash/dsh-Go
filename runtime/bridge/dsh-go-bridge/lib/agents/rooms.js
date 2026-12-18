@@ -665,11 +665,11 @@ export class Rooms {
     return holds.find(task => task.state === 'doing') ?? holds[0];
   }
 
-  #sit(room, by, { agent, label, key, host = this.#self, cwd, mode }) {
+  #sit(room, by, { agent, label, key, host = this.#self, cwd, mode, role }) {
     let id = agent.replace(/^acp:/, '').replace(/[^\w-]/g, '-');
     for (let n = 2; room.seats.has(id) || id === YOU; n++) id = `${id.replace(/-\d+$/, '')}-${n}`;
     const named = each => new Set([...each.seats.values()].map(seat => seat.name));
-    const name = seatName(room.log.about?.title, named(room), new Set([...this.#rooms.values()].flatMap(each => [...named(each)])));
+    const name = (typeof role === 'string' && role.trim()) || seatName(room.log.about?.title, named(room), new Set([...this.#rooms.values()].flatMap(each => [...named(each)])));
     this.#put(room, by, { seat: { id, agent, node: host, label, ...(name ? { name } : {}), ...(cwd ? { cwd } : {}), ...(mode ? { mode } : {}) } });
     const seat = room.seats.get(id);
     if (key) this.#bind(room, seat, key);
@@ -1237,12 +1237,12 @@ export class Rooms {
   // ── for people ─────────────────────────────────────────────────────────────
 
   /** `folders`: where members on other hosts work, by host. `modes`: initial permission mode per agent spec. `each`: all answer the same on their own, then one puts it together. `first`: those of `agents` that start on it at once, when it is not the first alone. */
-  async open({ title, agents, cwd, folders = {}, modes = {}, each = false, first = [], text }) {
+  async open({ title, agents, cwd, folders = {}, modes = {}, roles = {}, each = false, first = [], text }) {
     await this.ready;
     const there = await this.#agents();
     if (agents.length === 0 || agents.some(name => !there.some(({ id }) => id === name))) throw new PeerError('pick agents that can be reached');
     const room = this.#open(title || headline(text), cwd, YOU, each ? { each } : {});
-    const seats = agents.map(name => ({ ...this.#seatFor(there, name), ...(modes[name] ? { mode: modes[name] } : {}) }))
+    const seats = agents.map(name => ({ ...this.#seatFor(there, name), ...(modes[name] ? { mode: modes[name] } : {}), ...(typeof roles[name] === 'string' && roles[name].trim() ? { role: roles[name].trim() } : {}) }))
       .map(seat => this.#sit(room, YOU, { ...seat, cwd: folders[seat.host] }));
     const starters = each ? [] : seats.filter((seat, at) => first.includes(agents[at])), said = this.#say(room, YOU, text, [], { start: true });
     for (const seat of starters.length > 0 ? starters : seats.slice(0, 1)) this.#tell(room, seat, said.id);
