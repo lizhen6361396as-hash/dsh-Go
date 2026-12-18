@@ -46,11 +46,11 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
         let models = [];
         try { models = await llm.listModels(provider.id); } catch {}
         for (const model of models ?? []) {
-          if (!model?.id || !model?.name) continue;
+          if (!model?.id) continue;
           const id = modelAgentId(provider.id, model.id);
           if (seen.has(id)) continue;
           seen.add(id);
-          rows.push({ id, label: `DSH · ${model.name}` });
+          rows.push({ id, label: `DSH · ${model.name || model.id}` });
         }
       }
     } catch {}

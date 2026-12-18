@@ -19,7 +19,10 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 
 /// Default permission mode id for [agentId] when no saved default exists.
-String hiveDefaultModeFor(String agentId) => agentId == 'codex' ? 'auto' : 'default';
+String hiveDefaultModeFor(String agentId) {
+  if (agentId == 'dsh' || agentId.startsWith('dsh:')) return 'bypassPermissions';
+  return agentId == 'codex' ? 'auto' : 'default';
+}
 
 /// Selectable permission modes for [agentId] in Hive (falls back to
 /// `[default, bypassPermissions]` for any generic ACP agent).
