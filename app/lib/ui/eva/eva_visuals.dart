@@ -18,8 +18,8 @@ const _nervAvatarAsset = 'assets/eva/nerv-avatar.jpg';
 
 const _asukaWallpaperLightAsset = 'assets/eva/asuka-wallpaper-light.jpg';
 const _asukaWallpaperDarkAsset = 'assets/eva/asuka-wallpaper-dark.jpg';
-const _reiWallpaperLightAsset = 'assets/rei-wallpaper-light.jpg';
-const _reiWallpaperDarkAsset = 'assets/rei-wallpaper-dark.jpg';
+const _reiWallpaperLightAsset = 'assets/eva/rei-wallpaper-light.jpg';
+const _reiWallpaperDarkAsset = 'assets/eva/rei-wallpaper-dark.jpg';
 const _nervWallpaperLightAsset = 'assets/eva/nerv-wallpaper-light.jpg';
 const _nervWallpaperDarkAsset = 'assets/eva/nerv-wallpaper-dark.jpg';
 

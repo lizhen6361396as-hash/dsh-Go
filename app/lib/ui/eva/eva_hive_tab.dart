@@ -109,8 +109,8 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        '${agentCells.length} 个模型节点 · $busyCount 个在忙 · ${rooms.length} 个协作群',
-                        style: TextStyle(fontSize: 12.2, color: pal.textSecondary),
+                        '${agentCells.length} 个在线节点 · $busyCount 个协作中 · AGY 硬锁 1 路',
+                        style: TextStyle(fontSize: 12, color: pal.textSecondary),
                       ),
                     ],
                   ),
@@ -241,57 +241,45 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
               ),
             ],
 
-            // 2) Unit-03 Hexagonal Honeycomb Topology Canvas (collapsible)
-            const SizedBox(height: 14),
-            EvaLiquidGlass(
-              isDark: isDark,
-              tint: pal.cardBg,
-              borderRadius: BorderRadius.circular(22),
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.hexagon_outlined, size: 16, color: pal.amber),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          '节点蜂巢拓扑',
-                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.textPrimary),
-                        ),
-                      ),
-                      Text(
-                        'AGY 蜂巢硬锁 1 路',
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: pal.textMuted),
-                      ),
-                      const SizedBox(width: 6),
-                      InkWell(
-                        onTap: () => setState(() => _canvasExpanded = !_canvasExpanded),
-                        borderRadius: BorderRadius.circular(999),
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Icon(
-                            _canvasExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                            size: 19,
-                            color: pal.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
+            // 2) Borderless Floating Unit-03 Hexagonal Honeycomb Topology Canvas (v2 Airy Style)
+            const SizedBox(height: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_canvasExpanded)
+                  EvaHiveHexCanvas(
+                    model: model,
+                    pal: pal,
+                    selectedCellId: _selectedCellId,
+                    enableMotion: eva.effectiveEnableMotion,
+                    onTapCell: (cell) => _onTapCell(cell, model),
                   ),
-                  if (_canvasExpanded) ...[
-                    const SizedBox(height: 4),
-                    EvaHiveHexCanvas(
-                      model: model,
-                      pal: pal,
-                      selectedCellId: _selectedCellId,
-                      enableMotion: eva.effectiveEnableMotion,
-                      onTapCell: (cell) => _onTapCell(cell, model),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: InkWell(
+                    onTap: () => setState(() => _canvasExpanded = !_canvasExpanded),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _canvasExpanded ? '收起蜂巢视图' : '展开蜂巢视图',
+                            style: TextStyle(fontSize: 11, color: pal.textMuted),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            _canvasExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                            size: 16,
+                            color: pal.textMuted,
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
-                ],
-              ),
+                  ),
+                ),
+              ],
             ),
 
             // 3) 3 Real Low-Friction Collaboration Templates (prefill prompt + mode)

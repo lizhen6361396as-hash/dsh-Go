@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../../state/eva_ui_state.dart';
@@ -20,63 +18,21 @@ class EvaSceneAtmospherePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Whisper-light atmospheric bloom only; risograph wallpapers already carry
+    // authentic hand-drafted radar rings & crosshairs.
     final glow = Paint()
       ..shader = RadialGradient(
         center: character == EvaCharacter.asuka
-            ? const Alignment(0.75, 0.80)
-            : (character == EvaCharacter.nerv ? const Alignment(0.0, -0.75) : const Alignment(-0.65, -0.70)),
-        radius: 0.95,
+            ? const Alignment(0.70, 0.82)
+            : (character == EvaCharacter.nerv ? const Alignment(0.0, -0.78) : const Alignment(-0.65, -0.72)),
+        radius: 0.90,
         colors: [
-          primary.withValues(alpha: isDark ? 0.16 : 0.11),
-          secondary.withValues(alpha: isDark ? 0.08 : 0.05),
+          primary.withValues(alpha: isDark ? 0.09 : 0.05),
+          secondary.withValues(alpha: isDark ? 0.04 : 0.025),
           Colors.transparent,
         ],
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, glow);
-
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.85
-      ..color = primary.withValues(alpha: isDark ? 0.09 : 0.07);
-    if (character == EvaCharacter.asuka) {
-      for (var i = 0; i < 4; i++) {
-        final offset = i * 24.0;
-        canvas.drawLine(
-          Offset(size.width * 0.55 + offset, size.height),
-          Offset(size.width, size.height * 0.68 + offset),
-          line,
-        );
-      }
-    } else if (character == EvaCharacter.nerv) {
-      for (double x = 16; x < size.width; x += 63) {
-        _drawHex(canvas, Offset(x, 64), 18, line);
-      }
-    } else {
-      canvas.drawCircle(Offset(size.width * 0.85, size.height * 0.16), 62, line);
-      canvas.drawCircle(
-        Offset(size.width * 0.85, size.height * 0.16),
-        92,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.85
-          ..color = secondary.withValues(alpha: isDark ? 0.08 : 0.06),
-      );
-    }
-  }
-
-  void _drawHex(Canvas canvas, Offset center, double r, Paint paint) {
-    final path = Path();
-    for (var i = 0; i < 6; i++) {
-      final a = (60 * i - 30) * math.pi / 180;
-      final pt = Offset(center.dx + r * math.cos(a), center.dy + r * math.sin(a));
-      if (i == 0) {
-        path.moveTo(pt.dx, pt.dy);
-      } else {
-        path.lineTo(pt.dx, pt.dy);
-      }
-    }
-    path.close();
-    canvas.drawPath(path, paint);
   }
 
   @override

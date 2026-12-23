@@ -44,10 +44,7 @@ class EvaCommandDeckHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final topPad = MediaQuery.paddingOf(context).top;
     return Container(
-      padding: EdgeInsets.fromLTRB(16, topPad + 10, 10, 10),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: tokens.hairline, width: 0.65)),
-      ),
+      padding: EdgeInsets.fromLTRB(18, topPad + 12, 12, 8),
       child: manageMode
           ? Row(
               children: [
@@ -80,9 +77,9 @@ class EvaCommandDeckHeader extends StatelessWidget {
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: totalRunning > 0
-                                ? tokens.accentSecondary
-                                : tokens.accentPrimary.withValues(alpha: 0.65),
-                            width: totalRunning > 0 ? 2.0 : 1.4,
+                                ? tokens.accentPrimary
+                                : tokens.hairline,
+                            width: totalRunning > 0 ? 1.8 : 1.0,
                           ),
                         ),
                         child: eva.isEva
@@ -90,12 +87,12 @@ class EvaCommandDeckHeader extends StatelessWidget {
                                 child: Image(
                                   image: evaAvatarImageProvider(eva),
                                   fit: BoxFit.cover,
-                                  alignment: Alignment.topCenter,
+                                  alignment: Alignment.center,
                                   gaplessPlayback: true,
                                 ),
                               )
                             : CircleAvatar(
-                                backgroundColor: tokens.accentPrimary.withValues(alpha: 0.16),
+                                backgroundColor: tokens.accentPrimary.withValues(alpha: 0.14),
                                 child: Icon(Icons.auto_awesome_rounded, color: tokens.accentPrimary, size: 20),
                               ),
                       ),
@@ -103,8 +100,8 @@ class EvaCommandDeckHeader extends StatelessWidget {
                         right: -1,
                         bottom: -1,
                         child: Container(
-                          width: 12,
-                          height: 12,
+                          width: 11,
+                          height: 11,
                           decoration: BoxDecoration(
                             color: connected ? tokens.semanticSuccess : tokens.semanticWarning,
                             shape: BoxShape.circle,
@@ -123,33 +120,27 @@ class EvaCommandDeckHeader extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Text(
-                              eva.isEva ? 'EVA 指挥台' : '工作台',
-                              style: TextStyle(
-                                fontSize: 19.5,
-                                fontWeight: FontWeight.w800,
-                                color: tokens.textPrimary,
-                                letterSpacing: -0.2,
-                              ),
-                            ),
-                            if (eva.isEva) ...[
-                              const SizedBox(width: 8),
-                              EvaCodeBadge(tokens: tokens),
-                            ],
-                          ],
+                        Text(
+                          eva.isEva ? 'EVA Agent' : '工作台',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.textPrimary,
+                            letterSpacing: -0.3,
+                          ),
                         ),
                         const SizedBox(height: 1.5),
                         Text(
                           connected
-                              ? (eva.isEva ? '${tokens.displayTitle} 待命 · 点头像拉出指挥抽屉' : '核心服务已连接')
+                              ? (eva.isEva
+                                  ? '${EvaThemeTokens.characterShortLabel(eva.character)} · ${totalRunning > 0 ? '$totalRunning 路运行中' : '在线就绪'}'
+                                  : '核心服务已连接')
                               : '等待本机引擎上线…',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 11.4,
-                            color: connected ? tokens.semanticSuccess : tokens.semanticWarning,
+                            fontSize: 12,
+                            color: connected ? tokens.textSecondary : tokens.semanticWarning,
                           ),
                         ),
                       ],
@@ -159,8 +150,8 @@ class EvaCommandDeckHeader extends StatelessWidget {
                 if (hasEntries)
                   EvaCleanIconBtn(
                     icon: Icons.checklist_rounded,
-                    color: tokens.textSecondary,
-                    size: 21,
+                    color: tokens.textMuted,
+                    size: 20,
                     tooltip: '批量管理',
                     onTap: onEnterManage,
                   ),
@@ -212,125 +203,6 @@ class EvaInboxEntry {
   final String? badgeTag;
 }
 
-/// Rebuild-EVA Tactical Telemetry Strip: live online/running/pending/hive glance at a single row.
-class EvaTelemetryStrip extends StatelessWidget {
-  const EvaTelemetryStrip({
-    super.key,
-    required this.tokens,
-    required this.connected,
-    required this.runningCount,
-    required this.pendingCount,
-    required this.hiveCount,
-    required this.onTapRunning,
-    required this.onTapPending,
-    required this.onTapHive,
-  });
-
-  final EvaThemeTokens tokens;
-  final bool connected;
-  final int runningCount;
-  final int pendingCount;
-  final int hiveCount;
-  final VoidCallback onTapRunning;
-  final VoidCallback onTapPending;
-  final VoidCallback onTapHive;
-
-  @override
-  Widget build(BuildContext context) {
-    return EvaTacticalCornerBox(
-      accent: tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.50 : 0.36),
-      cornerLength: 9,
-      child: EvaLiquidGlass(
-        isDark: tokens.isDark,
-        tint: tokens.glassFill,
-        borderRadius: BorderRadius.circular(18),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        child: Row(
-          children: [
-            _MetricCell(
-              label: '核心同步',
-              value: connected ? 'ONLINE' : 'STANDBY',
-              color: connected ? tokens.semanticSuccess : tokens.semanticWarning,
-              tokens: tokens,
-            ),
-            _DividerLine(color: tokens.hairline),
-            _MetricCell(
-              label: '运行中',
-              value: '$runningCount',
-              color: runningCount > 0 ? tokens.accentSecondary : tokens.textPrimary,
-              tokens: tokens,
-              onTap: onTapRunning,
-            ),
-            _DividerLine(color: tokens.hairline),
-            _MetricCell(
-              label: '待拍板',
-              value: '$pendingCount',
-              color: pendingCount > 0 ? tokens.semanticDanger : tokens.textPrimary,
-              tokens: tokens,
-              onTap: onTapPending,
-            ),
-            _DividerLine(color: tokens.hairline),
-            _MetricCell(
-              label: '蜂巢群',
-              value: '$hiveCount',
-              color: tokens.accentPrimary,
-              tokens: tokens,
-              onTap: onTapHive,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DividerLine extends StatelessWidget {
-  const _DividerLine({required this.color});
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(width: 0.8, height: 22, color: color);
-}
-
-class _MetricCell extends StatelessWidget {
-  const _MetricCell({
-    required this.label,
-    required this.value,
-    required this.color,
-    required this.tokens,
-    this.onTap,
-  });
-
-  final String label;
-  final String value;
-  final Color color;
-  final EvaThemeTokens tokens;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.8, fontWeight: FontWeight.w800, color: color, letterSpacing: 0.3),
-            ),
-            const SizedBox(height: 1),
-            Text(label, style: TextStyle(fontSize: 10.2, color: tokens.textMuted)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Command Deck Quick Launch Composer: type an instruction directly on the home screen,
 /// pick target engine (DSH / Antigravity / Claude / Codex / OpenCode), and launch straight into chat!
 class EvaQuickCommandBar extends StatelessWidget {
@@ -357,50 +229,60 @@ class EvaQuickCommandBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return EvaLiquidGlass(
       isDark: tokens.isDark,
-      tint: tokens.glassFill,
-      borderRadius: BorderRadius.circular(20),
-      padding: const EdgeInsets.fromLTRB(8, 7, 7, 7),
+      tint: tokens.isDark ? tokens.surface.withValues(alpha: 0.90) : Colors.white.withValues(alpha: 0.96),
+      borderRadius: BorderRadius.circular(24),
+      padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
       child: Row(
         children: [
           GestureDetector(
             onTap: onCycleTarget,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(6, 5, 9, 5),
+              padding: const EdgeInsets.fromLTRB(6, 5, 8, 5),
               decoration: BoxDecoration(
-                color: tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.18 : 0.10),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: tokens.accentPrimary.withValues(alpha: 0.32), width: 0.8),
+                color: tokens.isDark ? Colors.white.withValues(alpha: 0.07) : tokens.surfaceSoft,
+                borderRadius: BorderRadius.circular(18),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  EvaModelBrandIcon(kind: targetKind, size: 18, showBg: false, isDark: tokens.isDark),
-                  const SizedBox(width: 5),
+                  EvaModelBrandIcon(kind: targetKind, size: 17, showBg: false, isDark: tokens.isDark),
+                  const SizedBox(width: 4),
                   Text(
                     targetLabel,
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+                    style: TextStyle(fontSize: 11.2, fontWeight: FontWeight.w600, color: tokens.textSecondary),
                   ),
-                  Icon(Icons.unfold_more_rounded, size: 14, color: tokens.textMuted),
                 ],
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 9),
           Expanded(
             child: TextField(
               controller: controller,
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => onLaunch(),
-              style: TextStyle(fontSize: 13.5, color: tokens.textPrimary),
+              style: TextStyle(fontSize: 13.8, color: tokens.textPrimary),
               decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
                 hintText: hint,
-                hintStyle: TextStyle(fontSize: 13, color: tokens.textMuted),
+                hintStyle: TextStyle(fontSize: 13.2, color: tokens.textMuted),
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (_, val, _) => val.text.isEmpty
+                ? const SizedBox.shrink()
+                : GestureDetector(
+                    onTap: controller.clear,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                      child: Icon(Icons.close_rounded, size: 16, color: tokens.textMuted),
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 4),
           GestureDetector(
             onTap: onLaunch,
             child: Container(
@@ -411,7 +293,7 @@ class EvaQuickCommandBar extends StatelessWidget {
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
-                    color: tokens.accentPrimary.withValues(alpha: 0.26),
+                    color: tokens.accentPrimary.withValues(alpha: 0.24),
                     blurRadius: 8,
                     offset: const Offset(0, 2),
                   ),
@@ -454,23 +336,22 @@ class EvaInboxRowCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final rowTint = selected
+        ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.18 : 0.09)
+        : entry.pinned
+        ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.07 : 0.035)
+        : Colors.transparent;
+
     return RepaintBoundary(
       child: Material(
-        type: MaterialType.transparency,
+        color: rowTint,
+        borderRadius: BorderRadius.circular(14),
         child: InkWell(
           onTap: manageMode ? onToggleSelect : entry.onTap,
           onLongPress: manageMode ? onToggleSelect : entry.onLongPress,
-          borderRadius: BorderRadius.circular(18),
-          child: EvaLiquidBubble(
-            isDark: tokens.isDark,
-            opacity: tokens.isDark ? 0.84 : 0.94,
-            tint: selected
-                ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.22 : 0.12)
-                : entry.pinned
-                ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.10 : 0.04)
-                : null,
-            borderRadius: BorderRadius.circular(18),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 11),
             child: Row(
               children: [
                 if (manageMode) ...[
@@ -490,18 +371,18 @@ class EvaInboxRowCard extends StatelessWidget {
                         right: -1,
                         bottom: -1,
                         child: Container(
-                          width: 12,
-                          height: 12,
+                          width: 11,
+                          height: 11,
                           decoration: BoxDecoration(
-                            color: entry.pending ? tokens.semanticDanger : tokens.semanticWarning,
+                            color: entry.pending ? tokens.semanticDanger : tokens.semanticSuccess,
                             shape: BoxShape.circle,
-                            border: Border.all(color: tokens.surface, width: 2),
+                            border: Border.all(color: tokens.canvasBg, width: 2),
                           ),
                         ),
                       ),
                   ],
                 ),
-                const SizedBox(width: 11),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,48 +392,48 @@ class EvaInboxRowCard extends StatelessWidget {
                           if (entry.pinned)
                             Padding(
                               padding: const EdgeInsets.only(right: 4),
-                              child: Icon(Icons.push_pin_rounded, size: 13, color: tokens.accentPrimary),
-                            ),
-                          if (entry.badgeTag != null)
-                            Container(
-                              margin: const EdgeInsets.only(right: 5),
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: (entry.isHive ? tokens.accentSecondary : tokens.accentPrimary)
-                                    .withValues(alpha: tokens.isDark ? 0.22 : 0.13),
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                              child: Text(
-                                entry.badgeTag!,
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: entry.isHive ? tokens.accentSecondary : tokens.accentPrimary,
-                                ),
-                              ),
+                              child: Icon(Icons.push_pin_rounded, size: 12.5, color: tokens.accentPrimary),
                             ),
                           Expanded(
                             child: Text(
                               entry.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tokens.textPrimary),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Text(_formatTime(entry.updatedMs), style: TextStyle(fontSize: 11, color: tokens.textMuted)),
+                          const SizedBox(width: 8),
+                          Text(_formatTime(entry.updatedMs), style: TextStyle(fontSize: 11.2, color: tokens.textMuted)),
                         ],
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 3.5),
                       Row(
                         children: [
+                          if (entry.badgeTag != null)
+                            Container(
+                              margin: const EdgeInsets.only(right: 6),
+                              padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.2),
+                              decoration: BoxDecoration(
+                                color: (entry.isHive ? tokens.accentPrimary : tokens.textSecondary)
+                                    .withValues(alpha: tokens.isDark ? 0.18 : 0.10),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                entry.badgeTag!,
+                                style: TextStyle(
+                                  fontSize: 9.8,
+                                  fontWeight: FontWeight.w700,
+                                  color: entry.isHive ? tokens.accentPrimary : tokens.textSecondary,
+                                ),
+                              ),
+                            ),
                           Expanded(
                             child: Text(
                               entry.subtitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12.2,
+                                fontSize: 12.5,
                                 color: entry.pending ? tokens.semanticDanger : tokens.textSecondary,
                                 fontWeight: entry.pending ? FontWeight.w600 : FontWeight.w400,
                               ),
@@ -560,8 +441,8 @@ class EvaInboxRowCard extends StatelessWidget {
                           ),
                           if (entry.unread)
                             Container(
-                              width: 8,
-                              height: 8,
+                              width: 7.5,
+                              height: 7.5,
                               margin: const EdgeInsets.only(left: 6),
                               decoration: BoxDecoration(color: tokens.accentPrimary, shape: BoxShape.circle),
                             ),
@@ -596,22 +477,33 @@ class EvaInboxFilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
-        decoration: BoxDecoration(
-          color: selected ? tokens.accentPrimary : tokens.glassFill,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: selected ? tokens.accentPrimary : tokens.hairline, width: 0.85),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.8,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? Colors.white : tokens.textSecondary,
-          ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? tokens.textPrimary : tokens.textMuted,
+              ),
+            ),
+            const SizedBox(height: 5),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              height: 2.2,
+              width: selected ? 20 : 0,
+              decoration: BoxDecoration(
+                color: tokens.accentPrimary,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ],
         ),
       ),
     );

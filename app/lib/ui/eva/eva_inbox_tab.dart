@@ -27,7 +27,6 @@ import '../hive/new_room_sheet.dart';
 import '../hive/room_page.dart';
 import '../remote/agent_sign_in_page.dart';
 import '../shell/drawer/session_deletion.dart';
-import 'eva_inbox_banner.dart' show EvaActionPill;
 import 'eva_inbox_widgets.dart';
 import 'eva_liquid_glass.dart';
 import 'eva_theme.dart';
@@ -48,7 +47,6 @@ class EvaInboxTab extends ConsumerStatefulWidget {
 }
 
 class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
-  final _searchCtrl = TextEditingController();
   final _quickCmdCtrl = TextEditingController();
   String _query = '';
   _DeckFilter _filter = _DeckFilter.all;
@@ -59,15 +57,14 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
   @override
   void initState() {
     super.initState();
-    _searchCtrl.addListener(() {
-      final next = _searchCtrl.text.trim().toLowerCase();
+    _quickCmdCtrl.addListener(() {
+      final next = _quickCmdCtrl.text.trim().toLowerCase();
       if (next != _query) setState(() => _query = next);
     });
   }
 
   @override
   void dispose() {
-    _searchCtrl.dispose();
     _quickCmdCtrl.dispose();
     super.dispose();
   }
@@ -529,125 +526,85 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
                         const SizedBox(height: 10),
                       ],
 
-                      // 1) Tactical Telemetry Strip
-                      EvaTelemetryStrip(
-                        tokens: tokens,
-                        connected: connected,
-                        runningCount: totalRunning,
-                        pendingCount: totalPending,
-                        hiveCount: hiveModel.rooms.length,
-                        onTapRunning: () => setState(() => _filter = _DeckFilter.running),
-                        onTapPending: () => setState(() => _filter = _DeckFilter.pending),
-                        onTapHive: () => ref.read(evaUiProvider.notifier).setActiveTab(EvaShellTab.hive),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // 2) Direct Quick Launch Command Composer (launch straight from home!)
+                      // 1) Unified Quick Launch Command & Live Filter Bar
                       EvaQuickCommandBar(
                         controller: _quickCmdCtrl,
                         tokens: tokens,
                         targetKind: quickKind,
                         targetLabel: quickLabel,
-                        hint: eva.isEva ? '直接下达指令给${EvaThemeTokens.characterShortLabel(eva.character)}…' : '输入指令立即开始对话…',
+                        hint: eva.isEva
+                            ? '直接给${EvaThemeTokens.characterShortLabel(eva.character)}发指令，或搜索…'
+                            : '输入指令立即开始，或搜索会话…',
                         onCycleTarget: () => _cycleQuickTarget(knownAgents),
                         onLaunch: () => _launchQuickCommand(knownAgents),
                       ),
                       const SizedBox(height: 10),
 
-                      // 3) Global Pending Approvals Strip
+                      // 2) Slim Single-Row Pending Approval Bar
                       if (totalPending > 0) ...[
-                        EvaLiquidGlass(
-                          isDark: isDark,
-                          tint: tokens.semanticDanger.withValues(alpha: isDark ? 0.16 : 0.09),
-                          borderRadius: BorderRadius.circular(18),
-                          padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(Icons.gavel_rounded, size: 15, color: tokens.semanticDanger),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '待你拍板 $totalPending 项',
-                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+                        Builder(
+                          builder: (_) {
+                            final firstPending = entries.firstWhere((x) => x.pending);
+                            return GestureDetector(
+                              onTap: firstPending.onTap,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: tokens.semanticDanger.withValues(alpha: isDark ? 0.16 : 0.08),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: tokens.semanticDanger.withValues(alpha: isDark ? 0.28 : 0.18),
+                                    width: 0.75,
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 7),
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
+                                ),
                                 child: Row(
-                                  spacing: 6,
                                   children: [
-                                    for (final e in entries.where((x) => x.pending).take(4))
-                                      EvaActionPill(
-                                        icon: e.isHive ? Icons.hexagon_outlined : Icons.verified_user_outlined,
-                                        label: e.title.length <= 12 ? e.title : '${e.title.substring(0, 12)}…',
-                                        accent: tokens.semanticDanger,
-                                        onTap: e.onTap,
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                        color: tokens.semanticDanger,
+                                        shape: BoxShape.circle,
                                       ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '$totalPending 项待你拍板 · ${firstPending.title}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12.6,
+                                          fontWeight: FontWeight.w600,
+                                          color: tokens.semanticDanger,
+                                        ),
+                                      ),
+                                    ),
+                                    Icon(Icons.chevron_right_rounded, size: 17, color: tokens.semanticDanger),
                                   ],
                                 ),
                               ),
-                            ],
-                          ),
+                            );
+                          },
                         ),
                         const SizedBox(height: 10),
                       ],
 
-                      // 4) Search & Filter Row
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              height: 36,
-                              padding: const EdgeInsets.symmetric(horizontal: 11),
-                              decoration: BoxDecoration(
-                                color: isDark ? Colors.white.withValues(alpha: 0.07) : const Color(0xFFE9EEF5),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.search_rounded, size: 16, color: tokens.textMuted),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _searchCtrl,
-                                      style: TextStyle(fontSize: 13, color: tokens.textPrimary),
-                                      decoration: InputDecoration(
-                                        isDense: true,
-                                        border: InputBorder.none,
-                                        hintText: '筛选历史会话、外接模型或蜂巢群…',
-                                        hintStyle: TextStyle(fontSize: 12.5, color: tokens.textMuted),
-                                      ),
-                                    ),
-                                  ),
-                                  if (_query.isNotEmpty)
-                                    GestureDetector(
-                                      onTap: () => _searchCtrl.clear(),
-                                      child: Icon(Icons.close_rounded, size: 15, color: tokens.textMuted),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 9),
-
+                      // 3) Minimalist Underline Filter Bar (v2 Airy Glass Style)
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
-                          spacing: 6,
+                          spacing: 14,
                           children: [
                             for (final (f, label) in [
                               (_DeckFilter.all, '全部'),
                               (_DeckFilter.direct, '主对话'),
                               (_DeckFilter.external, '外接模型'),
-                              (_DeckFilter.hive, '蜂巢协作'),
-                              (_DeckFilter.running, '运行中'),
-                              (_DeckFilter.pending, totalPending > 0 ? '待拍板 $totalPending' : '待拍板'),
+                              (_DeckFilter.hive, '蜂巢'),
+                              if (totalRunning > 0 || _filter == _DeckFilter.running)
+                                (_DeckFilter.running, '运行中 $totalRunning'),
+                              if (totalPending > 0 || _filter == _DeckFilter.pending)
+                                (_DeckFilter.pending, '待拍板 $totalPending'),
                             ])
                               EvaInboxFilterPill(
                                 label: label,
@@ -661,52 +618,59 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 11),
+                      Divider(height: 1, thickness: 0.6, color: tokens.hairline),
+                      const SizedBox(height: 4),
 
                       if (filtered.isEmpty)
-                        EvaLiquidGlass(
-                          isDark: isDark,
-                          tint: tokens.glassFill,
-                          borderRadius: BorderRadius.circular(22),
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-                          child: Column(
-                            children: [
-                              if (eva.effectiveShowPortrait)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 10),
-                                  child: EvaWelcomeHero(state: eva),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 18),
+                          child: EvaLiquidGlass(
+                            isDark: isDark,
+                            tint: tokens.glassFill,
+                            borderRadius: BorderRadius.circular(22),
+                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                            child: Column(
+                              children: [
+                                if (eva.effectiveShowPortrait)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: EvaWelcomeHero(state: eva),
+                                  ),
+                                Text(
+                                  _query.isNotEmpty ? '没有匹配的会话记录' : tokens.emptyGreeting,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tokens.textPrimary),
                                 ),
-                              Text(
-                                _query.isNotEmpty ? '没有匹配的会话记录' : tokens.emptyGreeting,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tokens.textPrimary),
-                              ),
-                              const SizedBox(height: 5),
-                              Text(
-                                tokens.emptySubtitle,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
-                              ),
-                            ],
+                                const SizedBox(height: 5),
+                                Text(
+                                  tokens.emptySubtitle,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+                                ),
+                              ],
+                            ),
                           ),
                         )
                       else
-                        for (final entry in filtered)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: EvaInboxRowCard(
-                              entry: entry,
-                              tokens: tokens,
-                              manageMode: _manageMode,
-                              selected: _selectedKeys.contains(entry.key),
-                              onToggleSelect: () {
-                                Feel.tick();
-                                setState(() {
-                                  if (!_selectedKeys.add(entry.key)) _selectedKeys.remove(entry.key);
-                                });
-                              },
+                        for (int i = 0; i < filtered.length; i++) ...[
+                          if (i > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 60),
+                              child: Divider(height: 1, thickness: 0.55, color: tokens.hairline),
                             ),
+                          EvaInboxRowCard(
+                            entry: filtered[i],
+                            tokens: tokens,
+                            manageMode: _manageMode,
+                            selected: _selectedKeys.contains(filtered[i].key),
+                            onToggleSelect: () {
+                              Feel.tick();
+                              setState(() {
+                                if (!_selectedKeys.add(filtered[i].key)) _selectedKeys.remove(filtered[i].key);
+                              });
+                            },
                           ),
+                        ],
                     ],
                   ),
                 ),

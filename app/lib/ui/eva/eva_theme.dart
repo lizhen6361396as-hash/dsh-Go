@@ -107,9 +107,9 @@ class EvaThemeTokens extends ThemeExtension<EvaThemeTokens> {
     final override = isDark ? (pack?.manifest.accentDark ?? pack?.manifest.accentLight) : (pack?.manifest.accentLight ?? pack?.manifest.accentDark);
     if (override != null) return override;
     return switch (c) {
-      EvaCharacter.asuka => const Color(0xFFC92A37),
-      EvaCharacter.rei => const Color(0xFF0284C7),
-      EvaCharacter.nerv => const Color(0xFFD49222),
+      EvaCharacter.asuka => const Color(0xFFD94230),
+      EvaCharacter.rei => const Color(0xFF2563EB),
+      EvaCharacter.nerv => const Color(0xFFD98E2B),
     };
   }
 
@@ -140,30 +140,30 @@ class EvaThemeTokens extends ThemeExtension<EvaThemeTokens> {
     codeBadge: 'UNIT-02',
     emptyGreeting: '贰号机同步就绪，下达指令吧',
     emptySubtitle: 'UNIT-02 SORYU · 同步率稳定，随时投入执行',
-    canvasBg: isDark ? const Color(0xFF0E0A0C) : const Color(0xFFFAF6F4),
-    surface: isDark ? const Color(0xFF1A1215) : const Color(0xFFFFFFFF),
-    surfaceSoft: isDark ? const Color(0xFF261B1F) : const Color(0xFFF3EAE6),
+    canvasBg: isDark ? const Color(0xFF0B101D) : const Color(0xFFF8F6F1),
+    surface: isDark ? const Color(0xFF131B2E) : const Color(0xFFFFFFFF),
+    surfaceSoft: isDark ? const Color(0xFF1A243B) : const Color(0xFFF1EDE5),
     glassFill: isDark
-        ? const Color(0xFF1B1316).withValues(alpha: 0.88)
-        : const Color(0xFFFFFDFC).withValues(alpha: 0.90),
+        ? const Color(0xFF121A2C).withValues(alpha: 0.88)
+        : const Color(0xFFFFFFFF).withValues(alpha: 0.92),
     hairline: isDark
-        ? const Color(0xFFFF8C2E).withValues(alpha: 0.16)
-        : const Color(0xFF7F1D1D).withValues(alpha: 0.14),
+        ? Colors.white.withValues(alpha: 0.09)
+        : const Color(0xFF171A21).withValues(alpha: 0.08),
     rimStart: isDark
-        ? const Color(0xFFFF8C2E).withValues(alpha: 0.30)
-        : const Color(0xFFC92A37).withValues(alpha: 0.24),
-    textPrimary: isDark ? const Color(0xFFF7F1EE) : const Color(0xFF1A1214),
-    textSecondary: isDark ? const Color(0xFFC2AFA9) : const Color(0xFF5C494C),
-    textMuted: isDark ? const Color(0xFF8C7772) : const Color(0xFF7A6568),
-    accentPrimary: isDark ? const Color(0xFFE63946) : const Color(0xFFC92A37),
-    accentSecondary: isDark ? const Color(0xFFFF8C2E) : const Color(0xFFD96B16),
-    semanticDanger: isDark ? const Color(0xFFFF4D6D) : const Color(0xFFB91C1C),
-    semanticSuccess: isDark ? const Color(0xFF34D399) : const Color(0xFF047857),
-    semanticWarning: isDark ? const Color(0xFFFFA94D) : const Color(0xFFD97706),
-    sceneTop: isDark ? const Color(0xFF1A0F14) : const Color(0xFFFFF5F0),
-    sceneMid: isDark ? const Color(0xFF110B0E) : const Color(0xFFFAF3EF),
-    sceneBottom: isDark ? const Color(0xFF211214) : const Color(0xFFF6E6DF),
-    sceneGlow: isDark ? const Color(0xFFE63946) : const Color(0xFFFF8C2E),
+        ? const Color(0xFFE5483B).withValues(alpha: 0.28)
+        : const Color(0xFFD94230).withValues(alpha: 0.22),
+    textPrimary: isDark ? const Color(0xFFF3F5FA) : const Color(0xFF151821),
+    textSecondary: isDark ? const Color(0xFF98A4BC) : const Color(0xFF5A6270),
+    textMuted: isDark ? const Color(0xFF697691) : const Color(0xFF828A98),
+    accentPrimary: isDark ? const Color(0xFFE5483B) : const Color(0xFFD94230),
+    accentSecondary: isDark ? const Color(0xFFEE9B38) : const Color(0xFFE08D2B),
+    semanticDanger: isDark ? const Color(0xFFFF5A6E) : const Color(0xFFC82832),
+    semanticSuccess: isDark ? const Color(0xFF34D399) : const Color(0xFF059669),
+    semanticWarning: isDark ? const Color(0xFFF5A623) : const Color(0xFFD97706),
+    sceneTop: isDark ? const Color(0xFF0D1324) : const Color(0xFFFAF8F4),
+    sceneMid: isDark ? const Color(0xFF0A0F1C) : const Color(0xFFF6F3EC),
+    sceneBottom: isDark ? const Color(0xFF0F172A) : const Color(0xFFF1ECE3),
+    sceneGlow: isDark ? const Color(0xFFE5483B) : const Color(0xFFE08D2B),
   );
 
   static EvaThemeTokens _rei({required bool isDark}) => EvaThemeTokens(
@@ -173,30 +173,30 @@ class EvaThemeTokens extends ThemeExtension<EvaThemeTokens> {
     codeBadge: 'UNIT-00',
     emptyGreeting: '神经链路已连接，请告诉我你的需求',
     emptySubtitle: 'UNIT-00 AYANAMI · 月夜清冷静谧模式',
-    canvasBg: isDark ? const Color(0xFF070C17) : const Color(0xFFF1F6FC),
+    canvasBg: isDark ? const Color(0xFF080D1A) : const Color(0xFFF5F8FC),
     surface: isDark ? const Color(0xFF10192B) : const Color(0xFFFFFFFF),
-    surfaceSoft: isDark ? const Color(0xFF17243D) : const Color(0xFFE6EFFA),
+    surfaceSoft: isDark ? const Color(0xFF17243D) : const Color(0xFFE9EFF8),
     glassFill: isDark
-        ? const Color(0xFF0F1A2E).withValues(alpha: 0.86)
-        : const Color(0xFFFFFFFF).withValues(alpha: 0.88),
+        ? const Color(0xFF0F1A2E).withValues(alpha: 0.88)
+        : const Color(0xFFFFFFFF).withValues(alpha: 0.92),
     hairline: isDark
-        ? Colors.white.withValues(alpha: 0.11)
-        : const Color(0xFF0F172A).withValues(alpha: 0.14),
+        ? Colors.white.withValues(alpha: 0.09)
+        : const Color(0xFF0F172A).withValues(alpha: 0.08),
     rimStart: isDark
-        ? const Color(0xFFBAE6FD).withValues(alpha: 0.24)
-        : const Color(0xFF38BDF8).withValues(alpha: 0.28),
+        ? const Color(0xFF60A5FA).withValues(alpha: 0.26)
+        : const Color(0xFF2563EB).withValues(alpha: 0.22),
     textPrimary: isDark ? const Color(0xFFF1F5FB) : const Color(0xFF0F172A),
-    textSecondary: isDark ? const Color(0xFF9AA9C0) : const Color(0xFF3B4D66),
-    textMuted: isDark ? const Color(0xFF667996) : const Color(0xFF64748B),
-    accentPrimary: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
-    accentSecondary: isDark ? const Color(0xFF818CF8) : const Color(0xFF6366F1),
+    textSecondary: isDark ? const Color(0xFF9AA9C0) : const Color(0xFF475569),
+    textMuted: isDark ? const Color(0xFF667996) : const Color(0xFF7B8BA3),
+    accentPrimary: isDark ? const Color(0xFF3B82F6) : const Color(0xFF2563EB),
+    accentSecondary: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
     semanticDanger: isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626),
     semanticSuccess: isDark ? const Color(0xFF34D399) : const Color(0xFF059669),
     semanticWarning: isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
-    sceneTop: isDark ? const Color(0xFF0B1426) : const Color(0xFFF4F9FF),
-    sceneMid: isDark ? const Color(0xFF080E1B) : const Color(0xFFEDF4FC),
-    sceneBottom: isDark ? const Color(0xFF101C33) : const Color(0xFFE2EEFA),
-    sceneGlow: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0EA5E9),
+    sceneTop: isDark ? const Color(0xFF0B1426) : const Color(0xFFF7FAFE),
+    sceneMid: isDark ? const Color(0xFF080E1B) : const Color(0xFFF1F5FB),
+    sceneBottom: isDark ? const Color(0xFF101C33) : const Color(0xFFE7EFF9),
+    sceneGlow: isDark ? const Color(0xFF38BDF8) : const Color(0xFF2563EB),
   );
 
   static EvaThemeTokens _nerv({required bool isDark}) => EvaThemeTokens(
@@ -206,30 +206,30 @@ class EvaThemeTokens extends ThemeExtension<EvaThemeTokens> {
     codeBadge: 'MAGI · 03',
     emptyGreeting: 'MAGI 三联系统在线，等待指挥指令',
     emptySubtitle: 'MELCHIOR · BALTHASAR · CASPER 全模块就绪',
-    canvasBg: isDark ? const Color(0xFF11151E) : const Color(0xFFECEFF4),
-    surface: isDark ? const Color(0xFF1A202E) : const Color(0xFFFFFFFF),
-    surfaceSoft: isDark ? const Color(0xFF232B3D) : const Color(0xFFE1E6F0),
+    canvasBg: isDark ? const Color(0xFF0C111C) : const Color(0xFFF4F2EC),
+    surface: isDark ? const Color(0xFF151C2B) : const Color(0xFFFFFFFF),
+    surfaceSoft: isDark ? const Color(0xFF1E273A) : const Color(0xFFEAE6DC),
     glassFill: isDark
-        ? const Color(0xFF181E2B).withValues(alpha: 0.90)
-        : const Color(0xFFF8FAFC).withValues(alpha: 0.92),
+        ? const Color(0xFF141B29).withValues(alpha: 0.88)
+        : const Color(0xFFFFFFFF).withValues(alpha: 0.92),
     hairline: isDark
-        ? const Color(0xFFF0B43C).withValues(alpha: 0.16)
-        : const Color(0xFF334155).withValues(alpha: 0.16),
+        ? Colors.white.withValues(alpha: 0.09)
+        : const Color(0xFF1E222B).withValues(alpha: 0.08),
     rimStart: isDark
-        ? const Color(0xFFF0B43C).withValues(alpha: 0.28)
-        : const Color(0xFF475569).withValues(alpha: 0.24),
-    textPrimary: isDark ? const Color(0xFFEDF2F7) : const Color(0xFF111827),
-    textSecondary: isDark ? const Color(0xFF9CA8BC) : const Color(0xFF475569),
-    textMuted: isDark ? const Color(0xFF6E7B91) : const Color(0xFF64748B),
-    accentPrimary: isDark ? const Color(0xFFF0B43C) : const Color(0xFFB45309),
-    accentSecondary: isDark ? const Color(0xFF38D9A9) : const Color(0xFF0F766E),
-    semanticDanger: isDark ? const Color(0xFFE5484D) : const Color(0xFFDC2626),
-    semanticSuccess: isDark ? const Color(0xFF38D9A9) : const Color(0xFF059669),
-    semanticWarning: isDark ? const Color(0xFFF0B43C) : const Color(0xFFB45309),
-    sceneTop: isDark ? const Color(0xFF182030) : const Color(0xFFF4F6FA),
-    sceneMid: isDark ? const Color(0xFF11151E) : const Color(0xFFECEFF4),
-    sceneBottom: isDark ? const Color(0xFF1B1926) : const Color(0xFFE2E7F0),
-    sceneGlow: isDark ? const Color(0xFFF0B43C) : const Color(0xFF0F766E),
+        ? const Color(0xFFEB9E38).withValues(alpha: 0.28)
+        : const Color(0xFFD98E2B).withValues(alpha: 0.22),
+    textPrimary: isDark ? const Color(0xFFF1F4F9) : const Color(0xFF161922),
+    textSecondary: isDark ? const Color(0xFF9AA6BA) : const Color(0xFF525A68),
+    textMuted: isDark ? const Color(0xFF6C798F) : const Color(0xFF7D8594),
+    accentPrimary: isDark ? const Color(0xFFEB9E38) : const Color(0xFFD98E2B),
+    accentSecondary: isDark ? const Color(0xFFE5483B) : const Color(0xFFD94230),
+    semanticDanger: isDark ? const Color(0xFFFF5A6E) : const Color(0xFFC82832),
+    semanticSuccess: isDark ? const Color(0xFF34D399) : const Color(0xFF059669),
+    semanticWarning: isDark ? const Color(0xFFF5A623) : const Color(0xFFD97706),
+    sceneTop: isDark ? const Color(0xFF101726) : const Color(0xFFF6F4EE),
+    sceneMid: isDark ? const Color(0xFF0C111C) : const Color(0xFFF2EFE8),
+    sceneBottom: isDark ? const Color(0xFF131A29) : const Color(0xFFEBE7DD),
+    sceneGlow: isDark ? const Color(0xFFEB9E38) : const Color(0xFFD98E2B),
   );
 
   @override
