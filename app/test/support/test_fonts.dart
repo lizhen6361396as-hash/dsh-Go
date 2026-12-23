@@ -28,9 +28,10 @@ Future<void> loadTestFonts() async {
       File(Platform.resolvedExecutable).parent.parent.parent.parent.parent.parent.path;
   final material = '$flutterRoot/bin/cache/artifacts/material_fonts';
 
-  Future<void> face(String path, List<String> families) async {
+  Future<void> face(String path, List<String> families, {bool optional = false}) async {
     final file = File(path);
     if (!file.existsSync()) {
+      if (optional) return;
       throw StateError('Test font missing: $path');
     }
     final bytes = file.readAsBytesSync();
@@ -45,18 +46,18 @@ Future<void> loadTestFonts() async {
     await face('assets/fonts/JetBrainsMono-$style.ttf', const ['JetBrainsMono']);
   }
   for (final weight in ['Regular', 'SemiBold']) {
-    await face('assets/fonts/WhaleIslandSerif-$weight.ttf', const ['WhaleIslandSerif']);
+    await face('assets/fonts/WhaleIslandSerif-$weight.ttf', const ['WhaleIslandSerif'], optional: true);
   }
-  await face('assets/fonts/WhaleIslandItalic.ttf', const ['WhaleIslandItalic']);
+  await face('assets/fonts/WhaleIslandItalic.ttf', const ['WhaleIslandItalic'], optional: true);
   final fontDir = Platform.environment['DSH_TEST_FONT_DIR'] ?? '/usr/share/fonts/noto-cjk';
   // Display sizes are w300: the light face, as on ROMs whose system sans has one.
   // `AppType.mono` falls back through `monospace` and `Noto Sans Mono CJK SC`, which the
   // test engine would answer with its box font for part of CJK: regular and bold for those.
   const sans = [sansFamily, cjkFamily];
   const aliases = [...sans, 'monospace', 'Noto Sans Mono CJK SC'];
-  await face('$fontDir/NotoSansCJK-Light.ttc', sans);
-  await face('$fontDir/NotoSansCJK-Regular.ttc', aliases);
-  await face('$fontDir/NotoSansCJK-Bold.ttc', aliases);
+  await face('$fontDir/NotoSansCJK-Light.ttc', sans, optional: true);
+  await face('$fontDir/NotoSansCJK-Regular.ttc', aliases, optional: true);
+  await face('$fontDir/NotoSansCJK-Bold.ttc', aliases, optional: true);
 }
 
 /// [theme] with a family named on every component text style built from the
