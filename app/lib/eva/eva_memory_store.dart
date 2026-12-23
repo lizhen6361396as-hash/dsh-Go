@@ -390,7 +390,7 @@ class EvaMemoryDatabase {
     updatedAtMs: (row['updated_at'] as int?) ?? 0,
   );
 
-  void dispose() => _db.dispose();
+  void dispose() => _db.close();
 }
 
 class EvaMemoryState {

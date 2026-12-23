@@ -214,27 +214,29 @@ test('saveGuard replaces the file via temp file + rename instead of writing in p
   writeFileSync(outside, '{"keep":true}\n');
   symlinkSync(outside, file);
 
-  mod.updateGuardSettings({ maxConcurrentAgy: 3 });
+  mod.updateGuardSettings({ maxConcurrentAgy: 2 });
 
   // Atomic rename replaces the symlink itself; it never follows it and
   // overwrites the old target in place.
   assert.equal(lstatSync(file).isSymbolicLink(), false);
   assert.equal(readFileSync(outside, 'utf8'), '{"keep":true}\n');
-  assert.equal(JSON.parse(readFileSync(file, 'utf8')).maxConcurrentAgy, 3);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).maxConcurrentAgy, 2);
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.deepEqual(readdirSync(dir), ['antigravity-guard.json']);
 });
 
-test('guard settings force the strict network gate and cap Antigravity concurrency at 3', async t => {
+test('guard settings default to 1, force the strict network gate, and cap manual chat at 2', async t => {
   const { mod } = await guardFixture(t, 'settings-hard');
+  assert.equal(mod.guardSettings().maxConcurrentAgy, 1);
+  assert.equal(mod.guardSettings().maxHiveConcurrentAgy, 1);
   const forced = mod.updateGuardSettings({ strictNetworkGuard: false, maxConcurrentAgy: 99 });
   assert.equal(forced.strictNetworkGuard, true);
-  assert.equal(forced.maxConcurrentAgy, 3);
+  assert.equal(forced.maxConcurrentAgy, 1);
   assert.equal(mod.guardSettings().strictNetworkGuard, true);
-  assert.equal(mod.guardSettings().maxConcurrentAgy, 3);
-  assert.equal(mod.updateGuardSettings({ maxConcurrentAgy: 0 }).maxConcurrentAgy, 3);
+  assert.equal(mod.guardSettings().maxConcurrentAgy, 1);
+  assert.equal(mod.updateGuardSettings({ maxConcurrentAgy: 0 }).maxConcurrentAgy, 1);
   assert.equal(mod.updateGuardSettings({ maxConcurrentAgy: 2 }).maxConcurrentAgy, 2);
-  assert.equal(mod.updateGuardSettings({ maxConcurrentAgy: 4 }).maxConcurrentAgy, 2);
+  assert.equal(mod.updateGuardSettings({ maxConcurrentAgy: 3 }).maxConcurrentAgy, 2);
 });
 
 test('enforceAgyNetworkGate blocks start when Clash is down or the node drifts', async t => {
@@ -265,7 +267,7 @@ test('enforceAgyNetworkGate blocks start when Clash is down or the node drifts',
   assert.equal(allowed.allowed, true);
 });
 
-test('enforceAgySend enforces the 3-way cap and live Clash/node check', async t => {
+test('enforceAgySend enforces default 1-way, manual 2-way cap, hive 1-way hard lock, and live Clash check', async t => {
   const { mod } = await guardFixture(t, 'send-gate');
   let mode = 'ok';
   stubFetch(t, () => {
@@ -275,11 +277,26 @@ test('enforceAgySend enforces the 3-way cap and live Clash/node check', async t 
       '🔰国外流量': { now: EXPECTED_NODE },
     } });
   });
-  const full = await mod.enforceAgySend({ key: 'acp:agy/a', runningOthers: 3, hasPrompt: true });
-  assert.equal(full.allowed, false);
-  assert.match(full.error, /并发上限（3 路）/);
-  const allowed = await mod.enforceAgySend({ key: 'acp:agy/a', runningOthers: 2, hasPrompt: true });
-  assert.equal(allowed.allowed, true);
+  // Default cap is 1: 2nd manual chat blocked until user explicitly switches to 2.
+  const defaultBlocked = await mod.enforceAgySend({ key: 'acp:agy/a', runningOthers: 1, hasPrompt: true });
+  assert.equal(defaultBlocked.allowed, false);
+  assert.match(defaultBlocked.error, /并发上限（1 路/);
+
+  // User opts into 2-way manual chat.
+  mod.updateGuardSettings({ maxConcurrentAgy: 2 });
+  const manualSecond = await mod.enforceAgySend({ key: 'acp:agy/a', runningOthers: 1, isHive: false, hasPrompt: true });
+  assert.equal(manualSecond.allowed, true);
+  const manualThird = await mod.enforceAgySend({ key: 'acp:agy/a', runningOthers: 2, isHive: false, hasPrompt: true });
+  assert.equal(manualThird.allowed, false);
+  assert.match(manualThird.error, /并发上限（2 路/);
+
+  // Even with manual cap=2, Hive remains hard-locked to 1-way concurrency.
+  const hiveBlocked = await mod.enforceAgySend({ key: 'acp:agy/h', runningOthers: 1, isHive: true, hasPrompt: true });
+  assert.equal(hiveBlocked.allowed, false);
+  assert.match(hiveBlocked.error, /蜂巢自动协作已硬锁最多 1 路/);
+  const hiveSingle = await mod.enforceAgySend({ key: 'acp:agy/h', runningOthers: 0, isHive: true, hasPrompt: true });
+  assert.equal(hiveSingle.allowed, true);
+
   const noPrompt = await mod.enforceAgySend({ key: 'acp:agy/a', runningOthers: 3, hasPrompt: false });
   assert.equal(noPrompt.allowed, true);
   mode = 'down';

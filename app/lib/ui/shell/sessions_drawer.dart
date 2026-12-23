@@ -22,6 +22,7 @@ import '../../state/connection_state.dart';
 import '../../state/engine_control.dart';
 import '../../state/hosts_state.dart';
 import '../../state/drawer_view_state.dart';
+import '../../state/eva_ui_state.dart';
 import '../../state/session_attention_state.dart';
 import '../../state/session_deletion_state.dart';
 import '../../state/session_list_refresh.dart';
@@ -41,6 +42,7 @@ import '../common/read_list_status.dart';
 import '../common/status_dot.dart';
 import '../engine/file_sharing_actions.dart';
 import '../engine/root_maintenance_banner.dart';
+import '../eva/eva_inbox_banner.dart';
 import '../onboarding/local_install.dart';
 import '../modes/mode_switch.dart';
 import '../remote/host_status.dart';
@@ -221,6 +223,8 @@ class SessionsDrawer extends ConsumerWidget {
         onClose: onClose,
         trailing: switcher ? null : _ViewOptionsKey(onClose: onClose, besideSearch: true),
       ),
+      // Unified T3 Inbox + Paseo global pending approvals banner in EVA mode.
+      EvaInboxBanner(onClose: onClose),
       // Whose conversations the list below is.
       AgentEngineBar(onLeave: onClose),
       // The workspace switcher (once the host's workspace list has
@@ -239,7 +243,8 @@ class SessionsDrawer extends ConsumerWidget {
             ],
           ),
         ),
-      if (ref.watch(activeAgentBackendProvider) == null)
+      if (ref.watch(activeAgentBackendProvider) == null &&
+          !(evaUiBuild && ref.watch(evaUiProvider.select((e) => e.isEva))))
         SmoothSize(
           duration: AppMotion.of(context, AppMotion.standard),
           curve: AppMotion.std,

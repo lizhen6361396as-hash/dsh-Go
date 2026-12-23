@@ -175,9 +175,9 @@ class _EvaMemoryPageState extends ConsumerState<EvaMemoryPage> {
           icon: const Icon(Icons.add_rounded),
         ),
       ],
-      body: Column(
-        children: [
-          Padding(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             child: TextField(
               controller: _searchController,
@@ -197,7 +197,9 @@ class _EvaMemoryPageState extends ConsumerState<EvaMemoryPage> {
               ),
             ),
           ),
-          Padding(
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
@@ -219,178 +221,185 @@ class _EvaMemoryPageState extends ConsumerState<EvaMemoryPage> {
               ],
             ),
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 36,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text('全部 (${memState.totalCount})'),
-                    selected: _selectedLayer == null,
-                    onSelected: (_) {
-                      setState(() => _selectedLayer = null);
-                      unawaited(_runSearch());
-                    },
-                  ),
-                ),
-                for (final l in EvaMemoryLayer.values)
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 8),
+            child: SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
-                      label: Text('${l.label} (${memState.layerCounts[l] ?? 0})'),
-                      selected: _selectedLayer == l,
+                      label: Text('全部 (${memState.totalCount})'),
+                      selected: _selectedLayer == null,
                       onSelected: (_) {
-                        setState(() => _selectedLayer = l);
+                        setState(() => _selectedLayer = null);
                         unawaited(_runSearch());
                       },
                     ),
                   ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: items.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.psychology_outlined, size: 42, color: tokens.textMuted),
-                          const SizedBox(height: 10),
-                          Text(
-                            _searchController.text.trim().isEmpty ? '还没有本地记忆或知识库文档' : '未匹配到相关条目',
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: tokens.textPrimary),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '新增你的个人画像/经验，或导入本地 Markdown/TXT 文档建立毫秒级 FTS5 索引；聊天时将自动透明关联，随时可查可删。',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
-                          ),
-                          const SizedBox(height: 14),
-                          Wrap(
-                            spacing: 10,
-                            children: [
-                              FilledButton.icon(
-                                onPressed: () => unawaited(_openEditor()),
-                                icon: const Icon(Icons.add_rounded, size: 18),
-                                label: const Text('新增记忆'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: _importing ? null : () => unawaited(_importDoc()),
-                                icon: const Icon(Icons.upload_file_outlined, size: 18),
-                                label: Text(_importing ? '索引中…' : '导入本地文档'),
-                              ),
-                            ],
-                          ),
-                        ],
+                  for (final l in EvaMemoryLayer.values)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text('${l.label} (${memState.layerCounts[l] ?? 0})'),
+                        selected: _selectedLayer == l,
+                        onSelected: (_) {
+                          setState(() => _selectedLayer = l);
+                          unawaited(_runSearch());
+                        },
                       ),
                     ),
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                    itemCount: items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (ctx, i) {
-                      final entry = items[i];
-                      return RepaintBoundary(
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: tokens.glassFill,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: tokens.hairline, width: 0.8),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: tokens.accentPrimary.withValues(alpha: isDark ? 0.20 : 0.12),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      entry.layer.label,
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: tokens.accentPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      entry.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: tokens.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: '复制',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(Icons.copy_outlined, size: 17, color: tokens.textSecondary),
-                                    onPressed: () {
-                                      unawaited(Clipboard.setData(ClipboardData(text: '${entry.title}\n${entry.content}')));
-                                      ScaffoldMessenger.maybeOf(context)?.showBriefNotice('已复制记忆内容');
-                                    },
-                                  ),
-                                  IconButton(
-                                    tooltip: '编辑',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(Icons.edit_outlined, size: 17, color: tokens.textSecondary),
-                                    onPressed: () => unawaited(_openEditor(editing: entry)),
-                                  ),
-                                  IconButton(
-                                    tooltip: '删除',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(Icons.delete_outline_rounded, size: 18, color: tokens.semanticDanger),
-                                    onPressed: () async {
-                                      await ref.read(evaMemoryProvider.notifier).remove(entry.id);
-                                      await _runSearch();
-                                    },
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                entry.content,
-                                maxLines: 4,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12.8, height: 1.45, color: tokens.textSecondary),
-                              ),
-                              if (entry.tags.isNotEmpty) ...[
-                                const SizedBox(height: 6),
-                                Text(
-                                  '# ${entry.tags}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontSize: 11, color: tokens.textMuted),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                ],
+              ),
+            ),
           ),
-        ],
-      ),
+        ),
+        if (items.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.psychology_outlined, size: 42, color: tokens.textMuted),
+                    const SizedBox(height: 10),
+                    Text(
+                      _searchController.text.trim().isEmpty ? '还没有本地记忆或知识库文档' : '未匹配到相关条目',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: tokens.textPrimary),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '新增你的个人画像/经验，或导入本地 Markdown/TXT 文档建立毫秒级 FTS5 索引；聊天时将自动透明关联，随时可查可删。',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 10,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () => unawaited(_openEditor()),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('新增记忆'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _importing ? null : () => unawaited(_importDoc()),
+                          icon: const Icon(Icons.upload_file_outlined, size: 18),
+                          label: Text(_importing ? '索引中…' : '导入本地文档'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            sliver: SliverList.separated(
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (ctx, i) {
+                final entry = items[i];
+                return RepaintBoundary(
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: tokens.glassFill,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: tokens.hairline, width: 0.8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: tokens.accentPrimary.withValues(alpha: isDark ? 0.20 : 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                entry.layer.label,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.accentPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                entry.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '复制',
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(Icons.copy_outlined, size: 17, color: tokens.textSecondary),
+                              onPressed: () {
+                                unawaited(Clipboard.setData(ClipboardData(text: '${entry.title}\n${entry.content}')));
+                                ScaffoldMessenger.maybeOf(context)?.showBriefNotice('已复制记忆内容');
+                              },
+                            ),
+                            IconButton(
+                              tooltip: '编辑',
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(Icons.edit_outlined, size: 17, color: tokens.textSecondary),
+                              onPressed: () => unawaited(_openEditor(editing: entry)),
+                            ),
+                            IconButton(
+                              tooltip: '删除',
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(Icons.delete_outline_rounded, size: 18, color: tokens.semanticDanger),
+                              onPressed: () async {
+                                await ref.read(evaMemoryProvider.notifier).remove(entry.id);
+                                await _runSearch();
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          entry.content,
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.8, height: 1.45, color: tokens.textSecondary),
+                        ),
+                        if (entry.tags.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            '# ${entry.tags}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, color: tokens.textMuted),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
     );
   }
 }

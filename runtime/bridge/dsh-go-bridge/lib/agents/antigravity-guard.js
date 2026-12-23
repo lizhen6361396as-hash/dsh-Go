@@ -8,11 +8,12 @@ const FILE = join(homedir(), '.dsh-go', 'antigravity-guard.json');
 const CLASH_CACHE_MS = 5_000;
 const CREATE_WINDOW_MS = 60_000;
 const MAX_CREATES = 6;
-const MAX_CONCURRENT_AGY = 1;
+const MAX_CONCURRENT_AGY = 2;
+const MAX_HIVE_CONCURRENT_AGY = 1;
 const FALLBACK_GROUPS = ['🤖AI服务', '🔰国外流量', '🚀 节点选择', 'Proxy', 'GLOBAL'];
 const DEFAULTS = {
   strictNetworkGuard: true,
-  maxConcurrentAgy: MAX_CONCURRENT_AGY,
+  maxConcurrentAgy: 1,
   clash: {
     controllerUrl: 'http://127.0.0.1:9090',
     secret: '',
@@ -71,7 +72,12 @@ function saveGuard(state) {
 
 export function guardSettings() {
   const s = loadGuard();
-  return { strictNetworkGuard: s.strictNetworkGuard, maxConcurrentAgy: s.maxConcurrentAgy };
+  return {
+    strictNetworkGuard: s.strictNetworkGuard,
+    maxConcurrentAgy: s.maxConcurrentAgy,
+    maxHiveConcurrentAgy: MAX_HIVE_CONCURRENT_AGY,
+    hardCapAgy: MAX_CONCURRENT_AGY,
+  };
 }
 
 export function updateGuardSettings(patch = {}) {
@@ -259,11 +265,28 @@ export async function enforceAgyNetworkGate({ bypassCache = true } = {}) {
   return { allowed: true };
 }
 
-export async function enforceAgySend({ key, runningOthers = 0, hasPrompt = false, bypassCache = false } = {}) {
+export async function enforceAgySend({
+  key,
+  runningOthers = 0,
+  runningHiveOthers = 0,
+  isHive = false,
+  hasPrompt = false,
+  bypassCache = false,
+} = {}) {
   if (!hasPrompt) return { allowed: true };
   const s = loadGuard();
-  if (runningOthers >= s.maxConcurrentAgy) {
-    return { allowed: false, error: `风控保护：已有 ${runningOthers} 个 Antigravity 对话正在运行，已触发并发上限（${s.maxConcurrentAgy} 路）。请等待完成或先停止后再发送。` };
+  if (isHive) {
+    if (runningOthers >= MAX_HIVE_CONCURRENT_AGY || runningHiveOthers >= MAX_HIVE_CONCURRENT_AGY) {
+      return {
+        allowed: false,
+        error: `风控保护：蜂巢自动协作已硬锁最多 ${MAX_HIVE_CONCURRENT_AGY} 路 Antigravity 并发（当前已有其他 Antigravity 任务运行中）。请等待完成，或让 DeepSeek / OpenCode 席位并行。`,
+      };
+    }
+  } else if (runningOthers >= s.maxConcurrentAgy) {
+    return {
+      allowed: false,
+      error: `风控保护：已有 ${runningOthers} 个 Antigravity 对话正在运行，已触发并发上限（${s.maxConcurrentAgy} 路；默认 1 路，硬顶 ${MAX_CONCURRENT_AGY} 路）。请等待完成、先停止，或点「换模型交接」转交其他模型续跑。`,
+    };
   }
   const guard = await checkClashGuard({ bypassCache });
   if (!guard.ok) return { allowed: false, error: `风控拦截：${guard.title}（${guard.detail}）。已阻止本次发送，请先开启 Clash 并切回目标节点。` };
@@ -301,7 +324,14 @@ export async function runRiskGuardAudit({ runningAgy = 0 } = {}) {
     { id: 'zero_prewarm', title: '后台零静默预热与防刷冷却', status: 'ok', detail: 'Antigravity 配额只在手动点按时查询，内置 60 秒防误触冷却；不后台轮询' },
     { id: 'clash_node', title: 'Clash 代理与目标节点校验', status: clash.ok ? 'ok' : 'fail', detail: clash.ok ? `已命中目标节点「${clash.expectedNode}」（${clash.detail}）` : `${clash.title}：${clash.detail}` },
     { id: 'send_network_guard', title: '启动/发送前代理与节点强拦截', status: 'ok', detail: `已强制开启：未开启 Clash 或未锁定「${s.clash.preferredNode}」时，Antigravity 无法启动、恢复会话或发送消息` },
-    { id: 'concurrency_guard', title: 'Antigravity 并发熔断护栏', status: 'ok', detail: `当前限制最多 ${s.maxConcurrentAgy} 路并发（硬上限 ${MAX_CONCURRENT_AGY} 路，运行中 ${runningAgy} 路）` },
+    {
+      id: 'concurrency_guard',
+      title: 'Antigravity 分层并发熔断护栏',
+      status: s.maxConcurrentAgy === 1 ? 'ok' : 'warn',
+      detail: s.maxConcurrentAgy === 1
+        ? `手动单聊 1 路（默认合规）· 蜂巢硬锁 ${MAX_HIVE_CONCURRENT_AGY} 路（运行中 ${runningAgy} 路）`
+        : `手动单聊已调至 ${s.maxConcurrentAgy} 路（硬顶 ${MAX_CONCURRENT_AGY} 路，建议日常保持 1 路）· 蜂巢硬锁 ${MAX_HIVE_CONCURRENT_AGY} 路（运行中 ${runningAgy} 路）`,
+    },
   ];
   const hasFail = items.some(i => i.status === 'fail');
   const hasWarn = items.some(i => i.status === 'warn');

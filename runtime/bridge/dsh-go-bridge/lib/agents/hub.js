@@ -847,10 +847,19 @@ export class AgentHub {
     }
     if (live.backendId === 'acp:agy' && this.#phone) {
       const hasPrompt = Boolean(String(input.text ?? '').trim()) || (Array.isArray(input.images) && input.images.length > 0);
-      const runningOthers = [...this.#live.values()].filter(other =>
+      const activeOthers = [...this.#live.values()].filter(other =>
         other.backendId === 'acp:agy' && other.key !== key &&
-        (other.session.status === 'running' || other.session.status === 'initializing')).length;
-      const gate = await enforceAgySend({ key, runningOthers, hasPrompt, bypassCache: true });
+        (other.session.status === 'running' || other.session.status === 'initializing'));
+      const runningOthers = activeOthers.length;
+      const runningHiveOthers = activeOthers.filter(other => Boolean(other.lent)).length;
+      const gate = await enforceAgySend({
+        key,
+        runningOthers,
+        runningHiveOthers,
+        isHive: Boolean(live.lent),
+        hasPrompt,
+        bypassCache: true,
+      });
       if (!gate.allowed) throw new AgentError('risk-guard', gate.error);
     }
     // A malformed or oversized image is refused before the id is taken.

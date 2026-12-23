@@ -304,9 +304,14 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
                 runSpacing: 8,
                 children: [
                   ChoiceChip(
-                    label: const Text('1 路（合规单并发）'),
+                    label: const Text('1 路（默认合规）'),
                     selected: cap == 1,
                     onSelected: _busy || cap == 1 ? null : (_) => unawaited(_updateGuard(concurrent: 1)),
+                  ),
+                  ChoiceChip(
+                    label: const Text('2 路（手动单聊并行）'),
+                    selected: cap == 2,
+                    onSelected: _busy || cap == 2 ? null : (_) => unawaited(_updateGuard(concurrent: 2)),
                   ),
                 ],
               ),
@@ -314,7 +319,7 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: Text(
-                'Antigravity 合规硬上限已锁定 1 路单并发（防封号红线）；多路并发请交给 OpenCode / DeepSeek。',
+                '默认 1 路合规单并发；蜂巢多 Agent 自动协作永久硬锁 1 路。正常手动单聊最高可调至 2 路（硬顶 2 路，第 3 路及以上请交由 DeepSeek / OpenCode 等渠道并行）。',
                 style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ),

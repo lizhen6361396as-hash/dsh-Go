@@ -251,7 +251,7 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
           children: [
             SettingsTile(
               title: '风控红线守护中心',
-              subtitle: '未开 Clash 或未锁定美国635 中继 AI 时禁止启动/使用 Antigravity，并发锁定 1 路单并发',
+              subtitle: '未开 Clash 或未锁定美国635 中继 AI 时禁止启动/使用；蜂巢硬锁 1 路，手动单聊默认 1 路（最高 2 路）',
               onTap: () => _push(const AntigravityRiskGuardPage()),
             ),
             SettingsTile(

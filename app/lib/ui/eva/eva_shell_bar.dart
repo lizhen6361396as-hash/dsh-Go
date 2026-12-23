@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../state/eva_ui_state.dart';
 import '../../state/hive_state.dart';
+import '../../state/session_attention_state.dart';
 import 'eva_theme.dart';
 
 /// Compact 3-Tab liquid-glass bottom bar (会话 / 蜂巢 / 能力) for EVA mode.
@@ -22,6 +23,7 @@ class EvaShellBar extends ConsumerWidget {
     if (MediaQuery.viewInsetsOf(context).bottom > 0) return const SizedBox.shrink();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark, pack: state.activePack);
+    final chatPending = ref.watch(pendingInteractionsProvider.select((m) => m.length));
     final hiveAsks = ref.watch(hiveProvider.select((m) => m.rooms.where((r) => r.question != null).length));
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
@@ -40,6 +42,7 @@ class EvaShellBar extends ConsumerWidget {
                 icon: Icons.chat_bubble_outline_rounded,
                 activeIcon: Icons.chat_bubble_rounded,
                 label: '会话',
+                badgeCount: chatPending,
                 selected: state.activeTab == EvaShellTab.chat,
                 onTap: () {
                   Feel.tick();

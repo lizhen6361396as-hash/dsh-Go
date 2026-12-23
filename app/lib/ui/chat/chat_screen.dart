@@ -69,6 +69,7 @@ import '../common/brief_notice.dart';
 import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
 import '../common/ui_trace.dart';
+import '../eva/eva_inbox_banner.dart';
 import '../eva/eva_memory_page.dart';
 import '../eva/eva_theme.dart';
 import '../eva/eva_visuals.dart';
@@ -103,6 +104,7 @@ import 'chat_header.dart';
 import 'chat_list.dart';
 import 'composer.dart';
 import 'composer_toast.dart';
+import 'diff_page.dart';
 import 'reply_feel.dart';
 import 'dock/chat_dock.dart';
 import 'dock/dock_stack.dart';
@@ -120,6 +122,7 @@ import 'model_sheet.dart';
 import 'run_info.dart';
 import 'slash_palette.dart';
 import 'trajectory_sheet.dart';
+import 'turn_summary.dart' show FileChange, sessionChangesOf;
 import 'usage_sheet.dart';
 import 'voice/chat_voice.dart';
 import 'voice/voice_controller.dart';
@@ -1858,6 +1861,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final idleBlank =
         idle != null && sessionId != null && ref.watch(chatProvider(sessionId).select((s) => s.items.isEmpty));
     final evaState = evaUiBuild ? ref.watch(evaUiProvider) : null;
+    final sessionChanges = sessionId == null
+        ? const <FileChange>[]
+        : ref.watch(chatProvider(sessionId).select((s) => sessionChangesOf(s.items.whereType<ToolChatItem>())));
+    final diffAdded = sessionChanges.fold(0, (s, f) => s + f.added);
+    final diffRemoved = sessionChanges.fold(0, (s, f) => s + f.removed);
     final hasCustomWallpaper =
         evaState != null && evaState.effectiveShowScene && ref.watch(customWallpaperProvider.select((w) => w.value?.on ?? false));
 
@@ -2452,7 +2460,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                         evaState != null &&
                             evaState.isEva &&
                             !typing &&
-                            (evaMood != null || (sessionId != null && !idleBlank) || showCompactChip || evaMemCount > 0)
+                            (evaMood != null ||
+                                (sessionId != null && !idleBlank) ||
+                                showCompactChip ||
+                                evaMemCount > 0 ||
+                                sessionChanges.isNotEmpty ||
+                                (chat?.running == true && !readOnly))
                         ? Padding(
                             padding: const EdgeInsets.only(bottom: 6),
                             child: SingleChildScrollView(
@@ -2468,8 +2481,57 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                     const EvaFocusModeButton(),
                                     const SizedBox(width: 8),
                                   ],
+                                  if (sessionChanges.isNotEmpty) ...[
+                                    EvaActionPill(
+                                      icon: Icons.difference_outlined,
+                                      label: '改动 ${sessionChanges.length} 文件 (+$diffAdded/-$diffRemoved)',
+                                      accent: evaTokens?.accentSecondary ?? Theme.of(context).colorScheme.primary,
+                                      onTap: () {
+                                        Feel.tick();
+                                        unawaited(Navigator.of(context).push(ChangeDiffPage.route(sessionChanges)));
+                                      },
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  if (chat?.running == true && !readOnly) ...[
+                                    ValueListenableBuilder<TextEditingValue>(
+                                      valueListenable: _input,
+                                      builder: (ctx, val, _) {
+                                        final hasText = val.text.trim().isNotEmpty;
+                                        final warnAccent =
+                                            evaTokens?.semanticWarning ?? Theme.of(ctx).colorScheme.primary;
+                                        if (!hasText) {
+                                          return EvaActionPill(
+                                            icon: Icons.schedule_send_outlined,
+                                            label: '运行中 · 可排队/纠偏',
+                                            accent: warnAccent,
+                                            onTap: () => _focus.requestFocus(),
+                                          );
+                                        }
+                                        return Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            EvaActionPill(
+                                              icon: Icons.playlist_add_rounded,
+                                              label: '排队续发',
+                                              accent: warnAccent,
+                                              onTap: () => unawaited(_send(mode: SendMode.queue)),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            EvaActionPill(
+                                              icon: Icons.bolt_rounded,
+                                              label: '插话纠偏',
+                                              accent: evaTokens?.accentPrimary ?? Theme.of(ctx).colorScheme.primary,
+                                              onTap: () => unawaited(_send(mode: SendMode.steer)),
+                                            ),
+                                          ],
+                                        );
+                                      },
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
                                   if (showCompactChip) ...[
-                                    _EvaInlinePill(
+                                    EvaActionPill(
                                       icon: Icons.compress_rounded,
                                       label: '上下文 ${(contextFraction * 100).round()}% · 一键压缩',
                                       accent: evaTokens?.semanticWarning ?? Theme.of(context).colorScheme.primary,
@@ -2488,7 +2550,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                             .read(evaMemoryProvider.notifier)
                                             .matchSync(val.text, limit: 4);
                                         if (hits.isEmpty) return const SizedBox.shrink();
-                                        return _EvaInlinePill(
+                                        return EvaActionPill(
                                           icon: Icons.psychology_alt_outlined,
                                           label: '已关联 ${hits.length} 条记忆',
                                           accent: evaTokens?.accentPrimary ?? Theme.of(context).colorScheme.primary,
@@ -2928,49 +2990,4 @@ class _SendToolbarIntent {
   final String text;
   final List<DraftAttachment> drafts;
   final String? quote;
-}
-
-class _EvaInlinePill extends StatelessWidget {
-  const _EvaInlinePill({
-    required this.icon,
-    required this.label,
-    required this.accent,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color accent;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: isDark ? 0.22 : 0.12),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: accent.withValues(alpha: isDark ? 0.52 : 0.36), width: 0.9),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 13.5, color: accent),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: accent),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
