@@ -245,7 +245,7 @@ class EvaPackRepository {
         }
         builder.add(chunk);
       }
-      return importBytes(builder.takeBytes());
+      return await importBytes(builder.takeBytes());
     } catch (e) {
       return EvaPackImportResult(error: '导入 .evapack 失败：$e');
     }

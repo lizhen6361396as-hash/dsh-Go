@@ -8,7 +8,6 @@ import '../../state/antigravity_policy_state.dart';
 import '../../state/app_lock_state.dart';
 import '../../state/appearance_state.dart';
 import '../../state/wallpaper_state.dart';
-import '../../wallpaper/custom_wallpaper.dart';
 import '../remote/agents_page.dart';
 import '../shell/page_frame.dart';
 import 'antigravity_archive_page.dart';

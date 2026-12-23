@@ -697,10 +697,7 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
       for (final g in groups)
         for (final m in g.models) '${m.provider}\u0000${m.id}': m,
     };
-    final recentModels = [
-      for (final k in _recentKeys)
-        if (allModels[k] case final m?) m,
-    ];
+    final recentModels = [for (final k in _recentKeys) ?allModels[k]];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

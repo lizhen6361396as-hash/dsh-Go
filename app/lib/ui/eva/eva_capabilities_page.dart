@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/eva_ui_state.dart';
+import '../../state/sessions_state.dart' show currentSessionProvider;
 import '../common/brief_notice.dart';
+import '../features/all_features_page.dart';
 import '../features/schedules_page.dart';
 import '../features/skills_page.dart';
 import '../phone/phone_control_screen.dart';
@@ -159,7 +161,10 @@ class _EvaCapabilitiesPageState extends ConsumerState<EvaCapabilitiesPage> {
                       actions: [
                         _CapAction('手机操控', Icons.touch_app_outlined, () => _open(const PhoneControlScreen())),
                         _CapAction('手机技能', Icons.bolt_outlined, () => _open(const PhoneSkillsPage())),
-                        _CapAction('技能库', Icons.extension_outlined, () => _open(const SkillsPage())),
+                        _CapAction('技能库', Icons.extension_outlined, () {
+                          final sid = ref.read(currentSessionProvider);
+                          _open(sid != null ? SkillsPage(sessionId: sid) : const AllFeaturesPage());
+                        }),
                         _CapAction('定时任务', Icons.schedule_outlined, () => _open(const SchedulesPage())),
                       ],
                     ),

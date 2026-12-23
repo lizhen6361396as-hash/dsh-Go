@@ -4,8 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../performance/performance_state.dart' show performanceDefaultsProvider;
 import '../../state/eva_ui_state.dart';
-import '../../state/settings_state.dart' show performanceDefaultsProvider;
 import 'eva_painters.dart';
 import 'eva_theme.dart';
 
