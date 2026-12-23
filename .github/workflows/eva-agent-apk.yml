@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: eva-agent-apk-${{ github.ref }}
@@ -83,9 +84,18 @@ jobs:
             test/update/update_state_test.dart
 
       - name: 取出官方 2.1.0 运行时并合入多 Agent/蜂巢桥
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          curl -fL --retry 3 --retry-delay 5 -o /tmp/official.apk "$OFFICIAL_APK"
+          if ! curl -fL --retry 2 --retry-delay 3 -o /tmp/official.apk "$OFFICIAL_APK"; then
+            echo "Upstream release unavailable; falling back to repository baseline runtime artifact (run 50228381031)"
+            rm -rf /tmp/runtime-apk && mkdir -p /tmp/runtime-apk
+            gh run download 50228381031 -R "${GITHUB_REPOSITORY}" -n dsh-go-antigravity-side-apk -D /tmp/runtime-apk
+            apk_src=$(find /tmp/runtime-apk -maxdepth 2 -name '*.apk' | head -n 1)
+            [[ -n "$apk_src" && -f "$apk_src" ]] || { echo "baseline runtime apk not found in artifact" >&2; exit 1; }
+            cp "$apk_src" /tmp/official.apk
+          fi
           rm -rf /tmp/official && mkdir -p /tmp/official
           unzip -q /tmp/official.apk -d /tmp/official 'assets/runtime/*' 'lib/arm64-v8a/*'
           mkdir -p runtime/out/arm64-v8a/assets runtime/out/arm64-v8a/jniLibs/arm64-v8a \
