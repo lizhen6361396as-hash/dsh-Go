@@ -18,6 +18,8 @@
 ///   replaces the public GitHub accelerator list (empty string = none).
 library;
 
+import '../state/eva_ui_state.dart' show evaUiBuild;
+
 /// GitHub repository the releases live in.
 const updateRepo = 'ccch1mneyyy/dsh-go';
 
@@ -174,6 +176,8 @@ UpdateSources defaultUpdateSources() => buildUpdateSources(
 /// [publicMirrors] (null = keep them); [updateChannel] `'run'` pins updates
 /// strictly to `<mirror>/run/update.json` (no GitHub, no mirrors, no beta
 /// token); [channelToken] turns on the beta channel at [channelOrigin] ('' = off).
+/// [eva] builds use their own package and update track, so they never read the
+/// public DSH feed.
 UpdateSources buildUpdateSources({
   String mirror = updateDownloadOrigin,
   String? feed,
@@ -181,7 +185,9 @@ UpdateSources buildUpdateSources({
   String updateChannel = '',
   String channelToken = '',
   String channelOrigin = updateMirrorOrigin,
+  bool eva = evaUiBuild,
 }) {
+  if (eva) return const UpdateSources(disabled: true, useGithubApi: false, mirrors: []);
   final origin = mirror.trim().replaceFirst(RegExp(r'/+$'), '');
   if (updateChannel.trim().toLowerCase() == runUpdateChannel) {
     final runFeedUrl = feed ?? (origin.isEmpty ? '' : '$origin$runUpdateFeedPath');
@@ -249,14 +255,24 @@ class UpdateEndpoint {
 /// accelerators. A previously selected accelerator wins ties among accelerators.
 /// Downloads use the asset URL and its configured mirrors as before.
 class UpdateSources {
-  const UpdateSources({this.channel, this.feed, this.useGithubApi = true, this.mirrors = const [UpdateMirror.github]});
+  const UpdateSources({
+    this.channel,
+    this.feed,
+    this.useGithubApi = true,
+    this.mirrors = const [UpdateMirror.github],
+    this.disabled = false,
+  });
 
   final UpdateChannel? channel;
   final Uri? feed;
   final bool useGithubApi;
   final List<UpdateMirror> mirrors;
 
+  /// This build has no update channel of its own (EVA).
+  final bool disabled;
+
   List<UpdateEndpoint> metadataEndpoints({String? preferred}) {
+    if (disabled) return const [];
     final manifests = [
       if (feed case final feed?) UpdateEndpoint(id: 'feed', kind: EndpointKind.manifest, url: feed, mirrorId: null),
       for (final mirror in mirrors)
@@ -283,6 +299,7 @@ class UpdateSources {
   /// fallbacks), expanded through the mirrors with [preferredMirror] first.
   /// Non-GitHub URLs are used as they are; the beta channel's carry its token.
   List<DownloadUrl> downloadUrls(List<Uri> urls, {String? preferredMirror}) {
+    if (disabled) return const [];
     final ordered = _preferFirst(mirrors, (m) => m.id == preferredMirror);
     final seen = <Uri>{};
     final out = <DownloadUrl>[];

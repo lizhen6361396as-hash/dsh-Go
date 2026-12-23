@@ -57,32 +57,65 @@ class HivePage extends ConsumerStatefulWidget {
   ConsumerState<HivePage> createState() => _HivePageState();
 }
 
-class _HivePageState extends ConsumerState<HivePage> {
+class _HivePageState extends ConsumerState<HivePage> with WidgetsBindingObserver {
   static const _span = 3600 * 1000;
 
   /// The moment shown while the past is played; null: now.
   int? _head;
   bool _held = false;
   Timer? _play;
-  late final Timer _clock;
+  Timer? _clock;
+  bool _appActive = true;
+  bool _tickerEnabled = true;
   String? _picked;
   int? _device;
 
   int get _now => ref.read(hiveClockProvider)();
+  bool get _shouldTick => _appActive && _tickerEnabled && _head == null;
 
   @override
   void initState() {
     super.initState();
-    // 「刚刚」 does not stay so.
-    _clock = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (_head == null) setState(() {});
-    });
+    WidgetsBinding.instance.addObserver(this);
+    _syncClock();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_tickerEnabled != enabled) {
+      _tickerEnabled = enabled;
+      _syncClock();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (_appActive == active) return;
+    _appActive = active;
+    _syncClock();
+    if (active && _head == null && mounted) setState(() {});
+  }
+
+  void _syncClock() {
+    if (_shouldTick) {
+      // 「刚刚」 does not stay so, but never wakes up in background or off-screen.
+      _clock ??= Timer.periodic(const Duration(seconds: 5), (_) {
+        if (mounted && _shouldTick) setState(() {});
+      });
+    } else {
+      _clock?.cancel();
+      _clock = null;
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _play?.cancel();
-    _clock.cancel();
+    _clock?.cancel();
     super.dispose();
   }
 
@@ -90,25 +123,31 @@ class _HivePageState extends ConsumerState<HivePage> {
     _held = true;
     final now = _now;
     setState(() => _head = part > 0.985 ? null : now - ((1 - part) * _span).round());
+    _syncClock();
   }
 
   /// Let go: from there it plays on, a hundred times as fast, up to now.
   void _release() {
     _held = false;
     _play?.cancel();
-    if (_head == null) return;
+    if (_head == null) {
+      _syncClock();
+      return;
+    }
     const beat = Duration(milliseconds: 100);
     _play = Timer.periodic(beat, (timer) {
       if (_held) return;
       final next = _head! + beat.inMilliseconds * 100;
       if (next >= _now) timer.cancel();
       setState(() => _head = next >= _now ? null : next);
+      if (_head == null) _syncClock();
     });
   }
 
   void _live() {
     _play?.cancel();
     setState(() => _head = null);
+    _syncClock();
   }
 
   void _open(String room) => unawaited(Navigator.of(context).push(RoomPage.route(room)));

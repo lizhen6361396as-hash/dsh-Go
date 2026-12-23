@@ -10,10 +10,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
+import '../state/eva_ui_state.dart' show evaUiBuild;
 import 'share_consumption.dart';
 
-/// Scheme of the app's own links.
-const appLinkScheme = 'dshgo';
+/// Scheme of the app's own links. The standalone EVA Agent variant registers
+/// and routes `evaagent://` instead of `dshgo://`.
+const appLinkScheme = evaUiBuild ? 'evaagent' : 'dshgo';
 
 /// The native bridge: a broadcast stream of incoming links.
 class AppLinks {

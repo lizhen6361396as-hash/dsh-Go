@@ -15,11 +15,14 @@ import '../../../feel/feel.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/android_features.dart';
 import '../../../state/appearance_state.dart';
+import '../../../state/eva_ui_state.dart' show evaUiBuild, evaUiProvider;
 import '../../../state/settings_state.dart';
 import '../../../ui_config/ui_config.dart';
 import '../../../wallpaper/wallpaper_import.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/pressable.dart';
+import '../../eva/eva_settings_section.dart';
+import '../../eva/eva_theme.dart';
 import '../../shell/page_frame.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
@@ -45,12 +48,20 @@ class AppearanceEntryTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final accent = ref.watch(accentProvider);
-    final seed = accent.seedFor(Theme.of(context).brightness);
+    final eva = evaUiBuild ? ref.watch(evaUiProvider) : null;
+    final seed = eva != null && eva.isEva
+        ? EvaThemeTokens.characterSwatch(eva.character)
+        : accent.seedFor(Theme.of(context).brightness);
     final mode = switch (ref.watch(uiThemeModeProvider.select((s) => s.value))) {
       ThemeMode.light => l10n.commonLight,
       ThemeMode.dark => l10n.commonDark,
       ThemeMode.system => l10n.commonFollowSystem,
     };
+    final summary = eva == null
+        ? '${accent.label} · $mode'
+        : eva.isEva
+        ? 'EVA · ${EvaThemeTokens.characterShortLabel(eva.character)} · $mode'
+        : '标准 · ${accent.label} · $mode';
     return SettingsTile(
       icon: AppIcons.theme,
       tint: tint,
@@ -60,7 +71,7 @@ class AppearanceEntryTile extends ConsumerWidget {
         children: [
           AccentDot(color: seed, size: 10),
           const SizedBox(width: 6),
-          Text('${accent.label} · $mode'),
+          Text(summary),
         ],
       ),
       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AppearancePage())),
@@ -91,6 +102,7 @@ class AppearancePage extends ConsumerWidget {
     return AppPage.list(
       title: l10n.pluginsTheme,
       children: [
+        const EvaAppearanceSection(),
         SettingsSection(
           title: l10n.hubThemeLightDark,
           children: [SpotAnchor(spot: Spots.darkMode, child: const ThemeModePicker())],

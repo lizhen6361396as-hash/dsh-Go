@@ -1,5 +1,6 @@
 package io.github.ccch1mneyyy.dsh_app.pet
 
+import io.github.ccch1mneyyy.dsh_app.BuildConfig
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
 import android.Manifest
 import android.animation.Animator
@@ -510,7 +511,7 @@ internal object PetOverlay {
     }
 
     private fun openCompanion() = openIntent(Intent(app, MainActivity::class.java)
-        .setAction(Intent.ACTION_VIEW).setData(Uri.parse("dshgo://open/companion")), companionName)
+        .setAction(Intent.ACTION_VIEW).setData(Uri.parse("${BuildConfig.APP_LINK_SCHEME}://open/companion")), companionName)
 
     fun setEnabled(on: Boolean): Map<String, Any?> {
         if (!on) capture.invalidate()

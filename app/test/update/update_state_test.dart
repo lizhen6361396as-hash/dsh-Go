@@ -95,12 +95,12 @@ void main() {
     });
     tearDown(() => dir.deleteSync(recursive: true));
 
-    ProviderContainer container() {
+    ProviderContainer container({UpdateSources sources = _sources}) {
       final c = ProviderContainer(
         overrides: [
           updateHttpProvider.overrideWithValue(http),
           updateInstallerProvider.overrideWithValue(installer),
-          updateSourcesProvider.overrideWithValue(_sources),
+          updateSourcesProvider.overrideWithValue(sources),
           updateClockProvider.overrideWithValue(() => now),
           updateFlavorNameProvider.overrideWithValue(flavor),
           updateDirectoryProvider.overrideWithValue(() async => dir),
@@ -170,6 +170,32 @@ void main() {
       expect(await controller.autoCheckIfDue(), isFalse);
       expect(await controller.check(), UpdateCheckPhase.idle);
       expect(http.requests, isEmpty);
+    });
+
+    test('disabled build ignores cached offers and blocks every update path', () async {
+      SharedPreferences.setMockInitialValues({'update_latest': jsonEncode(_release())});
+      final c = container(sources: const UpdateSources(disabled: true, mirrors: [UpdateMirror.github]));
+      final controller = await ready(c);
+      final state = c.read(appUpdateProvider);
+      expect(state.loaded, isTrue);
+      expect(state.checkable, isFalse);
+      expect(state.autoCheck, isFalse);
+      expect(state.latest, isNull);
+      expect(state.task, UpdateTaskPhase.idle);
+
+      expect(await controller.autoCheckIfDue(), isFalse);
+      expect(await controller.check(), UpdateCheckPhase.idle);
+      await controller.onAppResumed();
+      await controller.startDownload();
+      await controller.retry();
+      await controller.install();
+      expect(await controller.installWithSystem(), isFalse);
+      expect(await controller.exportApk(), isNull);
+
+      expect(http.requests, isEmpty);
+      expect(installer.calls, isEmpty);
+      expect(c.read(appUpdateProvider).latest, isNull);
+      expect(c.read(appUpdateProvider).task, UpdateTaskPhase.idle);
     });
 
     test('switched off: no automatic check', () async {

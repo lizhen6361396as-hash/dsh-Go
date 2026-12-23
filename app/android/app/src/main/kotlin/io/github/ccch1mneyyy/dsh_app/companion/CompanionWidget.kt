@@ -12,6 +12,7 @@ import android.widget.RemoteViews
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.github.ccch1mneyyy.dsh_app.BuildConfig
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
 import java.util.Calendar
@@ -96,7 +97,7 @@ class CompanionWidgetProvider : AppWidgetProvider() {
             val open = PendingIntent.getActivity(
                 context,
                 0,
-                Intent(Intent.ACTION_VIEW, Uri.parse("dshgo://open/companion"))
+                Intent(Intent.ACTION_VIEW, Uri.parse("${BuildConfig.APP_LINK_SCHEME}://open/companion"))
                     .setPackage(context.packageName)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

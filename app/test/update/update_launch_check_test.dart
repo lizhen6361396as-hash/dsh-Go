@@ -6,6 +6,7 @@ import 'package:dsh_app/state/star_prompt.dart';
 import 'package:dsh_app/state/update_state.dart';
 import 'package:dsh_app/ui/update/update_launch_check.dart';
 import 'package:dsh_app/ui/update/update_sheet.dart';
+import 'package:dsh_app/ui/update/update_tiles.dart';
 import 'package:dsh_app/update/privileged_installer.dart';
 import 'package:dsh_app/update/update_config.dart';
 import 'package:dsh_app/update/update_http.dart';
@@ -159,5 +160,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(http.urls, [_manifest]);
     expect(sheet, findsNothing);
+  });
+
+  testWidgets('disabled update sources hide the tiles and keep launch silent', (tester) async {
+    final http = FakeHttp({_manifest: (_, _) => _ReleaseResponse('1.3.0')});
+    SharedPreferences.setMockInitialValues({'update_latest': _release('1.2.0')});
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    usePhoneSurface(tester);
+    await tester.pumpWidget(
+      goldenApp(
+        home: const Scaffold(
+          body: Column(children: [AppUpdateTiles(), UpdateLaunchCheck(delay: _launchDelay)]),
+        ),
+        brightness: Brightness.light,
+        overrides: [
+          updateHttpProvider.overrideWithValue(http),
+          updateInstallerProvider.overrideWithValue(FakeInstaller()),
+          privilegedInstallerProvider.overrideWithValue(const _NoPendingInstall()),
+          updateFlavorNameProvider.overrideWithValue('arm64'),
+          updateSourcesProvider.overrideWithValue(const UpdateSources(disabled: true)),
+          updateClockProvider.overrideWithValue(() => DateTime.utc(2026, 11, 26)),
+          starPromptGateProvider.overrideWithValue(false),
+        ],
+      ),
+    );
+    final container = ProviderScope.containerOf(tester.element(find.byType(UpdateLaunchCheck)), listen: false);
+    await tester.pump();
+    await tester.pump(_launchDelay);
+    await tester.pumpAndSettle();
+    expect(container.read(appUpdateProvider).checkable, isFalse);
+    expect(container.read(appUpdateProvider).latest, isNull);
+    expect(find.text('检查更新'), findsNothing);
+    expect(find.text('自动检查更新'), findsNothing);
+    expect(find.byType(UpdateSheet, skipOffstage: false), findsNothing);
+    expect(http.requests, isEmpty);
   });
 }

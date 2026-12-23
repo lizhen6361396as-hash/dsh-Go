@@ -287,4 +287,38 @@ void main() {
       );
     });
   });
+
+  group('EVA build (DSH_EVA_BUILD=1)', () {
+    test('has no update channel, endpoints, or download URLs', () async {
+      final sources = buildUpdateSources(
+        eva: true,
+        mirror: '$_mirror/',
+        feed: _mirrorFeed,
+        updateChannel: 'run',
+        channelToken: 'test-token',
+      );
+      expect(sources.disabled, isTrue);
+      expect(sources.channel, isNull);
+      expect(sources.feed, isNull);
+      expect(sources.useGithubApi, isFalse);
+      expect(sources.mirrors, isEmpty);
+      expect(sources.metadataEndpoints(), isEmpty);
+      expect(sources.downloadUrls([Uri.parse(_dlApk), Uri.parse(_githubApk)]), isEmpty);
+
+      final http = FakeHttp({
+        _dlFeed: (_, _) => textResponse(fixture('update.json')),
+        _manifest: (_, _) => textResponse(fixture('update.json')),
+      });
+      final result = await UpdateChecker(http: http, sources: sources).check();
+      expect(http.requests, isEmpty);
+      expect(result, isA<CheckFailed>());
+    });
+
+    test('leaves ordinary builds on the public sources', () {
+      final sources = buildUpdateSources(eva: false);
+      expect(sources.disabled, isFalse);
+      expect(sources.feed.toString(), _dlFeed);
+      expect(sources.metadataEndpoints().map((e) => e.id), ['feed', 'manifest:github', 'api', 'manifest:ghfast', 'manifest:gh-proxy']);
+    });
+  });
 }

@@ -23,17 +23,20 @@ import '../../state/commands_state.dart';
 import '../../state/composer_quote.dart';
 import '../../state/connection_state.dart';
 import '../../state/draft_store.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild, evaUiProvider;
 import '../../state/hosts_state.dart' show activeHostProvider, hostLabel;
 import '../../state/run_activity.dart';
 import '../../state/session_search.dart' show folderLabel;
 import '../../state/settings_state.dart';
 import '../../state/voice_state.dart';
+import '../../state/wallpaper_state.dart' show customWallpaperProvider;
 import '../agents/header_agents.dart' show HeaderBack;
 import '../common/brief_notice.dart';
 import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
 import '../common/status_dot.dart';
+import '../eva/eva_visuals.dart';
 import '../hive/second_look_sheet.dart';
 import '../pets/pet_perch.dart';
 import '../pets/pet_stage.dart';
@@ -818,6 +821,22 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final modes = ref.watch(agentChatControlsProvider).view;
     final hasModeEntry = agentShowsMode(modes);
     final modeBesideStrip = activity != null && !typing && hasModeEntry;
+    final evaState = evaUiBuild ? ref.watch(evaUiProvider) : null;
+    final hasCustomWallpaper =
+        evaState != null &&
+        evaState.effectiveShowScene &&
+        ref.watch(customWallpaperProvider.select((w) => w.value?.on ?? false));
+    final evaMood = evaState == null || !evaState.isEva
+        ? null
+        : view.error != null
+        ? EvaRunMood.error
+        : approval != null || question != null
+        ? EvaRunMood.waitingApproval
+        : activity?.kind == ActivityKind.tool
+        ? EvaRunMood.tool
+        : view.running
+        ? EvaRunMood.thinking
+        : null;
 
     final scaffold = Scaffold(
       backgroundColor: Colors.transparent,
@@ -841,6 +860,9 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                     label: label,
                     opening: view.opening,
                     onSuggestion: _suggest,
+                    hero: evaState != null && evaState.effectiveShowPortrait
+                        ? EvaWelcomeHero(state: evaState, agentTag: label)
+                        : null,
                   ),
                 )
               : ChatTextScale(
@@ -948,6 +970,20 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                         ),
                       ),
               ),
+            ),
+            SmoothSize(
+              duration: AppMotion.of(context, AppMotion.standard),
+              curve: AppMotion.std,
+              alignment: Alignment.bottomLeft,
+              child: evaState != null && evaMood != null && !typing
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: EvaRunStatusChip(state: evaState, mood: evaMood),
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity),
             ),
             // Always show the compact permission entry above the composer when idle
             // (calm on default, highlighted with quick-reset on bypass).
@@ -1088,13 +1124,30 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
       ),
     );
 
+    final showEvaScene = evaState != null && evaState.effectiveShowScene && !hasCustomWallpaper;
+    final framed = showEvaScene
+        ? Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: EvaSceneBackdrop(
+                  state: evaState,
+                  isDark: Theme.of(context).brightness == Brightness.dark,
+                  dimmed: !empty,
+                ),
+              ),
+              scaffold,
+            ],
+          )
+        : scaffold;
+
     // 「分享」 in here shares this conversation, not the DSH chat behind it.
     return AgentShareScope(
       title: view.title?.isNotEmpty == true ? view.title! : label,
       items: view.items,
       turns: view.turns,
       model: view.model,
-      child: _toTop == null ? scaffold : PrimaryScrollController(controller: _toTop, child: scaffold),
+      child: _toTop == null ? framed : PrimaryScrollController(controller: _toTop, child: framed),
     );
   }
 }

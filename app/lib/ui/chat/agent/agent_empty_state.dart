@@ -55,6 +55,7 @@ class AgentEmptyState extends ConsumerWidget {
     required this.label,
     required this.opening,
     required this.onSuggestion,
+    this.hero,
   });
 
   final String backendId;
@@ -67,6 +68,9 @@ class AgentEmptyState extends ConsumerWidget {
 
   /// A card's prompt.
   final ValueChanged<String> onSuggestion;
+
+  /// Optional custom hero widget (e.g. EVA character portrait in EVA mode).
+  final Widget? hero;
 
   static List<ChatSuggestion> suggestions(L10n l10n) => [
     ChatSuggestion(
@@ -177,7 +181,7 @@ class AgentEmptyState extends ConsumerWidget {
         child: ChatEmptyState(
           connected: !opening,
           starting: opening,
-          hero: _HeroMark(id: backendId, label: label, size: compact ? 34 : 44),
+          hero: hero ?? _HeroMark(id: backendId, label: label, size: compact ? 34 : 44),
           title: label,
           subtitle: opening ? l10n.agentWelcomeStarting : agentIntro(l10n, backendId) ?? '',
           options: options,

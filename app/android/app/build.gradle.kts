@@ -23,19 +23,28 @@ val hasWholeReleaseKey = listOf("storeFile", "keyAlias").all { !keyProps.getProp
 // - `--side` (DSH_SIDE_BUILD=1): local dev/test build (.test, "贰号机").
 // - `--experiment` (DSH_EXPERIMENT_BUILD=1): 贰号机实验 (.experiment, "贰号机实验").
 // - `--run`  (DSH_RUN_BUILD=1): public preview track (.run, "DSH Run", own icon tint & update feed).
+// - EVA Agent (DSH_EVA_BUILD=1): standalone EVA dual-UI app (.eva, io.github.ccch1mneyyy.dsh_app.eva).
 // Both install next to the released app with the same signing key.
 val sideBuild = providers.environmentVariable("DSH_SIDE_BUILD").orNull == "1"
 val runBuild = providers.environmentVariable("DSH_RUN_BUILD").orNull == "1"
 val experimentBuild = providers.environmentVariable("DSH_EXPERIMENT_BUILD").orNull == "1"
-check(listOf(sideBuild, runBuild, experimentBuild).count { it } <= 1) {
-    "DSH_SIDE_BUILD, DSH_RUN_BUILD and DSH_EXPERIMENT_BUILD cannot be combined"
+val evaBuild = providers.environmentVariable("DSH_EVA_BUILD").orNull == "1"
+check(listOf(sideBuild, runBuild, experimentBuild, evaBuild).count { it } <= 1) {
+    "DSH_SIDE_BUILD, DSH_RUN_BUILD, DSH_EXPERIMENT_BUILD and DSH_EVA_BUILD cannot be combined"
+}
+if (evaBuild) {
+    check(hasWholeReleaseKey) {
+        "DSH_EVA_BUILD=1 requires a complete release signing config in app/android/key.properties; refusing debug fallback"
+    }
 }
 val variantSuffix = when {
+    evaBuild -> ".eva"
     runBuild -> ".run"
     experimentBuild -> ".experiment"
     sideBuild -> ".test"
     else -> ""
 }
+val appLinkScheme = if (evaBuild) "evaagent" else "dshgo"
 // Static shortcuts name their target package literally; side/run
 // resources get a copy naming their own, and run builds also get a distinct
 // warm amber adaptive-icon background (registered further down).
@@ -125,11 +134,15 @@ android {
         applicationId = "io.github.ccch1mneyyy.dsh_app"
         if (variantSuffix.isNotEmpty()) applicationIdSuffix = variantSuffix
         manifestPlaceholders["appLabel"] = when {
+            evaBuild -> "EVA Agent"
             runBuild -> "DSH Run"
             experimentBuild -> "贰号机实验"
             sideBuild -> "贰号机"
             else -> "DSH Go"
         }
+        manifestPlaceholders["appLinkScheme"] = appLinkScheme
+        buildConfigField("String", "APP_LINK_SCHEME", "\"$appLinkScheme\"")
+        buildConfigField("boolean", "EVA_BUILD", evaBuild.toString())
         // java.nio.file (symlinks while unpacking the rootfs) needs API 26.
         minSdk = 26
         // Target 28 like Termux, so the API 29+ exec restriction on app-private

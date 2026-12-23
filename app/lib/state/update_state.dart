@@ -343,6 +343,9 @@ class AppUpdateController extends Notifier<AppUpdateState> {
 
   bool get _noticeOnly => ref.read(operatingSystemProvider) == 'ohos';
 
+  /// EVA builds have their own package and no update channel; never ride DSH's.
+  bool get _disabled => ref.read(updateSourcesProvider).disabled;
+
   UpdateInstaller get _installer => ref.read(updateInstallerProvider);
   PrivilegedInstaller get _privileged => ref.read(privilegedInstallerProvider);
   UpdateHttp get _http => ref.read(updateHttpProvider);
@@ -351,6 +354,15 @@ class AppUpdateController extends Notifier<AppUpdateState> {
   @override
   AppUpdateState build() {
     ref.onDispose(() => _cancel?.cancel());
+    if (_disabled) {
+      _loading = Future<void>.value();
+      return AppUpdateState(
+        current: AppVersion.tryParse(AppInfo.version) ?? const AppVersion(0, 0, 0),
+        loaded: true,
+        installable: false,
+        autoCheck: false,
+      );
+    }
     _loading = _load();
     if (_noticeOnly) {
       return AppUpdateState(
@@ -621,6 +633,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
   /// The launch check: runs only when enabled and due ([isAutoCheckDue]).
   /// True when the caller should offer the update (newer and not skipped).
   Future<bool> autoCheckIfDue() async {
+    if (_disabled) return false;
     await ready;
     final prefs = _prefs;
     if (!ref.mounted || prefs == null || !state.checkable || !state.autoCheck || state.busy) return false;
@@ -643,6 +656,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
   /// Asks the sources for the latest release. Concurrent calls share one check;
   /// a running download keeps its release.
   Future<UpdateCheckPhase> check() async {
+    if (_disabled) return UpdateCheckPhase.idle;
     await ready;
     if (!ref.mounted || !state.checkable) return UpdateCheckPhase.idle;
     if (state.busy) return state.check;
@@ -775,6 +789,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
   }
 
   Future<void> setAutoCheck(bool value) async {
+    if (_disabled) return;
     state = state.copyWith(autoCheck: value);
     await _prefs?.setBool(_autoKey, value);
   }
@@ -790,7 +805,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
   // ── Download ───────────────────────────────────────────────────────────────
 
   Future<void> startDownload() async {
-    if (_noticeOnly) return;
+    if (_disabled || _noticeOnly) return;
     await ready;
     final release = state.latest;
     final asset = state.asset;
@@ -949,7 +964,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
 
   /// 「重试」: install again when the APK is already here, else resume the download.
   Future<void> retry({int? port}) async {
-    if (_noticeOnly) return;
+    if (_disabled || _noticeOnly) return;
     if (state.busy) return;
     final apk = _apk;
     if (apk != null && await apk.file.exists()) {
@@ -965,7 +980,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
   /// in the system's own installer. Some OEM builds stop the in-app install
   /// before asking and it reads as cancelled. False when it couldn't open.
   Future<bool> installWithSystem() async {
-    if (_noticeOnly) return false;
+    if (_disabled || _noticeOnly) return false;
     final apk = _apk;
     final run = _run;
     if (!ref.mounted || apk == null || state.busy || !apk.isFor(state) || !await apk.file.exists()) return false;
@@ -984,7 +999,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
   /// is one no later update can cover: the signature check stays, so that phone
   /// goes on signing and installing every version itself.
   Future<String?> exportApk() async {
-    if (_noticeOnly) return null;
+    if (_disabled || _noticeOnly) return null;
     final apk = _apk;
     if (!ref.mounted || apk == null || state.busy || !apk.isFile(state)) return null;
     final files = ref.read(filesChannelProvider);
@@ -1002,7 +1017,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
   }
 
   Future<void> install({UpdateInstallRoute route = UpdateInstallRoute.system, int? port}) async {
-    if (_noticeOnly) return;
+    if (_disabled || _noticeOnly) return;
     final apk = _apk;
     if (!ref.mounted || apk == null || state.busy) return;
     if (!apk.isFile(state)) {
@@ -1187,7 +1202,7 @@ class AppUpdateController extends Notifier<AppUpdateState> {
   /// was granted), or from the system install dialog. Some ROM installers close
   /// without reporting; after [confirmGrace] the person can try again.
   Future<void> onAppResumed({Duration confirmGrace = const Duration(seconds: 3)}) async {
-    if (_noticeOnly) return;
+    if (_disabled || _noticeOnly) return;
     await ready;
     if (!ref.mounted) return;
     if (state.selfUpdate.unresolved || state.installRoute != UpdateInstallRoute.system) {

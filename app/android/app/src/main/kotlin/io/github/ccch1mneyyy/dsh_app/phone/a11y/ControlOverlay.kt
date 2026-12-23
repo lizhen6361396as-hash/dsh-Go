@@ -8,6 +8,7 @@
 
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
+import io.github.ccch1mneyyy.dsh_app.BuildConfig
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.phone.background.BackgroundPreview
@@ -2083,7 +2084,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         private const val ARM_MS = 600L
 
         /** The app's page link for 解除限制 (lib/ui/settings/index/spots.dart). */
-        private const val UNLOCKS_LINK = "dshgo://open/phone-unlocks"
+        private val UNLOCKS_LINK = "${BuildConfig.APP_LINK_SCHEME}://open/phone-unlocks"
 
         /** An app icon not found in the active window is looked for again after this long. */
         private const val ICON_RETRY_MS = 3_000L

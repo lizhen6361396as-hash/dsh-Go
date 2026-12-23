@@ -41,6 +41,8 @@ import '../../state/draft_store.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/engine_control.dart';
 import '../../state/engine_settings_state.dart' show engineSettingsProvider;
+import '../../state/eva_ui_state.dart' show evaUiBuild, evaUiProvider;
+import '../../state/wallpaper_state.dart' show customWallpaperProvider;
 import '../../state/exec_host_state.dart' show execHostStateProvider;
 import '../../state/features_state.dart' show agentPresetsProvider, jobsProvider, permissionStateProvider;
 import '../../state/fork_prompt_receipt.dart';
@@ -65,6 +67,8 @@ import '../common/brief_notice.dart';
 import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
 import '../common/ui_trace.dart';
+import '../eva/eva_theme.dart';
+import '../eva/eva_visuals.dart';
 import '../common/smooth_size.dart';
 import '../common/status_dot.dart';
 import '../features/all_features_page.dart';
@@ -1783,6 +1787,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     // one fix rather than a blank list.
     final idleBlank =
         idle != null && sessionId != null && ref.watch(chatProvider(sessionId).select((s) => s.items.isEmpty));
+    final evaState = evaUiBuild ? ref.watch(evaUiProvider) : null;
+    final hasCustomWallpaper =
+        evaState != null && evaState.effectiveShowScene && ref.watch(customWallpaperProvider.select((w) => w.value?.on ?? false));
 
     // 只盯顶栏 / 输入条需要的几个字段:流式增量不重建整页。
     final chat = sessionId == null
@@ -2021,10 +2028,61 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       generate: readOnly ? null : generate,
       risk: !pillsBesideStrip,
     );
+    final evaTokens = evaState != null && evaState.isEva
+        ? EvaThemeTokens.resolve(evaState.character, isDark: Theme.of(context).brightness == Brightness.dark)
+        : null;
+    final evaMood = evaState == null || !evaState.isEva
+        ? null
+        : error != null
+        ? EvaRunMood.error
+        : approval != null || question != null
+        ? EvaRunMood.waitingApproval
+        : running
+        ? EvaRunMood.thinking
+        : null;
+    final canSwitchModelOnError =
+        !readOnly &&
+        errorDetail != null &&
+        (errorDetail.contains('session/model-unavailable') ||
+            errorDetail.contains('session/provider-models-unavailable'));
+    final canResyncBusyError =
+        sessionId != null &&
+        errorDetail != null &&
+        errorDetail.contains('session/agent-busy') &&
+        !(chat?.resyncing ?? false);
+    final errorAction = canSwitchModelOnError
+        ? (label: l10n.chatSwitchModel, onPressed: _switchModel)
+        : canResyncBusyError
+        ? (
+            label: l10n.stateChatSyncRetry,
+            onPressed: () {
+              unawaited(ref.read(chatProvider(sessionId).notifier).resync());
+            },
+          )
+        : null;
     final headerHeight = ChatChrome.headerHeightOf(context, typing: typing);
 
     Widget backdrop(Widget child) {
-      final framed = widget.backdrop ? WallpaperBackdrop(child: child) : child;
+      final showEvaScene = evaState != null && evaState.effectiveShowScene && !hasCustomWallpaper;
+      // Place EvaSceneBackdrop INSIDE WallpaperBackdrop (above AppBackdrop's opaque gradient
+      // and below Scaffold(backgroundColor: Colors.transparent)) so the EVA scene actually shows,
+      // while Standard mode, high contrast, and custom wallpapers yield 100% cleanly.
+      final sceneChild = showEvaScene
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned.fill(
+                  child: EvaSceneBackdrop(
+                    state: evaState,
+                    isDark: Theme.of(context).brightness == Brightness.dark,
+                    dimmed: sessionId != null && !idleBlank,
+                  ),
+                ),
+                child,
+              ],
+            )
+          : child;
+      final framed = widget.backdrop ? WallpaperBackdrop(child: sceneChild) : sceneChild;
       return _toTop == null ? framed : PrimaryScrollController(controller: _toTop, child: framed);
     }
 
@@ -2059,6 +2117,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                 // own (a remote host has its own errors).
                                 if (failureCard) const EngineFailureCard(padding: EdgeInsets.fromLTRB(16, 0, 16, 20)),
                                 ChatEmptyState(
+                                  hero: evaState != null && evaState.effectiveShowPortrait
+                                      ? EvaWelcomeHero(state: evaState)
+                                      : null,
+                                  title: evaTokens != null && connected && !starting && !tidying && idle == null
+                                      ? evaTokens.emptyGreeting
+                                      : null,
+                                  subtitle: evaTokens != null && connected && !starting && !tidying && idle == null
+                                      ? evaTokens.emptySubtitle
+                                      : null,
                                   connected: connected,
                                   suggestions: ref.watch(settingsProvider.select((s) => s.chatSuggestions))
                                       ? defaultSuggestions
@@ -2260,6 +2327,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                               child: ErrorBanner(
                                 message: error!,
                                 details: errorDetail,
+                                action: errorAction,
                                 onDismiss: () {
                                   if (sessionId == null) {
                                     setState(() => _localError = null);
@@ -2272,6 +2340,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                               ),
                             ),
                     ),
+                  ),
+                  SmoothSize(
+                    duration: AppMotion.of(context, AppMotion.standard),
+                    curve: AppMotion.std,
+                    alignment: Alignment.bottomLeft,
+                    child: evaState != null && evaMood != null && !typing
+                        ? Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: EvaRunStatusChip(state: evaState, mood: evaMood),
+                            ),
+                          )
+                        : const SizedBox(width: double.infinity),
                   ),
                   PetPerch(
                     kind: PerchKind.banner,
