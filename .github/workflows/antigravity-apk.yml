@@ -191,38 +191,58 @@ jobs:
           VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           set -euo pipefail
-          apk=app/build/app/outputs/flutter-apk/app-arm64-release.apk
-          [[ -f "$apk" ]] || { echo "missing $apk" >&2; exit 1; }
-          [[ -n "$EXPECTED_CERT_SHA256" ]] || { echo "missing expected release certificate SHA-256" >&2; exit 1; }
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          [[ -n "$sdk" ]] || { echo "ANDROID_HOME/ANDROID_SDK_ROOT is not set" >&2; exit 1; }
-          tools=$(ls -1d "$sdk"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)
-          [[ -n "$tools" ]] || { echo "no Android build-tools found under $sdk" >&2; exit 1; }
-          apksigner="$tools/apksigner"
-          [[ -x "$apksigner" ]] || { echo "apksigner not found in $tools" >&2; exit 1; }
-          if [[ -x "$tools/aapt2" ]]; then aapt="$tools/aapt2"; else aapt="$tools/aapt"; fi
-          [[ -x "$aapt" ]] || { echo "aapt2/aapt not found in $tools" >&2; exit 1; }
-          badging=$("$aapt" dump badging "$apk")
-          grep -Fq "package: name='io.github.ccch1mneyyy.dsh_app.eva' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" <<<"$badging" \
-            || { echo "unexpected package/version metadata" >&2; exit 1; }
-          grep -Fqx "application-label:'EVA Agent'" <<<"$badging" \
-            || { echo "unexpected application label" >&2; exit 1; }
-          sig="$RUNNER_TEMP/eva-apksigner.txt"
-          "$apksigner" verify -v --print-certs "$apk" > "$sig"
-          grep -qx 'Verifies' "$sig" || { echo "APK signature does not verify" >&2; exit 1; }
-          if grep -Eq '^Signer #[0-9]+ certificate DN: .*CN=Android Debug' "$sig"; then
-            echo "refusing debug certificate" >&2
-            exit 1
-          fi
-          digests=$(grep -E '^Signer #[0-9]+ certificate SHA-256 digest: ' "$sig" | awk '{print tolower($NF)}')
-          count=$(printf '%s\n' "$digests" | grep -c . || true)
-          [[ $count -eq 1 ]] || { echo "expected exactly one signer, found $count" >&2; exit 1; }
-          [[ "$digests" == "$EXPECTED_CERT_SHA256" ]] \
-            || { echo "signer certificate does not match release keystore" >&2; exit 1; }
-          printf 'package=io.github.ccch1mneyyy.dsh_app.eva\nlabel=EVA Agent\nversionName=%s\nversionCode=%s\nsigning=%s\ncert_sha256=%s\n' \
-            "$VERSION_NAME" "$VERSION_CODE" "$SIG_KIND" "$digests" > app/build/app/outputs/flutter-apk/VERIFY.txt
-          rm -f "$sig"
-          echo "Verified package, label, version and release signature ($SIG_KIND) for $apk"
+          python3 - << 'PY'
+          import glob, os, re, subprocess, sys
+
+          apk = "app/build/app/outputs/flutter-apk/app-arm64-release.apk"
+          assert os.path.isfile(apk), f"missing {apk}"
+          expected = os.environ["EXPECTED_CERT_SHA256"].strip().lower()
+          sig_kind = os.environ["SIG_KIND"].strip()
+          ver_name = os.environ["VERSION_NAME"].strip()
+          ver_code = os.environ["VERSION_CODE"].strip()
+          assert len(expected) == 64, f"invalid EXPECTED_CERT_SHA256: {expected!r}"
+
+          sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or ""
+          assert sdk, "ANDROID_HOME/ANDROID_SDK_ROOT not set"
+          bt_dirs = sorted(glob.glob(os.path.join(sdk, "build-tools", "*")))
+          assert bt_dirs, f"no build-tools under {sdk}"
+          tools = bt_dirs[-1]
+          apksigner = os.path.join(tools, "apksigner")
+          aapt = os.path.join(tools, "aapt2") if os.path.exists(os.path.join(tools, "aapt2")) else os.path.join(tools, "aapt")
+          print(f"Using build-tools: {tools}")
+
+          b = subprocess.run([aapt, "dump", "badging", apk], capture_output=True, text=True)
+          if b.returncode != 0:
+              print("aapt stderr:", b.stderr, file=sys.stderr)
+              sys.exit(b.returncode)
+          pkg_lines = [ln for ln in b.stdout.splitlines() if ln.startswith(("package:", "application-label"))]
+          print("\n".join(pkg_lines))
+          expected_pkg = f"package: name='io.github.ccch1mneyyy.dsh_app.eva' versionCode='{ver_code}' versionName='{ver_name}'"
+          assert expected_pkg in b.stdout, f"unexpected package line; expected {expected_pkg!r}"
+          assert "application-label:'EVA Agent'" in b.stdout, "missing application-label:'EVA Agent'"
+
+          v = subprocess.run([apksigner, "verify", "-v", "--print-certs", apk], capture_output=True, text=True)
+          print(v.stdout)
+          if v.returncode != 0:
+              print("apksigner stderr:", v.stderr, file=sys.stderr)
+              sys.exit(v.returncode)
+          assert "Verifies" in v.stdout, "APK signature does not report Verifies"
+          assert "CN=Android Debug" not in v.stdout, "refusing Android Debug certificate"
+          digests = [m.lower() for m in re.findall(r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", v.stdout)]
+          assert len(digests) == 1, f"expected 1 signer digest, got {digests}"
+          assert digests[0] == expected, f"signer digest mismatch: {digests[0]} != {expected}"
+
+          with open("app/build/app/outputs/flutter-apk/VERIFY.txt", "w", encoding="utf-8") as f:
+              f.write(
+                  f"package=io.github.ccch1mneyyy.dsh_app.eva\n"
+                  f"label=EVA Agent\n"
+                  f"versionName={ver_name}\n"
+                  f"versionCode={ver_code}\n"
+                  f"signing={sig_kind}\n"
+                  f"cert_sha256={digests[0]}\n"
+              )
+          print(f"Verified package, label, version and release signature ({sig_kind}) for {apk}")
+          PY
 
       - name: 生成单一 APK artifact 与 SHA256SUMS
         id: package
