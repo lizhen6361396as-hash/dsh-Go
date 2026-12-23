@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../state/app_info.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
 import '../theme/theme.dart';
 import 'brand_glyph.g.dart';
 
@@ -48,6 +49,44 @@ class BrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (evaUiBuild) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      const accent = Color(0xFFD94230);
+      if (color != null && !tile) {
+        return Semantics(
+          label: AppInfo.name,
+          image: true,
+          child: SizedBox.square(
+            dimension: size,
+            child: Icon(Icons.hexagon_outlined, size: size * 0.92, color: color),
+          ),
+        );
+      }
+      return Semantics(
+        label: AppInfo.name,
+        image: true,
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: tile ? BoxShape.rectangle : BoxShape.circle,
+            borderRadius: tile ? BorderRadius.circular(size * 0.26) : null,
+            color: isDark ? const Color(0xFF131B2E) : Colors.white,
+            border: Border.all(color: accent.withValues(alpha: isDark ? 0.55 : 0.42), width: 1.2),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Image.asset(
+            'assets/eva/asuka-avatar.jpg',
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+            cacheWidth: 192,
+            errorBuilder: (_, _, _) => Center(
+              child: Icon(Icons.hexagon_outlined, size: size * 0.56, color: accent),
+            ),
+          ),
+        ),
+      );
+    }
     final style = tile
         ? _Style.tile
         : color != null

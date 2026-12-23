@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- EVA Agent midnight obsidian launch window (replaces DSH Go dark slate). -->
+    <color name="launch_background_top">#FF0B101D</color>
+    <color name="launch_background_bottom">#FF080C17</color>
+    <!-- One step off launch_background_top so Android 12+ keeps the 160dp icon geometry. -->
+    <color name="launch_icon_ground">#FF0B101E</color>
+</resources>

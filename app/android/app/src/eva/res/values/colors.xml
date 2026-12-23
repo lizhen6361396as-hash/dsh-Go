@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- EVA Agent archival warm porcelain launch window (replaces DSH Go Mist Glass blue). -->
+    <color name="launch_background_top">#FFF8F6F1</color>
+    <color name="launch_background_bottom">#FFF2EDE4</color>
+    <!-- One step off launch_background_top so Android 12+ keeps the 160dp icon geometry. -->
+    <color name="launch_icon_ground">#FFF8F6F2</color>
+</resources>

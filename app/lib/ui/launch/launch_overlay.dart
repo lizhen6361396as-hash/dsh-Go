@@ -22,6 +22,8 @@ import '../../launch/whale_motion.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/app_info.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
+import '../eva/eva_launch_splash.dart';
 import '../theme/theme.dart';
 import 'whale_painter.dart';
 
@@ -152,7 +154,10 @@ class LaunchOverlay extends StatefulWidget {
 }
 
 class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateMixin {
-  late final AnimationController _play = AnimationController(vsync: this, duration: WhaleMotion.total);
+  late final AnimationController _play = AnimationController(
+    vsync: this,
+    duration: evaUiBuild ? const Duration(milliseconds: 950) : WhaleMotion.total,
+  );
   late final AnimationController _custom = AnimationController(vsync: this, duration: LaunchMotion.customIn);
   late final AnimationController _leave = AnimationController(vsync: this, duration: LaunchMotion.leave);
   late final Animation<double> _shown = ReverseAnimation(CurvedAnimation(parent: _leave, curve: AppMotion.std));
@@ -215,9 +220,8 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
           _startCustom();
         } else if (!_reduced && !_play.isAnimating && _play.value == 0) {
           unawaited(_play.forward().then((_) => _c.motionDone()));
-          // Felt and heard on the whale's timeline (whale_motion.dart), once: a layer remounted
-          // mid-motion plays the picture again, not the haptic and sound.
-          if (!_c.launchFelt) {
+          // Felt and heard on the whale's timeline (whale_motion.dart), once: skipped in EVA build.
+          if (!evaUiBuild && !_c.launchFelt) {
             _c.launchFelt = true;
             unawaited(Feel.launch());
           }
@@ -286,9 +290,8 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
     final leaving = _c.phase == LaunchPhase.leaving;
     final cover = _c.phase == LaunchPhase.cover;
     final custom = _c.custom;
-    // The default motion, once the system has handed over: the whale. Before it, with 减少动画, or
-    // under the user's own picture: the system's icon, still.
-    final whale = !cover && !_c.showsCustom && !reduced;
+    // EVA standalone build uses its own snappy EvaLaunchSplash (zero DSH Go whale animation).
+    final whale = !evaUiBuild && !cover && !_c.showsCustom && !reduced;
     final scene = whale
         ? (_whale ??= WhaleScene(
             dark: snapshot.dark,
@@ -317,28 +320,32 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      LaunchBackground(snapshot: snapshot),
-                      if (scene != null)
-                        RepaintBoundary(
-                          child: CustomPaint(
-                            key: LaunchOverlay.whaleKey,
-                            painter: WhalePainter(scene: scene, cover: square, progress: _play),
+                      if (evaUiBuild && !_c.showsCustom)
+                        EvaLaunchSplash(snapshot: snapshot, progress: _play, reduced: reduced)
+                      else ...[
+                        LaunchBackground(snapshot: snapshot),
+                        if (scene != null)
+                          RepaintBoundary(
+                            child: CustomPaint(
+                              key: LaunchOverlay.whaleKey,
+                              painter: WhalePainter(scene: scene, cover: square, progress: _play),
+                            ),
+                          )
+                        else
+                          LaunchMark(
+                            snapshot: snapshot,
+                            icon: square,
+                            // The system's picture had the icon: it is there from the start. Else
+                            // nothing at first (the page alone, like the system's); with 减少动画 it is
+                            // simply there once the launch screen takes over. A custom picture takes
+                            // its place instead.
+                            iconOpacity: _c.systemIcon
+                                ? 1
+                                : cover || _c.showsCustom
+                                ? 0
+                                : 1,
                           ),
-                        )
-                      else
-                        LaunchMark(
-                          snapshot: snapshot,
-                          icon: square,
-                          // The system's picture had the icon: it is there from the start. Else
-                          // nothing at first (the page alone, like the system's); with 减少动画 it is
-                          // simply there once the launch screen takes over. A custom picture takes
-                          // its place instead.
-                          iconOpacity: _c.systemIcon
-                              ? 1
-                              : cover || _c.showsCustom
-                              ? 0
-                              : 1,
-                        ),
+                      ],
                       if (custom != null && _c.media != null)
                         FadeTransition(
                           opacity: _customShown,

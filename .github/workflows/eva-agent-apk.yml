@@ -74,7 +74,10 @@ jobs:
             lib/ui/settings/antigravity_risk_guard_page.dart \
             lib/ui/settings/appearance/appearance_page.dart \
             lib/ui/settings/erhaoji_page.dart \
+            lib/ui/launch/launch_overlay.dart \
+            lib/ui/shell/brand_mark.dart \
             lib/ui/shell/home_shell.dart \
+            lib/ui/shell/root_gate.dart \
             lib/ui/theme/app_theme.dart \
             lib/update/update_config.dart
           flutter test \

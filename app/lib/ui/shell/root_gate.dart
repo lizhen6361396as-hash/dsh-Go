@@ -20,6 +20,7 @@ import '../../share_code/guest_fs.dart';
 import '../../state/android_features.dart';
 import '../../state/app_mode_state.dart';
 import '../../state/engine_control.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
 import '../../state/hosts_state.dart';
 import '../../state/notify_state.dart';
 import '../../state/ohos_linux_state.dart';
@@ -29,6 +30,7 @@ import '../../state/ui_mode_state.dart';
 import '../../ui_config/ui_skill.dart';
 import '../../usage/usage_stats.dart';
 import '../common/usage_privacy_notice.dart';
+import '../eva/eva_onboarding_flow.dart';
 import '../onboarding/onboarding_flow.dart';
 import '../onboarding/setup_progress.dart';
 import '../remote/remote_screen.dart';
@@ -71,6 +73,14 @@ OnboardingStep? initialOnboardingStep({
     RuntimePhase.error => !installedCurrent,
     _ => false,
   };
+  if (evaUiBuild) {
+    if (needsRuntime && !prefs.localDeclined) {
+      if (status.phase == RuntimePhase.installing) return OnboardingStep.runtime;
+      if (!prefs.welcomeSeen && runtimeStepAsks(status)) return OnboardingStep.welcome;
+      return OnboardingStep.runtime;
+    }
+    return null;
+  }
   final freshWelcome =
       needsRuntime && !prefs.localDeclined && prefs.setupStep == null && runtimeStepAsks(status) && !prefs.welcomeSeen;
   if (freshWelcome) return OnboardingStep.welcome;
@@ -200,9 +210,22 @@ class _RootGateState extends ConsumerState<RootGate> {
     // Boot DSH in the background while the user deals with the key.
     _autoStartDone = true;
     unawaited(EngineControl.ensureStarted(_container));
+    if (evaUiBuild) {
+      _goTo(null);
+      return;
+    }
     final settings = ref.read(settingsProvider);
     final prefs = ref.read(onboardingPrefsProvider);
     _goTo(settings.hasModelAccess || prefs.keySkipped ? null : OnboardingStep.apiKey);
+  }
+
+  void _startEvaLocal() {
+    unawaited(_prefs.markWelcomeSeen());
+    unawaited(_prefs.markOfficialChannelsSeen());
+    unawaited(_prefs.setKeySkipped(true));
+    unawaited(_prefs.setLocalDeclined(false));
+    _startUnpack();
+    _goTo(OnboardingStep.runtime);
   }
 
   void _afterKey() {
@@ -316,7 +339,7 @@ class _RootGateState extends ConsumerState<RootGate> {
     // notifications once the channels exist, before the first reply lands.
     unawaited(ref.read(notifyChannelProvider).status().then<void>((_) {}, onError: (_) {}));
     _autoStartDone = true;
-    _goTo(fromChoice ? OnboardingStep.slim : null);
+    _goTo(evaUiBuild ? null : (fromChoice ? OnboardingStep.slim : null));
   }
 
 
@@ -463,27 +486,34 @@ class _RootGateState extends ConsumerState<RootGate> {
       }
       // A computer's first run is the desktop frame's own, inside its window (desktop_frame.dart).
       if (_step case final step?) {
-        child = OnboardingFlow(
-          step: step,
-          chooseRuntime: _chooseRuntime,
-          beside: _beside,
-          onLocal: _chooseRuntime ? _chooseLocal : null,
-          onTavern: null,
-          onSlimDone: _afterSlim,
-          onAppearanceDone: _afterAppearance,
-          onAccessDone: _afterAccess,
-          onFinished: _afterFinishing,
-          onRemote: _useRemote,
-          onWelcomeDone: () {
-            unawaited(ref.read(onboardingPrefsProvider.notifier).markWelcomeSeen());
-            _chooseRuntime = runtimeStepAsks(ref.read(localRuntimeProvider).status);
-            final seen = ref.read(onboardingPrefsProvider).officialChannelsSeen;
-            _goTo(seen ? OnboardingStep.runtime : OnboardingStep.officialChannels);
-          },
-          onOfficialChannelsDone: _afterOfficialChannels,
-          onRuntimeDone: _afterRuntime,
-          onKeyDone: _afterKey,
-        );
+        child = evaUiBuild
+            ? EvaOnboardingFlow(
+                step: step,
+                onStartLocal: _startEvaLocal,
+                onRemote: _useRemote,
+                onRuntimeReady: _afterRuntime,
+              )
+            : OnboardingFlow(
+                step: step,
+                chooseRuntime: _chooseRuntime,
+                beside: _beside,
+                onLocal: _chooseRuntime ? _chooseLocal : null,
+                onTavern: null,
+                onSlimDone: _afterSlim,
+                onAppearanceDone: _afterAppearance,
+                onAccessDone: _afterAccess,
+                onFinished: _afterFinishing,
+                onRemote: _useRemote,
+                onWelcomeDone: () {
+                  unawaited(ref.read(onboardingPrefsProvider.notifier).markWelcomeSeen());
+                  _chooseRuntime = runtimeStepAsks(ref.read(localRuntimeProvider).status);
+                  final seen = ref.read(onboardingPrefsProvider).officialChannelsSeen;
+                  _goTo(seen ? OnboardingStep.runtime : OnboardingStep.officialChannels);
+                },
+                onOfficialChannelsDone: _afterOfficialChannels,
+                onRuntimeDone: _afterRuntime,
+                onKeyDone: _afterKey,
+              );
       } else {
         if (!_autoStartDone) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -564,6 +594,25 @@ class _SplashState extends State<_Splash> {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (evaUiBuild) {
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: dshSystemOverlay(dark ? Brightness.dark : Brightness.light),
+        child: ColoredBox(
+          color: dark ? const Color(0xFF0B101D) : const Color(0xFFF8F6F1),
+          child: Center(
+            child: AnimatedOpacity(
+              opacity: _visible ? 1 : 0,
+              duration: AppMotion.of(context, AppMotion.slow),
+              child: const Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [BrandMark(size: 64, tile: true), _ResetFinishing()],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: dshSystemOverlay(Theme.of(context).brightness),
       child: AppBackdrop(
