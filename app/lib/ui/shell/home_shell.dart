@@ -31,6 +31,7 @@ import '../chat/chat_screen.dart';
 import '../chat/composer_toast.dart' show composerToastGap;
 import '../engine/engine_screen.dart';
 import '../engine/reset_outcome.dart';
+import '../eva/eva_app_shell.dart';
 import '../eva/eva_capabilities_page.dart';
 import '../eva/eva_shell_bar.dart';
 import '../features/all_features_page.dart';
@@ -425,6 +426,25 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
         if (mounted) _quickPanel.value = 0;
       });
     }
+    // On mobile EVA Agent builds, render the Unit-03 Liquid-Glass Floating Island Shell
+    // directly while keeping 100% of DSH Go's background hosts and runtime listeners active.
+    if (evaUiBuild && !sidebar && widget.chatBuilder == null && !widget.initiallyOpen) {
+      return SafeModeNoticeListener(
+        child: PhoneStopWatcher(
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: dshSystemOverlay(Theme.of(context).brightness),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ..._backgroundHosts(),
+                const EvaAppShell(),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     final evaShellOn = evaUiBuild && !sidebar && ref.watch(evaUiProvider.select((s) => s.isEva));
     final evaTab = evaShellOn ? ref.watch(evaUiProvider.select((s) => s.activeTab)) : EvaShellTab.chat;
     final Widget mainContent = evaShellOn

@@ -25,6 +25,9 @@ class EvaUiState {
     this.enableMotion = true,
     this.focusReading = false,
     this.activeTab = EvaShellTab.chat,
+    this.wallpaperOpacity = 0.78,
+    this.bubbleOpacity = 0.86,
+    this.pinnedSessionIds = const {},
     this.customPortraitPath,
     this.activePackId,
     this.installedPacks = const [],
@@ -42,6 +45,15 @@ class EvaUiState {
 
   /// Active tab in the 3-Tab EVA liquid-glass navigation shell.
   final EvaShellTab activeTab;
+
+  /// Wallpaper visibility (0.25..1.0), adapted from Unit-03 liquid-glass controls.
+  final double wallpaperOpacity;
+
+  /// AI bubble surface opacity (0.65..0.96), guaranteeing >= 65% floor for eye-care reading.
+  final double bubbleOpacity;
+
+  /// Pinned conversation keys (`dsh:<id>`, `room:<id>`, `agent:<backend>`) in the QQ9 inbox home.
+  final Set<String> pinnedSessionIds;
 
   /// Optional single-image local portrait override from gallery.
   final String? customPortraitPath;
@@ -77,6 +89,9 @@ class EvaUiState {
     bool? enableMotion,
     bool? focusReading,
     EvaShellTab? activeTab,
+    double? wallpaperOpacity,
+    double? bubbleOpacity,
+    Set<String>? pinnedSessionIds,
     String? customPortraitPath,
     bool clearCustomPortrait = false,
     String? activePackId,
@@ -91,6 +106,9 @@ class EvaUiState {
     enableMotion: enableMotion ?? this.enableMotion,
     focusReading: focusReading ?? this.focusReading,
     activeTab: activeTab ?? this.activeTab,
+    wallpaperOpacity: (wallpaperOpacity ?? this.wallpaperOpacity).clamp(0.25, 1.0),
+    bubbleOpacity: (bubbleOpacity ?? this.bubbleOpacity).clamp(0.65, 0.96),
+    pinnedSessionIds: pinnedSessionIds ?? this.pinnedSessionIds,
     customPortraitPath: clearCustomPortrait ? null : (customPortraitPath ?? this.customPortraitPath),
     activePackId: clearActivePack ? null : (activePackId ?? this.activePackId),
     installedPacks: installedPacks ?? this.installedPacks,
@@ -104,6 +122,9 @@ class EvaUiController extends Notifier<EvaUiState> {
   static const _portraitKey = 'eva_ui.portrait';
   static const _sceneKey = 'eva_ui.scene';
   static const _motionKey = 'eva_ui.motion';
+  static const _wpOpacityKey = 'eva_ui.wallpaper_opacity';
+  static const _bubbleOpacityKey = 'eva_ui.bubble_opacity';
+  static const _pinnedKey = 'eva_ui.pinned_keys';
   static const _customPortraitKey = 'eva_ui.custom_portrait_path';
   static const _activePackKey = 'eva_ui.active_pack_id';
 
@@ -125,6 +146,9 @@ class EvaUiController extends Notifier<EvaUiState> {
       final customPath = prefs.getString(_customPortraitKey)?.trim();
       final savedPackId = prefs.getString(_activePackKey)?.trim();
       final validPackId = savedPackId != null && packs.any((p) => p.id == savedPackId) ? savedPackId : null;
+      final wpOpacity = (prefs.getDouble(_wpOpacityKey) ?? 0.78).clamp(0.25, 1.0);
+      final bubbleOpacity = (prefs.getDouble(_bubbleOpacityKey) ?? 0.86).clamp(0.65, 0.96);
+      final pinned = (prefs.getStringList(_pinnedKey) ?? const <String>[]).toSet();
       state = EvaUiState(
         mode: mode,
         character: character,
@@ -133,6 +157,9 @@ class EvaUiController extends Notifier<EvaUiState> {
         enableMotion: prefs.getBool(_motionKey) ?? true,
         focusReading: state.focusReading,
         activeTab: state.activeTab,
+        wallpaperOpacity: wpOpacity,
+        bubbleOpacity: bubbleOpacity,
+        pinnedSessionIds: pinned,
         customPortraitPath: customPath != null && customPath.isNotEmpty ? customPath : null,
         activePackId: validPackId,
         installedPacks: packs,
@@ -159,8 +186,30 @@ class EvaUiController extends Notifier<EvaUiState> {
   }
 
   Future<void> setMode(EvaUiMode mode) => _set(
-    (s) => s.copyWith(mode: mode, activeTab: mode == EvaUiMode.standard ? EvaShellTab.chat : s.activeTab),
+    (s) => s.copyWith(mode: mode),
     (p) => p.setString(_modeKey, mode.name),
+  );
+
+  Future<void> setWallpaperOpacity(double value) {
+    final v = value.clamp(0.25, 1.0);
+    return _set((s) => s.copyWith(wallpaperOpacity: v), (p) => p.setDouble(_wpOpacityKey, v));
+  }
+
+  Future<void> setBubbleOpacity(double value) {
+    final v = value.clamp(0.65, 0.96);
+    return _set((s) => s.copyWith(bubbleOpacity: v), (p) => p.setDouble(_bubbleOpacityKey, v));
+  }
+
+  Future<void> togglePin(String key) => _set(
+    (s) {
+      final next = Set<String>.from(s.pinnedSessionIds);
+      if (!next.add(key)) next.remove(key);
+      return s.copyWith(pinnedSessionIds: next);
+    },
+    (p) {
+      final next = Set<String>.from(state.pinnedSessionIds);
+      return p.setStringList(_pinnedKey, next.toList());
+    },
   );
 
   Future<void> setCharacter(EvaCharacter character) => _set(

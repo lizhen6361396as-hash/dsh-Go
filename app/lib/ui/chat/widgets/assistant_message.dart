@@ -12,6 +12,10 @@ import '../../../desktop/platform.dart';
 import '../../../l10n/l10n.dart';
 import '../../../performance/refresh_rate.dart';
 import '../../../speech/read_aloud.dart';
+import '../../../state/eva_ui_state.dart' show evaUiBuild, evaUiProvider;
+import '../../eva/eva_liquid_glass.dart';
+import '../../eva/eva_theme.dart';
+import '../../eva/eva_visuals.dart' show evaAvatarImageProvider;
 import '../../speech/speech_ui.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/typing_indicator.dart';
@@ -287,6 +291,78 @@ class _AssistantMessageState extends State<AssistantMessage> {
 
   Widget _wrapAssistantBody(BuildContext context, Widget child) {
     final themeStyle = DshThemeStyle.of(context);
+    if (themeStyle.pack == null && evaUiBuild) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final tokens = Theme.of(context).extension<EvaThemeTokens>();
+      return Consumer(
+        builder: (ctx, ref, _) {
+          final eva = ref.watch(evaUiProvider);
+          final resolved = tokens ?? EvaThemeTokens.resolve(eva.character, isDark: isDark, pack: eva.activePack);
+          return RepaintBoundary(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (eva.isEva)
+                        Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: resolved.accentPrimary.withValues(alpha: 0.65), width: 1.1),
+                          ),
+                          child: ClipOval(
+                            child: Image(
+                              image: evaAvatarImageProvider(eva),
+                              fit: BoxFit.cover,
+                              alignment: Alignment.topCenter,
+                              gaplessPlayback: true,
+                            ),
+                          ),
+                        )
+                      else
+                        EvaModelBrandIcon(kind: widget.item.model ?? 'deepseek', size: 20, isDark: isDark),
+                      const SizedBox(width: 6),
+                      Text(
+                        eva.isEva ? resolved.displayTitle : (widget.item.model ?? 'AI 助手'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: resolved.textSecondary,
+                        ),
+                      ),
+                      if (eva.isEva && (widget.item.model?.isNotEmpty ?? false)) ...[
+                        const SizedBox(width: 6),
+                        EvaModelBrandIcon(kind: widget.item.model!, size: 15, showBg: false, isDark: isDark),
+                      ],
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  width: double.infinity,
+                  child: EvaLiquidBubble(
+                    isDark: isDark,
+                    opacity: eva.bubbleOpacity,
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(6),
+                      topRight: Radius.circular(18),
+                      bottomLeft: Radius.circular(18),
+                      bottomRight: Radius.circular(18),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    child: child,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    }
     if (themeStyle.pack == null) return child;
     final scheme = Theme.of(context).colorScheme;
     final rule = themeStyle.rule ?? scheme.primary.withValues(alpha: 0.65);

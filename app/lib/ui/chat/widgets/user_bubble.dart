@@ -5,7 +5,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../state/composer_quote.dart' show splitQuote;
+import '../../../state/eva_ui_state.dart' show evaUiBuild;
 import '../../common/expand_reveal.dart';
+import '../../eva/eva_theme.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
 import '../media/generate_header.dart';
@@ -115,12 +117,15 @@ class UserBubble extends StatelessWidget {
     final themeStyle = DshThemeStyle.of(context);
     final scheme = Theme.of(context).colorScheme;
     final bubbleVariant = themeStyle.components.userBubbleStyle;
-    final textColor = switch (bubbleVariant) {
-      ThemeUserBubbleStyle.accent => scheme.onPrimaryContainer,
-      ThemeUserBubbleStyle.minimal => scheme.onSurface,
-      ThemeUserBubbleStyle.gradient => scheme.onPrimary,
-      _ => surfaces.onUserBubble,
-    };
+    final evaTokens = evaUiBuild && themeStyle.pack == null ? Theme.of(context).extension<EvaThemeTokens>() : null;
+    final textColor = evaTokens != null
+        ? Colors.white
+        : switch (bubbleVariant) {
+            ThemeUserBubbleStyle.accent => scheme.onPrimaryContainer,
+            ThemeUserBubbleStyle.minimal => scheme.onSurface,
+            ThemeUserBubbleStyle.gradient => scheme.onPrimary,
+            _ => surfaces.onUserBubble,
+          };
     final style = AppType.chatBody(context, color: textColor);
     // A generation request (generation mode's parameter header on the first
     // line): the description is the bubble, the parameters a small line under
@@ -140,7 +145,7 @@ class UserBubble extends StatelessWidget {
           // The quote is display too: credentials in it stay masked.
           BubbleQuote(
             maskSecrets(quote, mark: '•'),
-            color: bubbleVariant == ThemeUserBubbleStyle.gradient ? textColor : null,
+            color: (evaTokens != null || bubbleVariant == ThemeUserBubbleStyle.gradient) ? textColor : null,
           ),
           if (body.isNotEmpty) ...[const SizedBox(height: 6), content],
         ],
@@ -149,7 +154,24 @@ class UserBubble extends StatelessWidget {
 
     // Its own semantics node, carrying the text; a screen reader's long-press
     // opens the menu.
-    final Decoration bubbleDecoration = themeStyle.pack == null
+    final Decoration bubbleDecoration = evaTokens != null
+        ? BoxDecoration(
+            gradient: evaTokens.userBubbleGradient,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomLeft: Radius.circular(18),
+              bottomRight: Radius.circular(6),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: evaTokens.accentPrimary.withValues(alpha: evaTokens.isDark ? 0.28 : 0.22),
+                blurRadius: 12,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          )
+        : themeStyle.pack == null
         ? ShapeDecoration(color: surfaces.userBubble, shape: AppShape.bubble)
         : switch (bubbleVariant) {
             ThemeUserBubbleStyle.soft => ShapeDecoration(color: surfaces.userBubble, shape: themeStyle.bubbleShape()),

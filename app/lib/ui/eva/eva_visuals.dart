@@ -32,6 +32,21 @@ String _wallpaperAssetFor(EvaCharacter character, {required bool isDark}) => swi
   EvaCharacter.nerv => isDark ? _nervWallpaperDarkAsset : _nervWallpaperLightAsset,
 };
 
+/// Resolves the active character avatar image (custom portrait > active `.evapack` > built-in mature portrait).
+ImageProvider evaAvatarImageProvider(EvaUiState state) {
+  final custom = state.customPortraitPath;
+  if (custom != null && custom.isNotEmpty) {
+    final f = File(custom);
+    if (f.existsSync()) return ResizeImage(FileImage(f), width: 192);
+  }
+  final packAvatar = state.activePack?.avatarMainPath;
+  if (packAvatar != null && packAvatar.isNotEmpty) {
+    final f = File(packAvatar);
+    if (f.existsSync()) return ResizeImage(FileImage(f), width: 192);
+  }
+  return ResizeImage(AssetImage(_avatarAssetFor(state.character)), width: 192);
+}
+
 /// Full-bleed EVA scene behind the chat. Standard mode, Focus Reading mode,
 /// system high-contrast mode, and the scene switch all yield 100% cleanly.
 /// Smoothly deepens its eye-care reading veil over 300ms when messages appear.
@@ -49,9 +64,12 @@ class EvaSceneBackdrop extends ConsumerWidget {
     final lightweight = ref.watch(performanceDefaultsProvider.select((p) => p.lightweight));
     final pack = state.activePack;
     final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark, pack: pack);
-    // 80/15/5 eye-care law: dimmed conversation state enforces >= 56% reading veil (>= 10:1 text contrast).
-    final veil = dimmed ? (isDark ? 0.64 : 0.58) : (isDark ? 0.24 : 0.20);
-    final wpOpacity = dimmed ? (isDark ? 0.26 : 0.18) : (isDark ? 0.46 : 0.34);
+    final userWp = state.wallpaperOpacity.clamp(0.25, 1.0);
+    // Eye-care contrast law: preserve >= 22% reading veil while honoring user wallpaper visibility slider.
+    final veil = dimmed
+        ? (isDark ? (0.34 + (1.0 - userWp) * 0.34) : (0.24 + (1.0 - userWp) * 0.38)).clamp(0.24, 0.72)
+        : (isDark ? 0.22 : 0.16);
+    final wpOpacity = dimmed ? (userWp * (isDark ? 0.68 : 0.56)).clamp(0.22, 0.78) : (userWp * 0.88).clamp(0.38, 0.92);
     final packWp = pack?.wallpaperFor(isDark: isDark);
 
     Widget wallpaperLayer() {

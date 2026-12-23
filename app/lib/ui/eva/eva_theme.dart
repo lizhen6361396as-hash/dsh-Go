@@ -63,6 +63,26 @@ class EvaThemeTokens extends ThemeExtension<EvaThemeTokens> {
   final Color sceneGlow;
   final double bubbleRadius;
 
+  String hiveTitle({bool standard = false}) {
+    if (standard) return '多模型协作';
+    return switch (character) {
+      EvaCharacter.asuka => 'NERV · 贰号机指挥部',
+      EvaCharacter.rei => 'NERV · 零号机指挥部',
+      EvaCharacter.nerv => 'NERV · MAGI 指挥部',
+    };
+  }
+
+  LinearGradient get userBubbleGradient {
+    final hsl = HSLColor.fromColor(accentPrimary);
+    final start = hsl.withLightness((hsl.lightness + (isDark ? 0.05 : 0.06)).clamp(0.18, 0.72)).toColor();
+    final end = hsl.withLightness((hsl.lightness - (isDark ? 0.07 : 0.06)).clamp(0.14, 0.60)).toColor();
+    return LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [start, end],
+    );
+  }
+
   /// Reads the active [EvaThemeTokens] from [ThemeData.extensions], falling back
   /// cleanly to the current brightness's default palette.
   static EvaThemeTokens of(BuildContext context) {

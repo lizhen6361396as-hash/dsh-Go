@@ -170,8 +170,9 @@ flutter:
     # 三号机壁纸预设（lib/ui/settings/erhaoji_page.dart）。
     - assets/rei-wallpaper-light.jpg
     - assets/rei-wallpaper-dark.jpg
-    # EVA Agent 变体角色立绘（纯视觉素材，标准变体不使用）。
+    # EVA Agent 变体角色立绘与官方彩色模型图标（纯视觉素材，标准变体不使用）。
     - assets/eva/
+    - assets/eva/icons/
     - assets/licenses/streaming-asr-model-APACHE-2.0.txt
     # Full upstream WebRTC Android release notices, shown by LicenseRegistry.
     - assets/licenses/webrtc-150.7871.04.md

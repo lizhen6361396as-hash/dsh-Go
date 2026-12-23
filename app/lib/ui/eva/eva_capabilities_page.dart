@@ -32,7 +32,9 @@ import 'eva_visuals.dart';
 /// P2 local FTS5 memory/KB, phone automation, workspaces/models/cost routing,
 /// Antigravity risk guard, and offline EVA visual themes.
 class EvaCapabilitiesPage extends ConsumerStatefulWidget {
-  const EvaCapabilitiesPage({super.key});
+  const EvaCapabilitiesPage({super.key, this.onOpenDrawer});
+
+  final VoidCallback? onOpenDrawer;
 
   @override
   ConsumerState<EvaCapabilitiesPage> createState() => _EvaCapabilitiesPageState();
@@ -89,7 +91,7 @@ class _EvaCapabilitiesPageState extends ConsumerState<EvaCapabilitiesPage> {
                   child: Row(
                     children: [
                       GestureDetector(
-                        onTap: () => _open(const SettingsScreen()),
+                        onTap: widget.onOpenDrawer ?? () => _open(const SettingsScreen()),
                         child: Container(
                           padding: const EdgeInsets.all(2),
                           decoration: BoxDecoration(
@@ -138,7 +140,7 @@ class _EvaCapabilitiesPageState extends ConsumerState<EvaCapabilitiesPage> {
                 ),
               ),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.paddingOf(context).bottom + 104),
                 sliver: SliverList.list(
                   children: [
                     // Card 1: Local Transparent 3-Layer Memory & SQLite FTS5 KB
