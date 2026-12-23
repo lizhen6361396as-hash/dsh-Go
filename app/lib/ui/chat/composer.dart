@@ -17,7 +17,10 @@ import 'package:flutter/services.dart';
 import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
 import '../common/expand_reveal.dart';
+import '../eva/eva_liquid_glass.dart';
+import '../eva/eva_theme.dart';
 import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
 import '../fx/voice_glow/voice_beam.dart';
@@ -868,6 +871,20 @@ class _ComposerGlass extends StatelessWidget {
             fallbackFill: fill == null ? null : Color.alphaBlend(fill, scheme.surface),
             hairline: border,
           );
+    if (evaUiBuild && themeStyle.pack == null) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final evaTokens = Theme.of(context).extension<EvaThemeTokens>();
+      return AnimatedBuilder(
+        animation: open,
+        builder: (context, child) => EvaLiquidGlass(
+          isDark: isDark,
+          tint: evaTokens?.glassFill,
+          borderRadius: BorderRadius.lerp(closedRadius, openedRadius, open.value) ?? closedRadius,
+          child: child!,
+        ),
+        child: child,
+      );
+    }
     return AnimatedBuilder(
       animation: open,
       builder: (context, child) => GlassSurface(

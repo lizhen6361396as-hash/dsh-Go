@@ -70,6 +70,7 @@ import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
 import '../common/ui_trace.dart';
 import '../eva/eva_inbox_banner.dart';
+import '../eva/eva_liquid_glass.dart';
 import '../eva/eva_memory_page.dart';
 import '../eva/eva_theme.dart';
 import '../eva/eva_visuals.dart';
@@ -2479,6 +2480,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                   ],
                                   if (sessionId != null && !idleBlank) ...[
                                     const EvaFocusModeButton(),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  if (sessionId != null && contextFraction != null && evaTokens != null) ...[
+                                    EvaContextUsageRing(
+                                      fraction: contextFraction,
+                                      tokens: evaTokens,
+                                      onTap: () => unawaited(
+                                        showUsageSheet(context, sessionId: sessionId, model: chat?.model),
+                                      ),
+                                    ),
                                     const SizedBox(width: 8),
                                   ],
                                   if (sessionChanges.isNotEmpty) ...[

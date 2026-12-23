@@ -1,13 +1,18 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../feel/feel.dart';
+import '../../state/agent_backend_state.dart';
 import '../../state/eva_ui_state.dart';
 import '../../state/hive_state.dart';
 import '../../state/session_attention_state.dart';
+import '../chat/agent_chat_screen.dart';
+import '../chat/chat_screen.dart';
 import 'eva_capabilities_page.dart';
 import 'eva_command_drawer.dart';
 import 'eva_hive_tab.dart';
@@ -15,11 +20,15 @@ import 'eva_inbox_tab.dart';
 import 'eva_liquid_glass.dart';
 import 'eva_theme.dart';
 
-/// Top-level Unit-03 Floating Liquid-Glass 3-Tab Shell for EVA Agent.
-/// Replaces DSH Go's raw chat-first mobile shell while keeping 100% of DSH Go's
-/// background hosts, runtime engine, and full-featured conversation screens.
+/// Top-level Rebuild-EVA Tactical Liquid-Glass 3-Tab Shell.
+/// Hosts the Command Deck Home, NERV Hex Hive Command Center, and Capabilities tab
+/// with a centered floating glass island and automatic notification/deep-link chat routing.
 class EvaAppShell extends ConsumerStatefulWidget {
-  const EvaAppShell({super.key});
+  const EvaAppShell({super.key, this.revealChatSignal});
+
+  /// Incremented by [HomeShell] when a notification tap or system shortcut requests
+  /// revealing the active conversation over the home shell.
+  final ValueListenable<int>? revealChatSignal;
 
   @override
   ConsumerState<EvaAppShell> createState() => _EvaAppShellState();
@@ -27,6 +36,46 @@ class EvaAppShell extends ConsumerStatefulWidget {
 
 class _EvaAppShellState extends ConsumerState<EvaAppShell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.revealChatSignal?.addListener(_onRevealRequested);
+  }
+
+  @override
+  void didUpdateWidget(covariant EvaAppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.revealChatSignal != widget.revealChatSignal) {
+      oldWidget.revealChatSignal?.removeListener(_onRevealRequested);
+      widget.revealChatSignal?.addListener(_onRevealRequested);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.revealChatSignal?.removeListener(_onRevealRequested);
+    super.dispose();
+  }
+
+  void _onRevealRequested() {
+    if (!mounted) return;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      Navigator.of(context).pop();
+    }
+    // Only push a chat route when the shell itself is the top visible route.
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    final external = ref.read(activeAgentBackendProvider) != null;
+    unawaited(
+      Navigator.of(context).push(
+        CupertinoPageRoute<void>(
+          builder: (ctx) => external
+              ? AgentChatScreen(back: (label: '指挥台', onTap: () => Navigator.of(ctx).maybePop()))
+              : ChatScreen(back: (label: '指挥台', onTap: () => Navigator.of(ctx).maybePop())),
+        ),
+      ),
+    );
+  }
 
   void _openDrawer() {
     Feel.tick();
@@ -110,9 +159,9 @@ class _EvaAppShellState extends ConsumerState<EvaAppShell> {
                         children: [
                           _IslandTab(
                             tokens: tokens,
-                            icon: Icons.chat_bubble_outline_rounded,
-                            activeIcon: Icons.chat_bubble_rounded,
-                            label: '消息',
+                            icon: Icons.space_dashboard_outlined,
+                            activeIcon: Icons.space_dashboard_rounded,
+                            label: '指挥台',
                             badge: chatPending,
                             active: tabIndex == 0,
                             onTap: () {

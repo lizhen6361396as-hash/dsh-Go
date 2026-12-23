@@ -50,9 +50,41 @@ class _RoomBoardState extends State<RoomBoard> {
     final l10n = context.l10n, theme = Theme.of(context), room = widget.room, tasks = room.view.tasks.values.toList();
     if (tasks.isEmpty) return const SizedBox.shrink();
     final quiet = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    // Blueprint anti-occlusion rule: automatically shrink room task board to a 36dp
+    // single-line bar whenever the soft keyboard is up so options/approvals are never covered.
+    if (keyboardOpen) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: HivePane(
+          radius: 14,
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          child: SizedBox(
+            height: 36,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  Icon(Icons.checklist_rounded, size: 15, color: theme.colorScheme.primary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${l10n.roomBoard} · ${l10n.roomProgress(tasks.length, room.done)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  Text('收起键盘展开', style: quiet?.copyWith(fontSize: 11)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     // Never more than half of the page: the talk stays in view.
-    final most =
-        widget.most ?? MediaQuery.sizeOf(context).height * (MediaQuery.viewInsetsOf(context).bottom > 0 ? 0.2 : 0.42);
+    final most = widget.most ?? MediaQuery.sizeOf(context).height * 0.42;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: HivePane(

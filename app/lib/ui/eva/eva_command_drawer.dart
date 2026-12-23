@@ -178,6 +178,16 @@ class EvaCommandDrawer extends ConsumerWidget {
                     textColor: tokens.textSecondary,
                     onChanged: (v) => unawaited(ctrl.setBubbleOpacity(v)),
                   ),
+                  _SliderRow(
+                    label: '对话字号缩放',
+                    valueText: '${(settings.chatTextScale * 100).round()}%',
+                    value: settings.chatTextScale.clamp(0.85, 1.30),
+                    min: 0.85,
+                    max: 1.30,
+                    accent: tokens.accentPrimary,
+                    textColor: tokens.textSecondary,
+                    onChanged: (v) => unawaited(settingsCtrl.setChatTextScale((v * 20).round() / 20.0)),
+                  ),
                   const SizedBox(height: 4),
                   Wrap(
                     spacing: 8,

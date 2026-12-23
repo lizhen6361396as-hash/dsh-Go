@@ -29,9 +29,9 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
   String? _selectedCellId;
   bool _canvasExpanded = true;
 
-  Future<void> _createRoom() async {
+  Future<void> _createRoom({String? initialText, bool initialEach = false}) async {
     Feel.tick();
-    final roomId = await showNewRoomSheet(context);
+    final roomId = await showNewRoomSheet(context, initialText: initialText, initialEach: initialEach);
     if (!mounted || roomId == null) return;
     unawaited(Navigator.of(context).push(RoomPage.route(roomId)));
   }
@@ -294,7 +294,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
               ),
             ),
 
-            // 3) 3 Low-Friction Collaboration Templates
+            // 3) 3 Real Low-Friction Collaboration Templates (prefill prompt + mode)
             const SizedBox(height: 12),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -305,19 +305,32 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                     icon: Icons.architecture_rounded,
                     label: '方案评审群',
                     pal: pal,
-                    onTap: () => unawaited(_createRoom()),
+                    onTap: () => unawaited(
+                      _createRoom(
+                        initialText: '【方案评审】请各位模型分别从架构合理性、风险边界、性能开销与落地成本评审以下方案，并给出明确拍板建议：\n',
+                      ),
+                    ),
                   ),
                   _TemplatePill(
                     icon: Icons.code_rounded,
                     label: '编码审查群',
                     pal: pal,
-                    onTap: () => unawaited(_createRoom()),
+                    onTap: () => unawaited(
+                      _createRoom(
+                        initialText: '【编码审查】请分工完成代码评审（正确性 / 边界条件 / 并发与安全隐患 / 性能），列出分级问题与修复补丁：\n',
+                      ),
+                    ),
                   ),
                   _TemplatePill(
                     icon: Icons.compare_arrows_rounded,
                     label: '多模型独答对比',
                     pal: pal,
-                    onTap: () => unawaited(_createRoom()),
+                    onTap: () => unawaited(
+                      _createRoom(
+                        initialText: '【独答对比】请各位模型先独立给出完整方案与关键依据，再由主控对比差异并收敛最优解：\n',
+                        initialEach: true,
+                      ),
+                    ),
                   ),
                 ],
               ),

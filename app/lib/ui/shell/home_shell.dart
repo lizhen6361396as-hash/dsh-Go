@@ -119,6 +119,9 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
   /// The pulled-over drawer's identity bar height: its notices stand above it.
   final _identityBar = ValueNotifier<double>(0);
 
+  /// Signal passed to [EvaAppShell] so notification taps / deep links auto-open chat.
+  final _evaRevealChat = ValueNotifier<int>(0);
+
   /// 「宠物设置」 from the floating pet's menu (every tap, not deduplicated).
   StreamSubscription<void>? _petSettings;
 
@@ -140,6 +143,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
     _drawerOpen.dispose();
     _quickPanelOpen.dispose();
     _identityBar.dispose();
+    _evaRevealChat.dispose();
     super.dispose();
   }
 
@@ -177,6 +181,9 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
   void _closeQuickPanel() => _slideClosed(_quickPanel);
 
   void _revealChat(bool animate) {
+    if (evaUiBuild) {
+      _evaRevealChat.value++;
+    }
     for (final side in [_drawer, _quickPanel]) {
       if (side.value == 0) continue;
       if (animate) {
@@ -437,7 +444,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
               fit: StackFit.expand,
               children: [
                 ..._backgroundHosts(),
-                const EvaAppShell(),
+                EvaAppShell(revealChatSignal: _evaRevealChat),
               ],
             ),
           ),

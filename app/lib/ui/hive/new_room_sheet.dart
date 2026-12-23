@@ -23,18 +23,25 @@ import 'hive_how.dart';
 import 'hive_mode_badge.dart';
 
 /// The room opened, once it is there; null when the person left it.
-Future<String?> showNewRoomSheet(BuildContext context) =>
-    showAppSheet<String>(context, isScrollControlled: true, builder: (_) => const _NewRoomSheet());
+Future<String?> showNewRoomSheet(BuildContext context, {String? initialText, bool initialEach = false}) =>
+    showAppSheet<String>(
+      context,
+      isScrollControlled: true,
+      builder: (_) => _NewRoomSheet(initialText: initialText, initialEach: initialEach),
+    );
 
 class _NewRoomSheet extends ConsumerStatefulWidget {
-  const _NewRoomSheet();
+  const _NewRoomSheet({this.initialText, this.initialEach = false});
+
+  final String? initialText;
+  final bool initialEach;
 
   @override
   ConsumerState<_NewRoomSheet> createState() => _NewRoomSheetState();
 }
 
 class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
-  final _text = TextEditingController();
+  late final _text = TextEditingController(text: widget.initialText ?? '');
 
   /// Who joins, in the order they were picked.
   List<_Pick>? _picked;
@@ -45,7 +52,8 @@ class _NewRoomSheetState extends ConsumerState<_NewRoomSheet> {
   /// Per-agent permission mode overrides keyed by [_pickKey].
   final _modes = <String, String>{};
   final _roles = <String, String>{};
-  bool _each = false, _opening = false;
+  late bool _each = widget.initialEach;
+  bool _opening = false;
 
   String _pickKey(_Pick pick) => '${pick.device.host.kind.name}:${pick.device.host.id}/${pick.agent.id}';
 

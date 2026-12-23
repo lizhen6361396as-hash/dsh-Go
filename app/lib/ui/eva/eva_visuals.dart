@@ -6,8 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../performance/performance_state.dart' show performanceDefaultsProvider;
 import '../../state/eva_ui_state.dart';
+import 'eva_liquid_glass.dart';
 import 'eva_painters.dart';
 import 'eva_theme.dart';
+
+export 'eva_character_card.dart' show EvaCharacterPreviewCard;
 
 const _asukaAvatarAsset = 'assets/eva/asuka-avatar.jpg';
 const _reiAvatarAsset = 'assets/eva/rei-avatar.jpg';
@@ -287,27 +290,75 @@ class _EvaWelcomeHeroState extends ConsumerState<EvaWelcomeHero>
                 ),
               ],
             )
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _PortraitAvatar(
-                  size: 92,
-                  character: tokens.character,
-                  isDark: isDark,
-                  tokens: tokens,
-                  customPath: portraitOverride,
-                ),
-                const SizedBox(height: 10),
-                EvaModeBadge(tokens: tokens, labelOverride: badgeText),
-                const SizedBox(height: 6),
-                Text(
-                  pack?.name ?? EvaThemeTokens.characterLabel(tokens.character),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: tokens.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
-                ),
-              ],
+          : EvaTacticalCornerBox(
+              accent: tokens.accentPrimary.withValues(alpha: isDark ? 0.55 : 0.42),
+              cornerLength: 12,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 176,
+                    height: 172,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ShaderMask(
+                            shaderCallback: (bounds) => const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.white, Colors.white, Colors.transparent],
+                              stops: [0.0, 0.72, 1.0],
+                            ).createShader(bounds),
+                            blendMode: BlendMode.dstIn,
+                            child: portraitOverride != null &&
+                                    portraitOverride.isNotEmpty &&
+                                    File(portraitOverride).existsSync()
+                                ? Image.file(
+                                    File(portraitOverride),
+                                    fit: BoxFit.cover,
+                                    alignment: Alignment.topCenter,
+                                    cacheWidth: 480,
+                                    gaplessPlayback: true,
+                                  )
+                                : Image.asset(
+                                    _avatarAssetFor(tokens.character),
+                                    fit: BoxFit.cover,
+                                    alignment: Alignment.topCenter,
+                                    cacheWidth: 480,
+                                    gaplessPlayback: true,
+                                  ),
+                          ),
+                          Positioned(
+                            left: 8,
+                            top: 8,
+                            child: EvaModeBadge(tokens: tokens, labelOverride: badgeText),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    pack?.name ?? EvaThemeTokens.characterLabel(tokens.character),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: tokens.textPrimary, fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'SYNC 98.4% · READY',
+                    style: TextStyle(
+                      color: tokens.accentSecondary,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                ],
+              ),
             ),
     );
 
@@ -509,168 +560,7 @@ class EvaModeBadge extends StatelessWidget {
   );
 }
 
-/// Character preview used by appearance & capabilities pages.
-class EvaCharacterPreviewCard extends StatelessWidget {
-  const EvaCharacterPreviewCard({
-    super.key,
-    required this.character,
-    required this.selected,
-    required this.isDark,
-    required this.onTap,
-    this.compactHorizontal = false,
-  });
-
-  final EvaCharacter character;
-  final bool selected;
-  final bool isDark;
-  final VoidCallback onTap;
-  final bool compactHorizontal;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = EvaThemeTokens.resolve(character, isDark: isDark);
-    final label = EvaThemeTokens.characterLabel(character);
-    final shortLabel = EvaThemeTokens.characterShortLabel(character);
-
-    final previewThumb = ClipRRect(
-      borderRadius: BorderRadius.circular(9),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [tokens.sceneTop, tokens.sceneBottom],
-              ),
-            ),
-          ),
-          _CharacterImage(character: character, isDark: isDark, tokens: tokens, fit: BoxFit.cover),
-          Positioned(
-            left: 4,
-            right: 4,
-            bottom: 4,
-            child: Align(
-              alignment: Alignment.bottomLeft,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.54),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  tokens.codeBadge,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textScaler: TextScaler.noScaling,
-                  style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700, color: Colors.white),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    final content = compactHorizontal
-        ? Row(
-            children: [
-              SizedBox(width: 64, height: 48, child: previewThumb),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                        color: selected ? tokens.accentPrimary : tokens.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      tokens.emptySubtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11.2, color: tokens.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-              if (selected) ...[
-                const SizedBox(width: 8),
-                Icon(Icons.check_circle_rounded, size: 18, color: tokens.accentPrimary),
-              ],
-            ],
-          )
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(height: 62, width: double.infinity, child: previewThumb),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (selected) ...[
-                    Icon(Icons.check_rounded, size: 13, color: tokens.accentPrimary),
-                    const SizedBox(width: 3),
-                  ],
-                  Flexible(
-                    child: Text(
-                      shortLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                        color: selected ? tokens.accentPrimary : tokens.textPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          );
-
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: 'EVA 角色，$label',
-      hint: selected ? '当前已选中' : '点击切换为此角色主题',
-      excludeSemantics: true,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(14),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Ink(
-              padding: compactHorizontal ? const EdgeInsets.all(10) : const EdgeInsets.fromLTRB(8, 8, 8, 9),
-              decoration: BoxDecoration(
-                color: selected
-                    ? tokens.accentPrimary.withValues(alpha: isDark ? 0.20 : 0.10)
-                    : tokens.surfaceSoft,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: selected ? tokens.accentPrimary : tokens.hairline,
-                  width: selected ? 1.6 : 0.8,
-                ),
-              ),
-              child: content,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+/// Character preview card lives in `eva_character_card.dart` (re-exported above).
 
 class _PortraitAvatar extends StatelessWidget {
   const _PortraitAvatar({

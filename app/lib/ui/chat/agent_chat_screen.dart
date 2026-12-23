@@ -37,6 +37,7 @@ import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
 import '../common/status_dot.dart';
 import '../eva/eva_inbox_banner.dart';
+import '../eva/eva_liquid_glass.dart';
 import '../eva/eva_theme.dart';
 import '../eva/eva_visuals.dart';
 import '../hive/second_look_sheet.dart';
@@ -1037,6 +1038,14 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                             ],
                             if (!empty) ...[
                               const EvaFocusModeButton(),
+                              const SizedBox(width: 8),
+                            ],
+                            if (fraction != null && evaTokens != null) ...[
+                              EvaContextUsageRing(
+                                fraction: fraction,
+                                tokens: evaTokens,
+                                onTap: () => unawaited(showAgentUsageSheet(context)),
+                              ),
                               const SizedBox(width: 8),
                             ],
                             if (sessionChanges.isNotEmpty) ...[

@@ -8,7 +8,9 @@ import '../wallpaper/wallpaper_backdrop.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
 import '../../state/hive_state.dart';
+import '../eva/eva_theme.dart';
 import '../chat/agent/agent_mark.dart';
 import '../chat/empty_actions.dart' show quietCardRim;
 import '../common/pressable.dart';
@@ -221,12 +223,18 @@ class HivePane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context), tint = HiveTint.of(context), tap = onTap == null ? null : feelTap(onTap!);
+    final evaTokens = evaUiBuild ? theme.extension<EvaThemeTokens>() : null;
     final shape = RoundedSuperellipseBorder(
       borderRadius: BorderRadius.all(Radius.circular(radius)),
-      side: BorderSide(color: quietCardRim(theme), width: 0.5),
+      side: BorderSide(
+        color: evaTokens != null ? evaTokens.hairline : quietCardRim(theme),
+        width: evaTokens != null ? 0.85 : 0.5,
+      ),
     );
     final pane = Material(
-      color: solid ? tint.solid : Colors.white.withValues(alpha: tint.dark ? 0.07 : 0.62),
+      color: evaTokens != null
+          ? (solid ? evaTokens.surface : evaTokens.glassFill)
+          : (solid ? tint.solid : Colors.white.withValues(alpha: tint.dark ? 0.07 : 0.62)),
       shape: shape,
       clipBehavior: Clip.antiAlias,
       child: tap == null ? child : InkWell(onTap: tap, customBorder: shape, child: child),
@@ -532,5 +540,23 @@ class HiveBackdrop extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => isDesktop ? child : WallpaperBackdrop(child: child);
+  Widget build(BuildContext context) {
+    if (isDesktop) return child;
+    if (evaUiBuild) {
+      final tokens = Theme.of(context).extension<EvaThemeTokens>();
+      if (tokens != null) {
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [tokens.sceneTop, tokens.sceneMid, tokens.sceneBottom],
+            ),
+          ),
+          child: child,
+        );
+      }
+    }
+    return WallpaperBackdrop(child: child);
+  }
 }

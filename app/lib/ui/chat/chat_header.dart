@@ -14,9 +14,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../desktop/platform.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agents_state.dart' show headerAgentsProvider;
+import '../../state/eva_ui_state.dart' show evaUiBuild, evaUiProvider;
 import '../../state/header_schedule_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
 import '../agents/header_agents.dart';
+import '../eva/eva_liquid_glass.dart';
+import '../eva/eva_theme.dart';
+import '../eva/eva_visuals.dart' show evaAvatarImageProvider;
 import '../hive/hive_key.dart';
 import '../common/fluid_bits.dart';
 import '../common/progressive_blur.dart';
@@ -165,6 +169,139 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
     // Wide windows: next to the rail (it has its own ≡) the key goes, and ≡
     // says what it does there (fold or unfold the list).
     final chrome = AdaptiveChrome.maybeOf(context);
+    if (evaUiBuild && !isDesktop) {
+      final eva = ref.watch(evaUiProvider);
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final tokens = EvaThemeTokens.resolve(eva.character, isDark: isDark, pack: eva.activePack);
+      final leadAction = widget.back?.onTap ?? widget.onOpenDrawer;
+      final leadIcon = widget.back != null ? Icons.arrow_back_ios_new_rounded : AppIcons.menu;
+      final subText = switch ((widget.sessionStatus, widget.detail)) {
+        (final session?, _) => '${widget.status.label} · ${session.label}',
+        (_, final detail?) => '${widget.status.label} · $detail',
+        _ => widget.status.label,
+      };
+      return Padding(
+        padding: EdgeInsets.fromLTRB(12, top + 6, 12, 6),
+        child: EvaLiquidGlass(
+          key: const ValueKey('chat-header-bar'),
+          isDark: isDark,
+          tint: eva.isStandard
+              ? (isDark
+                    ? const Color(0xFF131A27).withValues(alpha: 0.92)
+                    : const Color(0xFFFFFFFF).withValues(alpha: 0.94))
+              : tokens.glassFill,
+          borderRadius: BorderRadius.circular(22),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: SizedBox(
+            height: 44,
+            child: Row(
+              children: [
+                if (leadAction != null)
+                  EvaCleanIconBtn(
+                    icon: leadIcon,
+                    size: widget.back != null ? 18 : 21,
+                    color: tokens.textPrimary,
+                    tooltip: widget.back?.label ?? l10n.chatChats,
+                    onTap: leadAction,
+                  ),
+                GestureDetector(
+                  onTap: widget.onTitleTap,
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    margin: const EdgeInsets.only(right: 9),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: widget.status.tone == StatusTone.busy
+                            ? tokens.accentSecondary
+                            : tokens.accentPrimary.withValues(alpha: 0.55),
+                        width: 1.3,
+                      ),
+                    ),
+                    child: eva.isEva
+                        ? ClipOval(
+                            child: Image(
+                              image: evaAvatarImageProvider(eva),
+                              fit: BoxFit.cover,
+                              alignment: Alignment.topCenter,
+                              gaplessPlayback: true,
+                            ),
+                          )
+                        : Icon(Icons.auto_awesome_rounded, size: 16, color: tokens.accentPrimary),
+                  ),
+                ),
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onTitleTap,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                widget.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14.8,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ),
+                            if (eva.isEva) ...[
+                              const SizedBox(width: 6),
+                              EvaCodeBadge(tokens: tokens),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 1.5),
+                        Row(
+                          children: [
+                            StatusDot(tone: widget.status.tone, size: _dot),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                subText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: widget.status.tone == StatusTone.warn
+                                      ? tokens.semanticWarning
+                                      : tokens.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (widget.trailing != null) ...[
+                  const SizedBox(width: 4),
+                  Flexible(flex: 0, child: widget.trailing!),
+                ],
+                if (widget.onNewChat != null)
+                  EvaCleanIconBtn(
+                    icon: Icons.add_rounded,
+                    size: 22,
+                    color: tokens.accentPrimary,
+                    tooltip: l10n.commonNewChat,
+                    onTap: widget.onNewChat!,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     // The stack is only as tall as the bar; the fade runs 14dp past it, so it
     // must not clip (a clipped fade is a hard line right under the pills).
     return Stack(
