@@ -19,6 +19,7 @@ import '../../pets/pet_overlay_bridge.dart';
 import '../../state/adaptive_layout_state.dart';
 import '../../state/android_features.dart';
 import '../../state/drawer_view_state.dart' show drawerSelectionProvider;
+import '../../state/eva_ui_state.dart' show EvaShellTab, evaUiBuild, evaUiProvider;
 import '../../state/hive_state.dart' show hiveAcrossBridgeProvider;
 import '../../state/quick_panel_state.dart';
 import '../../state/agent_backend_state.dart';
@@ -30,8 +31,12 @@ import '../chat/chat_screen.dart';
 import '../chat/composer_toast.dart' show composerToastGap;
 import '../engine/engine_screen.dart';
 import '../engine/reset_outcome.dart';
+import '../eva/eva_capabilities_page.dart';
+import '../eva/eva_shell_bar.dart';
 import '../features/all_features_page.dart';
 import '../forum/forum_link_host.dart';
+import '../hive/hive_front.dart';
+import '../hive/hive_page.dart';
 import '../notify/background_net_host.dart';
 import '../notify/background_pause_host.dart';
 import '../notify/chat_alert_host.dart';
@@ -420,12 +425,28 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
         if (mounted) _quickPanel.value = 0;
       });
     }
+    final evaShellOn = evaUiBuild && !sidebar && ref.watch(evaUiProvider.select((s) => s.isEva));
+    final evaTab = evaShellOn ? ref.watch(evaUiProvider.select((s) => s.activeTab)) : EvaShellTab.chat;
+    final Widget mainContent = evaShellOn
+        ? Column(
+            children: [
+              Expanded(
+                child: switch (evaTab) {
+                  EvaShellTab.chat => chat,
+                  EvaShellTab.hive => const HiveInFront(child: HivePage()),
+                  EvaShellTab.capabilities => const EvaCapabilitiesPage(),
+                },
+              ),
+              const EvaShellBar(),
+            ],
+          )
+        : chat;
     return SafeModeNoticeListener(
       child: PhoneStopWatcher(
         child: ListenableBuilder(
           listenable: _openSignals,
           builder: (context, child) => PopScope(
-            canPop: !_drawerOpen.value && !_quickPanelOpen.value && !(selecting && sidebar),
+            canPop: !_drawerOpen.value && !_quickPanelOpen.value && !(selecting && sidebar) && evaTab == EvaShellTab.chat,
             onPopInvokedWithResult: (didPop, _) {
               if (didPop) return;
               final selection = ref.read(drawerSelectionProvider.notifier);
@@ -433,8 +454,10 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
                 _closeQuickPanel();
               } else if (selection.active) {
                 selection.end();
-              } else {
+              } else if (_drawerOpen.value) {
                 _closeDrawer();
+              } else if (evaTab != EvaShellTab.chat) {
+                ref.read(evaUiProvider.notifier).setActiveTab(EvaShellTab.chat);
               }
             },
             child: child!,
@@ -474,8 +497,10 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
                               // areas still drag. Not 对话详情 beside it: its tabs swipe.
                               // No drawer to pull while the sidebar shows.
                               behavior: HitTestBehavior.translucent,
-                              gestures: {if (!sidebar) ..._drawerGestures, if (quickPanelOn) ..._quickPanelGestures},
-                              child: chat,
+                              gestures: evaTab == EvaShellTab.chat
+                                  ? {if (!sidebar) ..._drawerGestures, if (quickPanelOn) ..._quickPanelGestures}
+                                  : const {},
+                              child: mainContent,
                             ),
                             sidebar: SessionsDrawer(
                               key: const ValueKey('persistent-sidebar'),

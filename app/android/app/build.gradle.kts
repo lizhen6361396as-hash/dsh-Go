@@ -52,6 +52,7 @@ abstract class VariantResources : DefaultTask() {
     @get:InputFile abstract val sourceShortcuts: RegularFileProperty
     @get:Input abstract val suffix: Property<String>
     @get:Input abstract val generateRunIconBackground: Property<Boolean>
+    @get:InputDirectory @get:org.gradle.api.tasks.Optional @get:PathSensitive(PathSensitivity.RELATIVE) abstract val overlayResDir: DirectoryProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
@@ -60,6 +61,14 @@ abstract class VariantResources : DefaultTask() {
         val text = sourceShortcuts.get().asFile.readText()
         check(main in text) { "shortcuts.xml no longer names the package as $main" }
         val root = outputDir.get().asFile
+        root.deleteRecursively()
+        root.mkdirs()
+        if (overlayResDir.isPresent) {
+            val overlay = overlayResDir.get().asFile
+            if (overlay.isDirectory) {
+                overlay.copyRecursively(root, overwrite = true)
+            }
+        }
         val xmlDir = root.resolve("xml")
         xmlDir.mkdirs()
         xmlDir.resolve("shortcuts.xml").writeText(
@@ -297,9 +306,16 @@ if (variantSuffix.isNotEmpty()) {
         sourceShortcuts.set(file("src/main/res/xml/shortcuts.xml"))
         suffix.set(variantSuffix)
         generateRunIconBackground.set(runBuild)
-        outputDir.set(layout.buildDirectory.dir(if (runBuild) "generated/run-res" else "generated/side-res"))
+        if (evaBuild) {
+            overlayResDir.set(file("src/eva/res"))
+        }
+        outputDir.set(layout.buildDirectory.dir(when {
+            evaBuild -> "generated/eva-res"
+            runBuild -> "generated/run-res"
+            else -> "generated/side-res"
+        }))
     }
-    // Generated resources sit above main's for every side/run variant.
+    // Generated resources sit above main's for every side/run/eva variant.
     androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(variantResources, VariantResources::outputDir)
     }

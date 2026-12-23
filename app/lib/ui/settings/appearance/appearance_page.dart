@@ -50,7 +50,7 @@ class AppearanceEntryTile extends ConsumerWidget {
     final accent = ref.watch(accentProvider);
     final eva = evaUiBuild ? ref.watch(evaUiProvider) : null;
     final seed = eva != null && eva.isEva
-        ? EvaThemeTokens.characterSwatch(eva.character)
+        ? EvaThemeTokens.characterSwatch(eva.character, pack: eva.activePack)
         : accent.seedFor(Theme.of(context).brightness);
     final mode = switch (ref.watch(uiThemeModeProvider.select((s) => s.value))) {
       ThemeMode.light => l10n.commonLight,
@@ -60,7 +60,7 @@ class AppearanceEntryTile extends ConsumerWidget {
     final summary = eva == null
         ? '${accent.label} · $mode'
         : eva.isEva
-        ? 'EVA · ${EvaThemeTokens.characterShortLabel(eva.character)} · $mode'
+        ? 'EVA · ${eva.activePack?.name ?? EvaThemeTokens.characterShortLabel(eva.character)} · $mode'
         : '标准 · ${accent.label} · $mode';
     return SettingsTile(
       icon: AppIcons.theme,

@@ -56,15 +56,26 @@ jobs:
         run: |
           set -euo pipefail
           flutter analyze --no-fatal-infos \
+            lib/app.dart \
+            lib/eva/ \
+            lib/state/appearance_state.dart \
             lib/state/eva_ui_state.dart \
+            lib/state/hive_state.dart \
+            lib/state/update_state.dart \
             lib/ui/eva/ \
             lib/ui/chat/chat_screen.dart \
             lib/ui/chat/agent_chat_screen.dart \
             lib/ui/chat/agent/agent_empty_state.dart \
+            lib/ui/chat/model_sheet.dart \
+            lib/ui/chat/widgets/attachments.dart \
             lib/ui/hive/hive_page.dart \
+            lib/ui/hive/new_room_sheet.dart \
+            lib/ui/settings/antigravity_risk_guard_page.dart \
             lib/ui/settings/appearance/appearance_page.dart \
-            lib/update/update_config.dart \
-            lib/state/update_state.dart
+            lib/ui/settings/erhaoji_page.dart \
+            lib/ui/shell/home_shell.dart \
+            lib/ui/theme/app_theme.dart \
+            lib/update/update_config.dart
           flutter test \
             test/update/mirror_config_test.dart \
             test/update/update_launch_check_test.dart \

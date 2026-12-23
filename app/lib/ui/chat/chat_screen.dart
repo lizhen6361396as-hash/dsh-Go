@@ -41,7 +41,7 @@ import '../../state/draft_store.dart';
 import '../../state/drawer_view_state.dart';
 import '../../state/engine_control.dart';
 import '../../state/engine_settings_state.dart' show engineSettingsProvider;
-import '../../state/eva_ui_state.dart' show evaUiBuild, evaUiProvider;
+import '../../state/eva_ui_state.dart' show EvaExpressionMood, evaUiBuild, evaUiProvider;
 import '../../state/wallpaper_state.dart' show customWallpaperProvider;
 import '../../state/exec_host_state.dart' show execHostStateProvider;
 import '../../state/features_state.dart' show agentPresetsProvider, jobsProvider, permissionStateProvider;
@@ -85,6 +85,7 @@ import '../safe_mode/engine_failure_card.dart';
 import '../safe_mode/safe_mode_banner.dart';
 import '../session/exec_host_sheet.dart' show execHostLabel;
 import '../session/session_detail_page.dart';
+import '../settings/antigravity_risk_guard_page.dart';
 import '../settings/media_settings_page.dart' show MediaSettingsPage, showMediaInstallSheet, showMediaUnavailableSheet;
 import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
 import '../shell/drawer/folder_sheets.dart';
@@ -2029,16 +2030,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       risk: !pillsBesideStrip,
     );
     final evaTokens = evaState != null && evaState.isEva
-        ? EvaThemeTokens.resolve(evaState.character, isDark: Theme.of(context).brightness == Brightness.dark)
+        ? EvaThemeTokens.resolve(
+            evaState.character,
+            isDark: Theme.of(context).brightness == Brightness.dark,
+            pack: evaState.activePack,
+          )
         : null;
     final evaMood = evaState == null || !evaState.isEva
         ? null
         : error != null
-        ? EvaRunMood.error
+        ? EvaExpressionMood.error
         : approval != null || question != null
-        ? EvaRunMood.waitingApproval
+        ? EvaExpressionMood.alert
         : running
-        ? EvaRunMood.thinking
+        ? EvaExpressionMood.think
         : null;
     final canSwitchModelOnError =
         !readOnly &&
@@ -2050,6 +2055,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
         errorDetail != null &&
         errorDetail.contains('session/agent-busy') &&
         !(chat?.resyncing ?? false);
+    final isGuardBlockedError =
+        (errorDetail != null &&
+            (errorDetail.contains('CLASH') ||
+                errorDetail.contains('GUARD') ||
+                errorDetail.contains('AGY_BUSY') ||
+                errorDetail.toLowerCase().contains('antigravity'))) ||
+        (error != null && (error.contains('Clash') || error.contains('风控') || error.contains('节点')));
     final errorAction = canSwitchModelOnError
         ? (label: l10n.chatSwitchModel, onPressed: _switchModel)
         : canResyncBusyError
@@ -2057,6 +2069,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
             label: l10n.stateChatSyncRetry,
             onPressed: () {
               unawaited(ref.read(chatProvider(sessionId).notifier).resync());
+            },
+          )
+        : isGuardBlockedError
+        ? (
+            label: '风控守护',
+            onPressed: () {
+              unawaited(
+                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AntigravityRiskGuardPage())),
+              );
             },
           )
         : null;
@@ -2345,12 +2366,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                     duration: AppMotion.of(context, AppMotion.standard),
                     curve: AppMotion.std,
                     alignment: Alignment.bottomLeft,
-                    child: evaState != null && evaMood != null && !typing
+                    child: evaState != null && evaState.isEva && !typing && (evaMood != null || (sessionId != null && !idleBlank))
                         ? Padding(
                             padding: const EdgeInsets.only(bottom: 6),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: EvaRunStatusChip(state: evaState, mood: evaMood),
+                            child: Row(
+                              children: [
+                                if (evaMood != null) Flexible(child: EvaRunStatusChip(state: evaState, mood: evaMood)),
+                                if (evaMood != null && sessionId != null && !idleBlank) const SizedBox(width: 8),
+                                if (sessionId != null && !idleBlank) const EvaFocusModeButton(),
+                              ],
                             ),
                           )
                         : const SizedBox(width: double.infinity),

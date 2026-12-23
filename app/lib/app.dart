@@ -15,6 +15,7 @@ import 'remote/remote_background.dart';
 import 'state/app_info.dart';
 import 'state/exec_host_bridge_state.dart' show execHostBridgeStatusProvider;
 import 'state/appearance_state.dart';
+import 'state/eva_ui_state.dart' show EvaCharacter, InstalledEvaPack, evaUiBuild, evaUiProvider;
 import 'state/live_activity_state.dart' show liveActivityProvider;
 import 'state/locale_state.dart';
 import 'state/notify_state.dart' show notifyChannelProvider;
@@ -30,6 +31,7 @@ import 'ui/fx/bot_avatar/bot_avatar.dart' show BotAvatar;
 import 'ui/app_lock_overlay.dart';
 import 'ui/launch/launch_overlay.dart';
 import 'ui/shell/root_gate.dart';
+import 'ui/eva/eva_theme.dart';
 import 'ui/theme/theme.dart';
 import 'ui_config/ui_config_state.dart';
 import 'usage/usage_stats.dart';
@@ -54,6 +56,8 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   bool? _fluid;
   ThemePack? _themePack;
   Map<String, String> _loadedFonts = const {};
+  EvaCharacter? _evaCharacter;
+  String? _evaPackId;
   ThemeData? _light;
   ThemeData? _dark;
 
@@ -138,7 +142,10 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     ThemePack? themePack,
     Map<String, String> loadedFonts, {
     required bool needDark,
+    EvaCharacter? evaCharacter,
+    InstalledEvaPack? evaPack,
   }) {
+    final evaPackId = evaPack?.id;
     final changed =
         accent != _accent ||
         english != _english ||
@@ -146,6 +153,8 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
         instantPages != _instantPages ||
         fluid != _fluid ||
         themePack != _themePack ||
+        evaCharacter != _evaCharacter ||
+        evaPackId != _evaPackId ||
         !mapEquals(loadedFonts, _loadedFonts);
     if (changed) {
       _accent = accent;
@@ -154,6 +163,8 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
       _instantPages = instantPages;
       _fluid = fluid;
       _themePack = themePack;
+      _evaCharacter = evaCharacter;
+      _evaPackId = evaPackId;
       _loadedFonts = loadedFonts;
       _light = null;
       _dark = null;
@@ -171,6 +182,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
         fluid: fluid,
         themePack: themePack,
         loadedFonts: loadedFonts,
+        evaTokens: evaCharacter == null ? null : EvaThemeTokens.resolve(evaCharacter, isDark: true, pack: evaPack),
       );
     } else {
       _light ??= buildLightTheme(
@@ -181,6 +193,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
         fluid: fluid,
         themePack: themePack,
         loadedFonts: loadedFonts,
+        evaTokens: evaCharacter == null ? null : EvaThemeTokens.resolve(evaCharacter, isDark: false, pack: evaPack),
       );
     }
   }
@@ -262,6 +275,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
         MediaQuery.maybePlatformBrightnessOf(context) ?? WidgetsBinding.instance.platformDispatcher.platformBrightness;
     final needDark =
         themeMode == ThemeMode.dark || (themeMode == ThemeMode.system && platformBrightness == Brightness.dark);
+    final eva = evaUiBuild ? ref.watch(evaUiProvider) : null;
     _themesFor(
       ref.watch(accentProvider),
       locale.languageCode == 'en',
@@ -271,6 +285,8 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
       ref.watch(activeThemePackProvider),
       ref.watch(activeThemeFontsProvider),
       needDark: needDark,
+      evaCharacter: eva != null && eva.isEva ? eva.character : null,
+      evaPack: eva != null && eva.isEva ? eva.activePack : null,
     );
     if (!waiting && !_settled) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _settled = true);

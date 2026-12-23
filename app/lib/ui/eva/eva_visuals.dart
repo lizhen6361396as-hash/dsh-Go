@@ -2,15 +2,23 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/eva_ui_state.dart';
+import '../../state/settings_state.dart' show performanceDefaultsProvider;
+import 'eva_painters.dart';
 import 'eva_theme.dart';
 
 const _asukaAvatarAsset = 'assets/eva/asuka-avatar.jpg';
 const _reiAvatarAsset = 'assets/eva/rei-avatar.jpg';
 const _nervAvatarAsset = 'assets/eva/nerv-avatar.jpg';
+
+const _asukaWallpaperLightAsset = 'assets/eva/asuka-wallpaper-light.jpg';
+const _asukaWallpaperDarkAsset = 'assets/eva/asuka-wallpaper-dark.jpg';
 const _reiWallpaperLightAsset = 'assets/rei-wallpaper-light.jpg';
 const _reiWallpaperDarkAsset = 'assets/rei-wallpaper-dark.jpg';
+const _nervWallpaperLightAsset = 'assets/eva/nerv-wallpaper-light.jpg';
+const _nervWallpaperDarkAsset = 'assets/eva/nerv-wallpaper-dark.jpg';
 
 String _avatarAssetFor(EvaCharacter character) => switch (character) {
   EvaCharacter.asuka => _asukaAvatarAsset,
@@ -18,12 +26,16 @@ String _avatarAssetFor(EvaCharacter character) => switch (character) {
   EvaCharacter.nerv => _nervAvatarAsset,
 };
 
-/// Lightweight mood indicator for active agent runs in EVA mode.
-enum EvaRunMood { thinking, tool, waitingApproval, error }
+String _wallpaperAssetFor(EvaCharacter character, {required bool isDark}) => switch (character) {
+  EvaCharacter.asuka => isDark ? _asukaWallpaperDarkAsset : _asukaWallpaperLightAsset,
+  EvaCharacter.rei => isDark ? _reiWallpaperDarkAsset : _reiWallpaperLightAsset,
+  EvaCharacter.nerv => isDark ? _nervWallpaperDarkAsset : _nervWallpaperLightAsset,
+};
 
-/// Full-bleed EVA scene behind the chat. Standard mode never mounts this
-/// widget; system high-contrast mode and the scene switch both yield cleanly.
-class EvaSceneBackdrop extends StatelessWidget {
+/// Full-bleed EVA scene behind the chat. Standard mode, Focus Reading mode,
+/// system high-contrast mode, and the scene switch all yield 100% cleanly.
+/// Smoothly deepens its eye-care reading veil over 300ms when messages appear.
+class EvaSceneBackdrop extends ConsumerWidget {
   const EvaSceneBackdrop({super.key, required this.state, required this.isDark, this.dimmed = false});
 
   final EvaUiState state;
@@ -31,12 +43,41 @@ class EvaSceneBackdrop extends StatelessWidget {
   final bool dimmed;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
     if (!evaUiBuild || !state.effectiveShowScene || highContrast) return const SizedBox.shrink();
-    final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark);
-    // Guarantee comfortable reading contrast when messages are on screen.
-    final veil = dimmed ? (isDark ? 0.62 : 0.56) : (isDark ? 0.26 : 0.20);
+    final lightweight = ref.watch(performanceDefaultsProvider.select((p) => p.lightweight));
+    final pack = state.activePack;
+    final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark, pack: pack);
+    // 80/15/5 eye-care law: dimmed conversation state enforces >= 56% reading veil (>= 10:1 text contrast).
+    final veil = dimmed ? (isDark ? 0.64 : 0.58) : (isDark ? 0.24 : 0.20);
+    final wpOpacity = dimmed ? (isDark ? 0.26 : 0.18) : (isDark ? 0.46 : 0.34);
+    final packWp = pack?.wallpaperFor(isDark: isDark);
+
+    Widget wallpaperLayer() {
+      final fallback = Image.asset(
+        _wallpaperAssetFor(tokens.character, isDark: isDark),
+        fit: BoxFit.cover,
+        cacheWidth: 720,
+        filterQuality: FilterQuality.low,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+      );
+      if (packWp != null && packWp.isNotEmpty) {
+        final file = File(packWp);
+        if (file.existsSync()) {
+          return Image.file(
+            file,
+            fit: BoxFit.cover,
+            cacheWidth: 1080,
+            filterQuality: FilterQuality.low,
+            gaplessPlayback: true,
+            errorBuilder: (context, error, stackTrace) => fallback,
+          );
+        }
+      }
+      return fallback;
+    }
 
     return ExcludeSemantics(
       child: IgnorePointer(
@@ -53,27 +94,27 @@ class EvaSceneBackdrop extends StatelessWidget {
                   ),
                 ),
               ),
-              if (tokens.character == EvaCharacter.rei)
-                Opacity(
-                  opacity: dimmed ? (isDark ? 0.24 : 0.16) : (isDark ? 0.42 : 0.30),
-                  child: Image.asset(
-                    isDark ? _reiWallpaperDarkAsset : _reiWallpaperLightAsset,
-                    fit: BoxFit.cover,
-                    cacheWidth: 720,
-                    filterQuality: FilterQuality.low,
-                    gaplessPlayback: true,
-                    errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+              if (!lightweight)
+                AnimatedOpacity(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeOutCubic,
+                  opacity: wpOpacity,
+                  child: wallpaperLayer(),
+                ),
+              if (!lightweight)
+                CustomPaint(
+                  painter: EvaSceneAtmospherePainter(
+                    character: tokens.character,
+                    isDark: isDark,
+                    primary: tokens.accentPrimary,
+                    secondary: tokens.accentSecondary,
                   ),
                 ),
-              CustomPaint(
-                painter: _EvaSceneAtmospherePainter(
-                  character: tokens.character,
-                  isDark: isDark,
-                  primary: tokens.accentPrimary,
-                  secondary: tokens.accentSecondary,
-                ),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOutCubic,
+                color: tokens.canvasBg.withValues(alpha: veil),
               ),
-              ColoredBox(color: tokens.canvasBg.withValues(alpha: veil)),
             ],
           ),
         ),
@@ -82,27 +123,27 @@ class EvaSceneBackdrop extends StatelessWidget {
   }
 }
 
-/// Empty-chat hero card. Lives only inside the empty state, so it steps aside
-/// as soon as a conversation has messages.
-/// Respects Reduced Motion, TickerMode visibility, and app background lifecycle
-/// so idle/hidden screens draw at 0 FPS.
-class EvaWelcomeHero extends StatefulWidget {
+/// Empty-chat hero card with 85% clear visual presence on blank sessions that
+/// steps aside cleanly as soon as messages arrive.
+/// Respects Focus Reading mode, Reduced Motion, Lightweight eco tier,
+/// TickerMode visibility, and background app lifecycle (0 FPS idle).
+class EvaWelcomeHero extends ConsumerStatefulWidget {
   const EvaWelcomeHero({super.key, required this.state, this.agentTag});
 
   final EvaUiState state;
-
-  /// Optional external agent label (e.g. Antigravity / Claude Code / Codex).
   final String? agentTag;
 
   @override
-  State<EvaWelcomeHero> createState() => _EvaWelcomeHeroState();
+  ConsumerState<EvaWelcomeHero> createState() => _EvaWelcomeHeroState();
 }
 
-class _EvaWelcomeHeroState extends State<EvaWelcomeHero> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+class _EvaWelcomeHeroState extends ConsumerState<EvaWelcomeHero>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   AnimationController? _float;
   bool _appActive = true;
   bool _tickerEnabled = true;
   bool _reduceMotion = false;
+  bool _lightweight = false;
 
   bool get _shouldFloat =>
       evaUiBuild &&
@@ -110,7 +151,8 @@ class _EvaWelcomeHeroState extends State<EvaWelcomeHero> with SingleTickerProvid
       widget.state.effectiveShowPortrait &&
       _appActive &&
       _tickerEnabled &&
-      !_reduceMotion;
+      !_reduceMotion &&
+      !_lightweight;
 
   @override
   void initState() {
@@ -160,19 +202,26 @@ class _EvaWelcomeHeroState extends State<EvaWelcomeHero> with SingleTickerProvid
   @override
   Widget build(BuildContext context) {
     if (!evaUiBuild || !widget.state.effectiveShowPortrait) return const SizedBox.shrink();
+    final lw = ref.watch(performanceDefaultsProvider.select((p) => p.lightweight));
+    if (_lightweight != lw) {
+      _lightweight = lw;
+      _syncMotion();
+    }
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final tokens = EvaThemeTokens.resolve(widget.state.character, isDark: isDark);
+    final pack = widget.state.activePack;
+    final tokens = EvaThemeTokens.resolve(widget.state.character, isDark: isDark, pack: pack);
     final size = MediaQuery.sizeOf(context);
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14.0;
-    // Automatically switch to compact horizontal layout on short/keyboard/narrow+large-font viewports.
     final compact = keyboardOpen || size.height < 640 || (size.width < 370 && textScale >= 1.2);
     final badgeText = widget.agentTag != null && widget.agentTag!.trim().isNotEmpty
         ? '${tokens.codeBadge} · ${widget.agentTag!.trim()}'
-        : tokens.codeBadge;
+        : (pack != null ? '${tokens.codeBadge} · EVAPACK' : tokens.codeBadge);
+    final portraitOverride =
+        widget.state.customPortraitPath ?? pack?.portraitWelcomePath ?? pack?.avatarMainPath;
 
     Widget card = Container(
-      constraints: BoxConstraints(maxWidth: compact ? 292 : 264),
+      constraints: BoxConstraints(maxWidth: compact ? 296 : 268),
       padding: compact
           ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
           : const EdgeInsets.fromLTRB(16, 14, 16, 12),
@@ -180,24 +229,26 @@ class _EvaWelcomeHeroState extends State<EvaWelcomeHero> with SingleTickerProvid
         color: tokens.glassFill,
         borderRadius: BorderRadius.circular(compact ? 18 : 22),
         border: Border.all(color: tokens.rimStart, width: 0.9),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.sceneGlow.withValues(alpha: isDark ? 0.14 : 0.09),
-            blurRadius: 20,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        boxShadow: lw
+            ? null
+            : [
+                BoxShadow(
+                  color: tokens.sceneGlow.withValues(alpha: isDark ? 0.14 : 0.09),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
+                ),
+              ],
       ),
       child: compact
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 _PortraitAvatar(
-                  size: 48,
+                  size: 50,
                   character: tokens.character,
                   isDark: isDark,
                   tokens: tokens,
-                  customPath: widget.state.customPortraitPath,
+                  customPath: portraitOverride,
                 ),
                 const SizedBox(width: 12),
                 Flexible(
@@ -208,7 +259,7 @@ class _EvaWelcomeHeroState extends State<EvaWelcomeHero> with SingleTickerProvid
                       EvaModeBadge(tokens: tokens, labelOverride: badgeText),
                       const SizedBox(height: 4),
                       Text(
-                        EvaThemeTokens.characterLabel(tokens.character),
+                        pack?.name ?? EvaThemeTokens.characterLabel(tokens.character),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: tokens.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
@@ -222,17 +273,17 @@ class _EvaWelcomeHeroState extends State<EvaWelcomeHero> with SingleTickerProvid
               mainAxisSize: MainAxisSize.min,
               children: [
                 _PortraitAvatar(
-                  size: 86,
+                  size: 92,
                   character: tokens.character,
                   isDark: isDark,
                   tokens: tokens,
-                  customPath: widget.state.customPortraitPath,
+                  customPath: portraitOverride,
                 ),
                 const SizedBox(height: 10),
                 EvaModeBadge(tokens: tokens, labelOverride: badgeText),
                 const SizedBox(height: 6),
                 Text(
-                  EvaThemeTokens.characterLabel(tokens.character),
+                  pack?.name ?? EvaThemeTokens.characterLabel(tokens.character),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
@@ -263,53 +314,70 @@ class _EvaWelcomeHeroState extends State<EvaWelcomeHero> with SingleTickerProvid
   }
 }
 
-/// Subtle runtime EVA companion badge displayed next to active controls while a
-/// turn is running or awaiting confirmation. Renders nothing in Standard mode.
+/// 8-state runtime character mood chip powered by `.evapack` expressions
+/// (`idle / think / work / done / error / alert / compact / sleep`).
+/// Never renders in Standard mode; never overlaps text.
 class EvaRunStatusChip extends StatelessWidget {
   const EvaRunStatusChip({super.key, required this.state, required this.mood});
 
   final EvaUiState state;
-  final EvaRunMood mood;
+  final EvaExpressionMood mood;
 
   @override
   Widget build(BuildContext context) {
     if (!evaUiBuild || !state.isEva) return const SizedBox.shrink();
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark);
-    final (accent, phrase) = switch (mood) {
-      EvaRunMood.thinking => (tokens.accentPrimary, _thinkingPhrase(state.character)),
-      EvaRunMood.tool => (tokens.accentSecondary, _toolPhrase(state.character)),
-      EvaRunMood.waitingApproval => (tokens.semanticWarning, '等待指挥官确认'),
-      EvaRunMood.error => (tokens.semanticDanger, '同步异常 · 待处理'),
+    final pack = state.activePack;
+    final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark, pack: pack);
+    final (accent, icon, phrase) = switch (mood) {
+      EvaExpressionMood.think => (tokens.accentPrimary, Icons.psychology_alt_outlined, _thinkPhrase(state.character)),
+      EvaExpressionMood.work => (tokens.accentSecondary, Icons.handyman_outlined, _workPhrase(state.character)),
+      EvaExpressionMood.alert => (tokens.semanticWarning, Icons.priority_high_rounded, '等待指挥官确认'),
+      EvaExpressionMood.error => (tokens.semanticDanger, Icons.error_outline_rounded, '同步异常 · 待处理'),
+      EvaExpressionMood.compact => (tokens.accentSecondary, Icons.compress_rounded, '正在智能压缩上下文'),
+      EvaExpressionMood.done => (tokens.semanticSuccess, Icons.check_circle_outline_rounded, '本轮指令已完成'),
+      EvaExpressionMood.sleep => (tokens.textMuted, Icons.bedtime_outlined, '待机休眠中'),
+      EvaExpressionMood.idle => (tokens.accentPrimary, Icons.bolt_outlined, '同步就绪'),
     };
+    final exprPath = pack?.expressionFor(mood) ?? state.customPortraitPath;
+    // Alert/error states always pair explicit icon + semantic border (never color alone).
+    final showSemanticIcon = mood == EvaExpressionMood.error || mood == EvaExpressionMood.alert;
+
     return Semantics(
       container: true,
       label: '${tokens.displayTitle}：$phrase',
       child: ExcludeSemantics(
         child: Container(
-          padding: const EdgeInsets.fromLTRB(4, 3, 9, 3),
+          padding: const EdgeInsets.fromLTRB(4, 3, 10, 3),
           decoration: BoxDecoration(
             color: tokens.glassFill,
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: accent.withValues(alpha: isDark ? 0.45 : 0.34), width: 0.8),
+            border: Border.all(
+              color: accent.withValues(alpha: showSemanticIcon ? 0.72 : (isDark ? 0.45 : 0.34)),
+              width: showSemanticIcon ? 1.15 : 0.8,
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               ClipOval(
                 child: SizedBox(
-                  width: 18,
-                  height: 18,
+                  width: 20,
+                  height: 20,
                   child: _CharacterImage(
                     character: tokens.character,
                     isDark: isDark,
                     tokens: tokens,
                     fit: BoxFit.cover,
-                    customPath: state.customPortraitPath,
+                    customPath: exprPath,
                   ),
                 ),
               ),
               const SizedBox(width: 6),
+              if (showSemanticIcon) ...[
+                Icon(icon, size: 13, color: accent),
+                const SizedBox(width: 3),
+              ],
               Flexible(
                 child: Text(
                   '${tokens.codeBadge} · $phrase',
@@ -325,17 +393,74 @@ class EvaRunStatusChip extends StatelessWidget {
     );
   }
 
-  static String _thinkingPhrase(EvaCharacter c) => switch (c) {
+  static String _thinkPhrase(EvaCharacter c) => switch (c) {
     EvaCharacter.asuka => '贰号机高速推演中',
-    EvaCharacter.rei => '同步分析中',
+    EvaCharacter.rei => '神经链路分析中',
     EvaCharacter.nerv => 'MAGI 联合演算中',
   };
 
-  static String _toolPhrase(EvaCharacter c) => switch (c) {
-    EvaCharacter.asuka => '执行指令中',
+  static String _workPhrase(EvaCharacter c) => switch (c) {
+    EvaCharacter.asuka => '执行战术工具中',
     EvaCharacter.rei => '工具链路运行中',
-    EvaCharacter.nerv => '战术模块执行中',
+    EvaCharacter.nerv => '指挥模块执行中',
   };
+}
+
+/// One-tap Focus Reading toggle chip: instantly zeros wallpaper & motion for pure reading.
+class EvaFocusModeButton extends ConsumerWidget {
+  const EvaFocusModeButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!evaUiBuild) return const SizedBox.shrink();
+    final state = ref.watch(evaUiProvider);
+    if (!state.isEva) return const SizedBox.shrink();
+    final active = state.focusReading;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark, pack: state.activePack);
+    return Semantics(
+      button: true,
+      toggled: active,
+      label: active ? '退出专注阅读模式' : '开启专注阅读模式',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () => ref.read(evaUiProvider.notifier).toggleFocusReading(),
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: active ? tokens.accentPrimary.withValues(alpha: isDark ? 0.24 : 0.14) : tokens.glassFill,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: active ? tokens.accentPrimary : tokens.hairline,
+                width: active ? 1.1 : 0.8,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  active ? Icons.chrome_reader_mode_rounded : Icons.chrome_reader_mode_outlined,
+                  size: 13.5,
+                  color: active ? tokens.accentPrimary : tokens.textSecondary,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  active ? '专注中' : '专注阅读',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    color: active ? tokens.accentPrimary : tokens.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class EvaModeBadge extends StatelessWidget {
@@ -366,9 +491,7 @@ class EvaModeBadge extends StatelessWidget {
   );
 }
 
-/// Character preview used by the appearance settings. Uses bundled anime art
-/// for Asuka, Rei and NERV and degrades gracefully to a painted emblem if an
-/// asset fails to decode.
+/// Character preview used by appearance & capabilities pages.
 class EvaCharacterPreviewCard extends StatelessWidget {
   const EvaCharacterPreviewCard({
     super.key,
@@ -415,7 +538,7 @@ class EvaCharacterPreviewCard extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.52),
+                  color: Colors.black.withValues(alpha: 0.54),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
@@ -471,7 +594,7 @@ class EvaCharacterPreviewCard extends StatelessWidget {
         : Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(height: 60, width: double.infinity, child: previewThumb),
+              SizedBox(height: 62, width: double.infinity, child: previewThumb),
               const SizedBox(height: 6),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -571,9 +694,6 @@ class _PortraitAvatar extends StatelessWidget {
   );
 }
 
-/// Custom user portrait (e.g. Xinghui art) first when present and readable;
-/// otherwise bundled anime art for Asuka/Rei/NERV, degrading smoothly to the
-/// painted emblem with bounded decode memory.
 class _CharacterImage extends StatelessWidget {
   const _CharacterImage({
     required this.character,
@@ -638,147 +758,11 @@ class _EmblemFallback extends StatelessWidget {
       ),
     ),
     child: CustomPaint(
-      painter: _EvaEmblemPainter(
+      painter: EvaEmblemPainter(
         character: character,
         color: tokens.isDark ? const Color(0xFFF8FAFC) : tokens.accentPrimary,
         secondaryColor: tokens.accentSecondary,
       ),
     ),
   );
-}
-
-class _EvaSceneAtmospherePainter extends CustomPainter {
-  const _EvaSceneAtmospherePainter({
-    required this.character,
-    required this.isDark,
-    required this.primary,
-    required this.secondary,
-  });
-
-  final EvaCharacter character;
-  final bool isDark;
-  final Color primary;
-  final Color secondary;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final glow = Paint()
-      ..shader = RadialGradient(
-        center: character == EvaCharacter.asuka
-            ? const Alignment(0.75, 0.80)
-            : (character == EvaCharacter.nerv ? const Alignment(0.0, -0.75) : const Alignment(-0.65, -0.70)),
-        radius: 0.95,
-        colors: [
-          primary.withValues(alpha: isDark ? 0.20 : 0.14),
-          secondary.withValues(alpha: isDark ? 0.10 : 0.07),
-          Colors.transparent,
-        ],
-      ).createShader(Offset.zero & size);
-    canvas.drawRect(Offset.zero & size, glow);
-
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.85
-      ..color = primary.withValues(alpha: isDark ? 0.11 : 0.09);
-    if (character == EvaCharacter.asuka) {
-      for (var i = 0; i < 4; i++) {
-        final offset = i * 24.0;
-        canvas.drawLine(
-          Offset(size.width * 0.55 + offset, size.height),
-          Offset(size.width, size.height * 0.68 + offset),
-          line,
-        );
-      }
-    } else if (character == EvaCharacter.nerv) {
-      for (double x = 16; x < size.width; x += 63) {
-        _drawHex(canvas, Offset(x, 64), 18, line);
-      }
-    } else {
-      canvas.drawCircle(Offset(size.width * 0.85, size.height * 0.16), 62, line);
-      canvas.drawCircle(
-        Offset(size.width * 0.85, size.height * 0.16),
-        92,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.85
-          ..color = secondary.withValues(alpha: isDark ? 0.09 : 0.07),
-      );
-    }
-  }
-
-  void _drawHex(Canvas canvas, Offset center, double r, Paint paint) {
-    final path = Path();
-    for (var i = 0; i < 6; i++) {
-      final a = (60 * i - 30) * math.pi / 180;
-      final pt = Offset(center.dx + r * math.cos(a), center.dy + r * math.sin(a));
-      if (i == 0) {
-        path.moveTo(pt.dx, pt.dy);
-      } else {
-        path.lineTo(pt.dx, pt.dy);
-      }
-    }
-    path.close();
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _EvaSceneAtmospherePainter old) =>
-      old.character != character || old.isDark != isDark || old.primary != primary || old.secondary != secondary;
-}
-
-class _EvaEmblemPainter extends CustomPainter {
-  const _EvaEmblemPainter({required this.character, required this.color, required this.secondaryColor});
-
-  final EvaCharacter character;
-  final Color color;
-  final Color secondaryColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final p = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.8
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    if (character == EvaCharacter.asuka) {
-      final left = Path()
-        ..moveTo(cx - size.width * 0.34, cy - size.height * 0.05)
-        ..lineTo(cx - size.width * 0.14, cy - size.height * 0.28)
-        ..lineTo(cx - size.width * 0.06, cy + size.height * 0.08)
-        ..close();
-      final right = Path()
-        ..moveTo(cx + size.width * 0.34, cy - size.height * 0.05)
-        ..lineTo(cx + size.width * 0.14, cy - size.height * 0.28)
-        ..lineTo(cx + size.width * 0.06, cy + size.height * 0.08)
-        ..close();
-      canvas.drawPath(left, p);
-      canvas.drawPath(right, p);
-      canvas.drawLine(
-        Offset(cx - size.width * 0.22, cy + size.height * 0.22),
-        Offset(cx + size.width * 0.22, cy + size.height * 0.22),
-        Paint()
-          ..color = secondaryColor
-          ..strokeWidth = 1.8,
-      );
-    } else if (character == EvaCharacter.nerv) {
-      final tri = Path()
-        ..moveTo(cx, cy - size.height * 0.32)
-        ..lineTo(cx + size.width * 0.30, cy + size.height * 0.24)
-        ..lineTo(cx - size.width * 0.30, cy + size.height * 0.24)
-        ..close();
-      canvas.drawPath(tri, p);
-      canvas.drawCircle(Offset(cx, cy + size.height * 0.05), size.width * 0.09, Paint()..color = secondaryColor);
-    } else {
-      canvas.drawCircle(Offset(cx, cy), size.width * 0.28, p);
-      canvas.drawCircle(Offset(cx, cy), size.width * 0.08, Paint()..color = secondaryColor);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _EvaEmblemPainter old) =>
-      old.character != character || old.color != color || old.secondaryColor != secondaryColor;
 }

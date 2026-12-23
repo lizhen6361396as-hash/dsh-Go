@@ -8,7 +8,7 @@ const FILE = join(homedir(), '.dsh-go', 'antigravity-guard.json');
 const CLASH_CACHE_MS = 5_000;
 const CREATE_WINDOW_MS = 60_000;
 const MAX_CREATES = 6;
-const MAX_CONCURRENT_AGY = 3;
+const MAX_CONCURRENT_AGY = 1;
 const FALLBACK_GROUPS = ['🤖AI服务', '🔰国外流量', '🚀 节点选择', 'Proxy', 'GLOBAL'];
 const DEFAULTS = {
   strictNetworkGuard: true,

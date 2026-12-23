@@ -23,7 +23,7 @@ import '../../state/commands_state.dart';
 import '../../state/composer_quote.dart';
 import '../../state/connection_state.dart';
 import '../../state/draft_store.dart';
-import '../../state/eva_ui_state.dart' show evaUiBuild, evaUiProvider;
+import '../../state/eva_ui_state.dart' show EvaExpressionMood, evaUiBuild, evaUiProvider;
 import '../../state/hosts_state.dart' show activeHostProvider, hostLabel;
 import '../../state/run_activity.dart';
 import '../../state/session_search.dart' show folderLabel;
@@ -829,13 +829,17 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final evaMood = evaState == null || !evaState.isEva
         ? null
         : view.error != null
-        ? EvaRunMood.error
+        ? EvaExpressionMood.error
         : approval != null || question != null
-        ? EvaRunMood.waitingApproval
+        ? EvaExpressionMood.alert
+        : activity?.kind == ActivityKind.compaction
+        ? EvaExpressionMood.compact
         : activity?.kind == ActivityKind.tool
-        ? EvaRunMood.tool
+        ? EvaExpressionMood.work
         : view.running
-        ? EvaRunMood.thinking
+        ? EvaExpressionMood.think
+        : view.session == null && view.saved != null
+        ? EvaExpressionMood.sleep
         : null;
 
     final scaffold = Scaffold(
@@ -975,12 +979,15 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
               duration: AppMotion.of(context, AppMotion.standard),
               curve: AppMotion.std,
               alignment: Alignment.bottomLeft,
-              child: evaState != null && evaMood != null && !typing
+              child: evaState != null && evaState.isEva && !typing && (evaMood != null || !empty)
                   ? Padding(
                       padding: const EdgeInsets.only(bottom: 6),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: EvaRunStatusChip(state: evaState, mood: evaMood),
+                      child: Row(
+                        children: [
+                          if (evaMood != null) Flexible(child: EvaRunStatusChip(state: evaState, mood: evaMood)),
+                          if (evaMood != null && !empty) const SizedBox(width: 8),
+                          if (!empty) const EvaFocusModeButton(),
+                        ],
                       ),
                     )
                   : const SizedBox(width: double.infinity),

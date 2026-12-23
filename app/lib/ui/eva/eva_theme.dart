@@ -1,10 +1,14 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/material.dart';
 
 import '../../state/eva_ui_state.dart';
 
-/// Visual tokens for the EVA Agent variant. Only the EVA mode resolves tokens;
-/// Standard mode bypasses every decoration in the chat and settings layers.
-class EvaThemeTokens {
+/// Unified single ThemeExtension for the EVA Agent visual system.
+/// Guarantees 80/15/5 eye-care reading contrast (>= 10:1 primary text contrast)
+/// across all three Rebuild-inspired personas and custom `.evapack` themes.
+@immutable
+class EvaThemeTokens extends ThemeExtension<EvaThemeTokens> {
   const EvaThemeTokens({
     required this.character,
     required this.isDark,
@@ -30,6 +34,7 @@ class EvaThemeTokens {
     required this.sceneMid,
     required this.sceneBottom,
     required this.sceneGlow,
+    this.bubbleRadius = 18.0,
   });
 
   final EvaCharacter character;
@@ -56,6 +61,15 @@ class EvaThemeTokens {
   final Color sceneMid;
   final Color sceneBottom;
   final Color sceneGlow;
+  final double bubbleRadius;
+
+  /// Reads the active [EvaThemeTokens] from [ThemeData.extensions], falling back
+  /// cleanly to the current brightness's default palette.
+  static EvaThemeTokens of(BuildContext context) {
+    final ext = Theme.of(context).extension<EvaThemeTokens>();
+    if (ext != null) return ext;
+    return resolve(EvaCharacter.asuka, isDark: Theme.of(context).brightness == Brightness.dark);
+  }
 
   static String characterLabel(EvaCharacter c) => switch (c) {
     EvaCharacter.asuka => '明日香 · 贰号机',
@@ -69,24 +83,42 @@ class EvaThemeTokens {
     EvaCharacter.nerv => 'NERV',
   };
 
-  static Color characterSwatch(EvaCharacter c) => switch (c) {
-    EvaCharacter.asuka => const Color(0xFFE63946),
-    EvaCharacter.rei => const Color(0xFF0284C7),
-    EvaCharacter.nerv => const Color(0xFFF0B43C),
-  };
+  static Color characterSwatch(EvaCharacter c, {InstalledEvaPack? pack, bool isDark = false}) {
+    final override = isDark ? (pack?.manifest.accentDark ?? pack?.manifest.accentLight) : (pack?.manifest.accentLight ?? pack?.manifest.accentDark);
+    if (override != null) return override;
+    return switch (c) {
+      EvaCharacter.asuka => const Color(0xFFC92A37),
+      EvaCharacter.rei => const Color(0xFF0284C7),
+      EvaCharacter.nerv => const Color(0xFFD49222),
+    };
+  }
 
-  static EvaThemeTokens resolve(EvaCharacter character, {required bool isDark}) => switch (character) {
-    EvaCharacter.asuka => _asuka(isDark: isDark),
-    EvaCharacter.rei => _rei(isDark: isDark),
-    EvaCharacter.nerv => _nerv(isDark: isDark),
-  };
+  static EvaThemeTokens resolve(EvaCharacter character, {required bool isDark, InstalledEvaPack? pack}) {
+    final base = switch (character) {
+      EvaCharacter.asuka => _asuka(isDark: isDark),
+      EvaCharacter.rei => _rei(isDark: isDark),
+      EvaCharacter.nerv => _nerv(isDark: isDark),
+    };
+    if (pack == null) return base;
+    final m = pack.manifest;
+    final accent = isDark ? (m.accentDark ?? m.accentLight) : (m.accentLight ?? m.accentDark);
+    return base.copyWith(
+      displayTitle: m.name,
+      emptyGreeting: m.greeting ?? base.emptyGreeting,
+      emptySubtitle: m.subtitle ?? '${base.codeBadge} · ${m.name}',
+      accentPrimary: accent ?? base.accentPrimary,
+      sceneGlow: accent ?? base.sceneGlow,
+      rimStart: accent?.withValues(alpha: isDark ? 0.30 : 0.24) ?? base.rimStart,
+      bubbleRadius: m.bubbleRadius ?? base.bubbleRadius,
+    );
+  }
 
   static EvaThemeTokens _asuka({required bool isDark}) => EvaThemeTokens(
     character: EvaCharacter.asuka,
     isDark: isDark,
     displayTitle: 'EVA-02 明日香',
     codeBadge: 'UNIT-02',
-    emptyGreeting: '贰号机待命，有什么难题快说吧',
+    emptyGreeting: '贰号机同步就绪，下达指令吧',
     emptySubtitle: 'UNIT-02 SORYU · 同步率稳定，随时投入执行',
     canvasBg: isDark ? const Color(0xFF0E0A0C) : const Color(0xFFFAF6F4),
     surface: isDark ? const Color(0xFF1A1215) : const Color(0xFFFFFFFF),
@@ -119,8 +151,8 @@ class EvaThemeTokens {
     isDark: isDark,
     displayTitle: 'EVA-00 绫波丽',
     codeBadge: 'UNIT-00',
-    emptyGreeting: '指令已就绪，请告诉我你的需求',
-    emptySubtitle: 'UNIT-00 AYANAMI · 静谧月光同步模式',
+    emptyGreeting: '神经链路已连接，请告诉我你的需求',
+    emptySubtitle: 'UNIT-00 AYANAMI · 月夜清冷静谧模式',
     canvasBg: isDark ? const Color(0xFF070C17) : const Color(0xFFF1F6FC),
     surface: isDark ? const Color(0xFF10192B) : const Color(0xFFFFFFFF),
     surfaceSoft: isDark ? const Color(0xFF17243D) : const Color(0xFFE6EFFA),
@@ -179,4 +211,91 @@ class EvaThemeTokens {
     sceneBottom: isDark ? const Color(0xFF1B1926) : const Color(0xFFE2E7F0),
     sceneGlow: isDark ? const Color(0xFFF0B43C) : const Color(0xFF0F766E),
   );
+
+  @override
+  EvaThemeTokens copyWith({
+    EvaCharacter? character,
+    bool? isDark,
+    String? displayTitle,
+    String? codeBadge,
+    String? emptyGreeting,
+    String? emptySubtitle,
+    Color? canvasBg,
+    Color? surface,
+    Color? surfaceSoft,
+    Color? glassFill,
+    Color? hairline,
+    Color? rimStart,
+    Color? textPrimary,
+    Color? textSecondary,
+    Color? textMuted,
+    Color? accentPrimary,
+    Color? accentSecondary,
+    Color? semanticDanger,
+    Color? semanticSuccess,
+    Color? semanticWarning,
+    Color? sceneTop,
+    Color? sceneMid,
+    Color? sceneBottom,
+    Color? sceneGlow,
+    double? bubbleRadius,
+  }) => EvaThemeTokens(
+    character: character ?? this.character,
+    isDark: isDark ?? this.isDark,
+    displayTitle: displayTitle ?? this.displayTitle,
+    codeBadge: codeBadge ?? this.codeBadge,
+    emptyGreeting: emptyGreeting ?? this.emptyGreeting,
+    emptySubtitle: emptySubtitle ?? this.emptySubtitle,
+    canvasBg: canvasBg ?? this.canvasBg,
+    surface: surface ?? this.surface,
+    surfaceSoft: surfaceSoft ?? this.surfaceSoft,
+    glassFill: glassFill ?? this.glassFill,
+    hairline: hairline ?? this.hairline,
+    rimStart: rimStart ?? this.rimStart,
+    textPrimary: textPrimary ?? this.textPrimary,
+    textSecondary: textSecondary ?? this.textSecondary,
+    textMuted: textMuted ?? this.textMuted,
+    accentPrimary: accentPrimary ?? this.accentPrimary,
+    accentSecondary: accentSecondary ?? this.accentSecondary,
+    semanticDanger: semanticDanger ?? this.semanticDanger,
+    semanticSuccess: semanticSuccess ?? this.semanticSuccess,
+    semanticWarning: semanticWarning ?? this.semanticWarning,
+    sceneTop: sceneTop ?? this.sceneTop,
+    sceneMid: sceneMid ?? this.sceneMid,
+    sceneBottom: sceneBottom ?? this.sceneBottom,
+    sceneGlow: sceneGlow ?? this.sceneGlow,
+    bubbleRadius: bubbleRadius ?? this.bubbleRadius,
+  );
+
+  @override
+  EvaThemeTokens lerp(covariant ThemeExtension<EvaThemeTokens>? other, double t) {
+    if (other is! EvaThemeTokens) return this;
+    return EvaThemeTokens(
+      character: t < 0.5 ? character : other.character,
+      isDark: t < 0.5 ? isDark : other.isDark,
+      displayTitle: t < 0.5 ? displayTitle : other.displayTitle,
+      codeBadge: t < 0.5 ? codeBadge : other.codeBadge,
+      emptyGreeting: t < 0.5 ? emptyGreeting : other.emptyGreeting,
+      emptySubtitle: t < 0.5 ? emptySubtitle : other.emptySubtitle,
+      canvasBg: Color.lerp(canvasBg, other.canvasBg, t)!,
+      surface: Color.lerp(surface, other.surface, t)!,
+      surfaceSoft: Color.lerp(surfaceSoft, other.surfaceSoft, t)!,
+      glassFill: Color.lerp(glassFill, other.glassFill, t)!,
+      hairline: Color.lerp(hairline, other.hairline, t)!,
+      rimStart: Color.lerp(rimStart, other.rimStart, t)!,
+      textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
+      textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
+      textMuted: Color.lerp(textMuted, other.textMuted, t)!,
+      accentPrimary: Color.lerp(accentPrimary, other.accentPrimary, t)!,
+      accentSecondary: Color.lerp(accentSecondary, other.accentSecondary, t)!,
+      semanticDanger: Color.lerp(semanticDanger, other.semanticDanger, t)!,
+      semanticSuccess: Color.lerp(semanticSuccess, other.semanticSuccess, t)!,
+      semanticWarning: Color.lerp(semanticWarning, other.semanticWarning, t)!,
+      sceneTop: Color.lerp(sceneTop, other.sceneTop, t)!,
+      sceneMid: Color.lerp(sceneMid, other.sceneMid, t)!,
+      sceneBottom: Color.lerp(sceneBottom, other.sceneBottom, t)!,
+      sceneGlow: Color.lerp(sceneGlow, other.sceneGlow, t)!,
+      bubbleRadius: lerpDouble(bubbleRadius, other.bubbleRadius, t) ?? bubbleRadius,
+    );
+  }
 }

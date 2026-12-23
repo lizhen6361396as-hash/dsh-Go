@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../desktop/platform.dart';
+import '../eva/eva_theme.dart';
 import 'accent.dart';
 import 'app_icons.dart';
 import 'ink_glow.dart';
@@ -42,6 +43,7 @@ ThemeData buildLightTheme({
   bool fluid = false,
   ThemePack? themePack,
   Map<String, String> loadedFonts = const {},
+  EvaThemeTokens? evaTokens,
 }) => _build(
   applyThemePackScheme(DshPalette.lightScheme(accent), themePack),
   applyThemePackColors(DshColors.forAccent(Brightness.light, accent), themePack, Brightness.light),
@@ -57,6 +59,7 @@ ThemeData buildLightTheme({
   fluid,
   themePack,
   loadedFonts,
+  evaTokens,
 );
 
 /// 深色主题。
@@ -68,6 +71,7 @@ ThemeData buildDarkTheme({
   bool fluid = false,
   ThemePack? themePack,
   Map<String, String> loadedFonts = const {},
+  EvaThemeTokens? evaTokens,
 }) => _build(
   applyThemePackScheme(DshPalette.darkScheme(accent), themePack),
   applyThemePackColors(DshColors.forAccent(Brightness.dark, accent), themePack, Brightness.dark),
@@ -83,6 +87,7 @@ ThemeData buildDarkTheme({
   fluid,
   themePack,
   loadedFonts,
+  evaTokens,
 );
 
 /// 边到边(edge-to-edge)的系统栏样式:状态栏、导航栏全透明,图标随明暗。
@@ -128,6 +133,7 @@ ThemeData _build(
   bool fluid, [
   ThemePack? themePack,
   Map<String, String> loadedFonts = const {},
+  EvaThemeTokens? evaTokens,
 ]) {
   // iOS 式水平推入,上一页左移变暗;系统预测返回与边缘右滑都跟手
   // (见 page_transitions.dart)。全平台同一套,二级页的观感只此一处。
@@ -177,7 +183,7 @@ ThemeData _build(
     // Tests run on a computer too and keep the phone's type unless they ask for the desktop.
     fontFamily: isDesktop ? AppType.desktopFamily(Platform.operatingSystem) : null,
     fontFamilyFallback: isDesktop ? AppType.desktopFallback(Platform.operatingSystem) : null,
-    extensions: [colors, surfaces, themeStyle],
+    extensions: [colors, surfaces, themeStyle, ?evaTokens],
     pageTransitionsTheme: transitions,
     visualDensity: VisualDensity.standard,
     // 水波保留但更含蓄。

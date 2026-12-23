@@ -210,7 +210,7 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
     final level = (_audit['level'] ?? 'warn').toString();
     final items = (_audit['items'] is List) ? (_audit['items'] as List) : const [];
     final running = _guard['runningAgy'] is num ? (_guard['runningAgy'] as num).toInt() : 0;
-    final cap = _guard['maxConcurrentAgy'] is num ? (_guard['maxConcurrentAgy'] as num).toInt() : 3;
+    final cap = _guard['maxConcurrentAgy'] is num ? (_guard['maxConcurrentAgy'] as num).toInt() : 1;
     final bannerText = _loading
         ? '正在执行 6 项风控红线实时自检…'
         : _error != null
@@ -303,19 +303,18 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final n in const [1, 2, 3])
-                    ChoiceChip(
-                      label: Text('$n 路'),
-                      selected: cap == n,
-                      onSelected: _busy ? null : (_) => unawaited(_updateGuard(concurrent: n)),
-                    ),
+                  ChoiceChip(
+                    label: const Text('1 路（合规单并发）'),
+                    selected: cap == 1,
+                    onSelected: _busy || cap == 1 ? null : (_) => unawaited(_updateGuard(concurrent: 1)),
+                  ),
                 ],
               ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
               child: Text(
-                'Antigravity 并发硬上限 3 路；同会话插话不额外占位。',
+                'Antigravity 合规硬上限已锁定 1 路单并发（防封号红线）；多路并发请交给 OpenCode / DeepSeek。',
                 style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ),

@@ -167,15 +167,32 @@ class ComposerTray extends StatelessWidget {
                   )
                 : FileCard(name: a.name, bytes: a.size, height: 56, tinted: true);
             final label = i < labels.length ? labels[i] : null;
+            final oversized =
+                (a.isImage && a.size > 15 * 1024 * 1024) || (!a.isImage && a.size > 150 * 1024 * 1024);
+            final sizeWarn = oversized
+                ? Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: DshColors.of(context).danger.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      '${(a.size / (1024 * 1024)).toStringAsFixed(1)}MB',
+                      textScaler: TextScaler.noScaling,
+                      style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: Colors.white),
+                    ),
+                  )
+                : null;
+            final overlayLabel = sizeWarn ?? label;
             return _Removable(
               onRemove: () => onRemove(a),
               label: l10n.chatRemoveAttachment(a.name),
-              child: label == null
+              child: overlayLabel == null
                   ? tile
                   : Stack(
                       children: [
                         tile,
-                        Positioned(left: 6, bottom: 6, child: label),
+                        Positioned(left: 6, bottom: 6, child: overlayLabel),
                       ],
                     ),
             );

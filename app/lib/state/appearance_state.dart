@@ -9,6 +9,8 @@ import '../l10n/l10n.dart';
 import '../themes/accent.dart';
 import '../themes/theme_library.dart';
 import '../themes/theme_pack.dart';
+import '../ui/eva/eva_theme.dart';
+import 'eva_ui_state.dart' show evaUiBuild, evaUiProvider;
 
 /// 配色从哪来。
 enum AccentSource {
@@ -272,6 +274,19 @@ final activeThemeFontsProvider = Provider<Map<String, String>>((ref) {
 final accentProvider = Provider<AppAccent>((ref) {
   final previewing = ref.watch(themePreviewOverrideProvider) != null;
   final s = ref.watch(appearanceProvider);
+  if (evaUiBuild && !previewing) {
+    final eva = ref.watch(evaUiProvider);
+    if (eva.isEva) {
+      final pack = eva.activePack;
+      final evaAccent = AppAccent.derive(
+        EvaThemeTokens.characterSwatch(eva.character, pack: pack),
+        id: 'eva_${pack?.id ?? eva.character.name}',
+        label: pack?.name ?? EvaThemeTokens.characterShortLabel(eva.character),
+      );
+      if (s.loaded) unawaited(_publishNotifyColor(evaAccent));
+      return evaAccent;
+    }
+  }
   final themePack = ref.watch(activeThemePackProvider);
   if (themePack != null) {
     final packAccent = AppAccent.fromThemePack(themePack);

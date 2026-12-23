@@ -11,6 +11,7 @@ import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/models_state.dart';
@@ -506,6 +507,8 @@ class _ModelSheet extends ConsumerStatefulWidget {
 }
 
 class _ModelSheetState extends ConsumerState<_ModelSheet> {
+  static const _recentKey = 'model_sheet.recent_v1';
+
   late ModelSelection? _selection = widget.current;
   late final Object _scope = ref.read(modelSelectionScopeProvider);
 
@@ -514,8 +517,36 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
   /// The channel being browsed; null follows the selected model's.
   String? _channel;
 
+  /// Up to 3 recently picked `provider\u0000modelId` keys for one-handed quick switching.
+  List<String> _recentKeys = const [];
+
   /// Closes the sheet once the effort thumb has landed.
   Timer? _close;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadRecent());
+  }
+
+  Future<void> _loadRecent() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_recentKey);
+      if (mounted && list != null && list.isNotEmpty) {
+        setState(() => _recentKeys = list.take(3).toList());
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _recordRecent(ModelInfo model) async {
+    final key = '${model.provider}\u0000${model.id}';
+    final next = [key, ..._recentKeys.where((k) => k != key)].take(3).toList();
+    if (mounted) setState(() => _recentKeys = next);
+    try {
+      await (await SharedPreferences.getInstance()).setStringList(_recentKey, next);
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -539,6 +570,7 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
       _selection = next;
       _channel = model.provider;
     });
+    unawaited(_recordRecent(model));
     if (!widget.confirmSelection) widget.onSelected(next);
   }
 
@@ -661,11 +693,44 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
     final efforts = selected?.efforts ?? const <ReasoningEffort>[];
     final quick = AppMotion.of(context, AppMotion.quick);
     const inset = SheetTitleBar.inset;
+    final allModels = <String, ModelInfo>{
+      for (final g in groups)
+        for (final m in g.models) '${m.provider}\u0000${m.id}': m,
+    };
+    final recentModels = [
+      for (final k in _recentKeys)
+        if (allModels[k] case final m?) m,
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (allModels.length > 3 && recentModels.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(inset, 0, inset, 12),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '最近',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(color: DshColors.of(context).textTertiary),
+                ),
+                for (final m in recentModels)
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    label: Text(shortModelName(m.name), style: const TextStyle(fontSize: 12)),
+                    side: selected != null && _cardKey(m) == _cardKey(selected)
+                        ? BorderSide(color: Theme.of(context).colorScheme.primary, width: 1.1)
+                        : null,
+                    onPressed: readOnly ? null : () => _pickModel(m),
+                  ),
+              ],
+            ),
+          ),
         if (groups.length > 1)
           Padding(
             padding: const EdgeInsets.only(top: 4, bottom: 16),
@@ -693,7 +758,7 @@ class _ModelSheetState extends ConsumerState<_ModelSheet> {
                       value: model,
                       key: _cardKey(model),
                       name: shortModelName(model.name),
-                      description: model.description?.trim(),
+                      description: _modelDescriptionWithBadges(model),
                     ),
                 ],
                 selected: selected == null ? null : _cardKey(selected),
@@ -878,6 +943,31 @@ class _ChannelChip extends StatelessWidget {
 }
 
 Key _cardKey(ModelInfo model) => ValueKey('${model.provider}\u0000${model.id}');
+
+/// Concise capability & cost tier tags blended cleanly into the model card subtitle.
+String? _modelDescriptionWithBadges(ModelInfo model) {
+  final lower = '${model.id} ${model.name}'.toLowerCase();
+  final tags = <String>[];
+  if (lower.contains('free') || lower.contains(':free')) {
+    tags.add('免费');
+  } else if (lower.contains('flash') || lower.contains('mini') || lower.contains('lite') || lower.contains('haiku')) {
+    tags.add('低价');
+  } else if (lower.contains('pro') ||
+      lower.contains('opus') ||
+      lower.contains('ultra') ||
+      lower.contains('neon') ||
+      lower.contains('astra') ||
+      lower.contains('max')) {
+    tags.add('旗舰');
+  }
+  if (model.efforts.length >= 2 || lower.contains('reason') || lower.contains('r1') || lower.contains('think')) {
+    tags.add('推理');
+  }
+  final desc = model.description?.trim();
+  if (tags.isEmpty) return desc;
+  final prefix = tags.join('·');
+  return desc == null || desc.isEmpty ? prefix : '$prefix · $desc';
+}
 
 /// One card of a [ModelCardGrid]: [name] as shown, [description] its one line.
 typedef ModelCardEntry<T> = ({T value, Key key, String name, String? description});
