@@ -43,7 +43,7 @@ class EvaUiState {
   /// Active tab in the 3-Tab EVA liquid-glass navigation shell.
   final EvaShellTab activeTab;
 
-  /// Optional single-image portrait override (gallery / Xinghui quick import).
+  /// Optional single-image local portrait override from gallery.
   final String? customPortraitPath;
 
   /// Optional active `.evapack` ID (null = built-in mature Rebuild themes).

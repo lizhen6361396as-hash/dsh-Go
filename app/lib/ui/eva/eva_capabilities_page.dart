@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../eva/eva_cost_router.dart';
+import '../../eva/eva_memory_store.dart';
 import '../../state/eva_ui_state.dart';
+import '../../state/models_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
+import '../chat/model_sheet.dart' show shortModelName;
 import '../common/brief_notice.dart';
 import '../features/all_features_page.dart';
 import '../features/schedules_page.dart';
@@ -19,13 +22,15 @@ import '../settings/appearance/appearance_page.dart';
 import '../settings/personalization_page.dart';
 import '../settings/settings_screen.dart';
 import '../workspace/workspaces_page.dart';
+import 'eva_memory_page.dart';
+import 'eva_router_page.dart';
 import 'eva_theme.dart';
 import 'eva_visuals.dart';
 
 /// Top-level Tab 3 「能力」page in EVA 3-Tab shell.
-/// Implements the blueprint's 4 crisp liquid-glass capability cards with direct
-/// access to DSH Go 2.1.0's real memory, phone automation, workspaces/models,
-/// Antigravity risk guard, and Xinghui `.evapack` studio.
+/// Implements the blueprint's 4 crisp liquid-glass capability cards with full
+/// P2 local FTS5 memory/KB, phone automation, workspaces/models/cost routing,
+/// Antigravity risk guard, and offline EVA visual themes.
 class EvaCapabilitiesPage extends ConsumerStatefulWidget {
   const EvaCapabilitiesPage({super.key});
 
@@ -48,7 +53,7 @@ class _EvaCapabilitiesPageState extends ConsumerState<EvaCapabilitiesPage> {
       final res = await ref.read(evaUiProvider.notifier).importEvaPack();
       if (!mounted || res.cancelled) return;
       if (res.ok && res.pack != null) {
-        messenger?.showBriefNotice('已装载 .evapack：${res.pack!.name}');
+        messenger?.showBriefNotice('已装载主题包：${res.pack!.name}');
       } else if (res.error != null) {
         messenger?.showBriefNotice(res.error!);
       }
@@ -57,15 +62,13 @@ class _EvaCapabilitiesPageState extends ConsumerState<EvaCapabilitiesPage> {
     }
   }
 
-  Future<void> _copyPrompt(EvaCharacter character) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    await Clipboard.setData(ClipboardData(text: EvaPackRepository.xinghuiPromptTemplate(character)));
-    if (mounted) messenger?.showBriefNotice('已复制星绘 .evapack 画风与打包规范');
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(evaUiProvider);
+    final mem = ref.watch(evaMemoryProvider);
+    final router = ref.watch(evaCostRouterProvider);
+    final catalog = ref.watch(currentModelCatalogProvider);
+    final t0Model = pickBestT0Model(catalog, pinnedKey: router.pinnedT0Key);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark, pack: state.activePack);
     final topPad = MediaQuery.paddingOf(context).top;
@@ -138,16 +141,17 @@ class _EvaCapabilitiesPageState extends ConsumerState<EvaCapabilitiesPage> {
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
                 sliver: SliverList.list(
                   children: [
-                    // Card 1: Memory & Knowledge Base
+                    // Card 1: Local Transparent 3-Layer Memory & SQLite FTS5 KB
                     _CapabilityCard(
                       tokens: tokens,
                       icon: Icons.psychology_outlined,
-                      tag: 'MEMORY',
-                      title: '记忆与知识库',
-                      subtitle: '管理个人画像、长期记忆偏好与常用对话设定，透明可查可删',
+                      tag: mem.fts5Enabled ? 'MEMORY · FTS5' : 'MEMORY · SQLITE',
+                      title: '透明记忆与本地知识库',
+                      subtitle:
+                          '本地三层记忆（画像/情景/技能）+ 毫秒级 FTS5 文档检索 · 当前已索引 ${mem.totalCount} 条，对话自动关联、随时可查可删',
                       actions: [
-                        _CapAction('个性化与记忆', Icons.badge_outlined, () => _open(const PersonalizationPage())),
-                        _CapAction('全部设置', Icons.tune_outlined, () => _open(const SettingsScreen())),
+                        _CapAction('记忆与知识库', Icons.search_rounded, () => _open(const EvaMemoryPage())),
+                        _CapAction('个性化偏好', Icons.badge_outlined, () => _open(const PersonalizationPage())),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -157,7 +161,7 @@ class _EvaCapabilitiesPageState extends ConsumerState<EvaCapabilitiesPage> {
                       icon: Icons.smartphone_outlined,
                       tag: 'AUTOMATION',
                       title: '手机技能与自动化',
-                      subtitle: '手机操控权限自检、录制回放技能、Agent 技能库与定时自动化',
+                      subtitle: '手机操控权限自检、录制回放技能、Agent 技能库与定时自动化任务',
                       actions: [
                         _CapAction('手机操控', Icons.touch_app_outlined, () => _open(const PhoneControlScreen())),
                         _CapAction('手机技能', Icons.bolt_outlined, () => _open(const PhoneSkillsPage())),
@@ -169,30 +173,33 @@ class _EvaCapabilitiesPageState extends ConsumerState<EvaCapabilitiesPage> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    // Card 3: Workspaces, Models & Antigravity Risk Guard
+                    // Card 3: Workspaces, Models, Cost Routing & Antigravity Risk Guard
                     _CapabilityCard(
                       tokens: tokens,
                       icon: Icons.hub_outlined,
-                      tag: 'MODELS & GUARD',
-                      title: '工作区、模型渠道与守护中心',
-                      subtitle: '项目工作区、多后端模型与 Key、Antigravity 红线门禁（1 路合规单并发）与手动配额',
+                      tag: 'MODELS · ROUTING · GUARD',
+                      title: '工作区、成本路由与守护中心',
+                      subtitle: router.enabled && t0Model != null
+                          ? 'T0 省流路由已就绪（${shortModelName(t0Model.name)}）· Antigravity 红线门禁与配额守护'
+                          : '项目工作区、多后端模型与成本路由、Antigravity 红线门禁与手动配额查询',
                       actions: [
                         _CapAction('工作区', Icons.folder_outlined, () => _open(const WorkspacesPage())),
                         _CapAction('模型渠道', Icons.model_training_outlined, () => _open(const ProvidersPage())),
+                        _CapAction('成本路由', Icons.route_outlined, () => _open(const EvaRouterPage())),
                         _CapAction('风控红线', Icons.shield_outlined, () => _open(const AntigravityRiskGuardPage())),
                         _CapAction('查配额', Icons.speed_outlined, () => _open(const AntigravityQuotaPage())),
                       ],
                     ),
                     const SizedBox(height: 12),
-                    // Card 4: Theme Packs & Xinghui .evapack Workshop
+                    // Card 4: EVA Visual Themes & Local Theme Packs
                     _CapabilityCard(
                       tokens: tokens,
-                      icon: Icons.auto_awesome_outlined,
-                      tag: 'EVAPACK STUDIO',
-                      title: '主题包与星绘 .evapack 素材工坊',
+                      icon: Icons.palette_outlined,
+                      tag: 'EVA VISUAL',
+                      title: 'EVA 视觉主题与本地主题包',
                       subtitle: state.activePack != null
                           ? '当前装载：${state.activePack!.name}（${state.activePack!.assetSummary}）'
-                          : '内置明日香 / 绫波丽 / NERV 三套主题，支持一键导入星绘 .evapack（<= 8 MB）或切回标准 UI',
+                          : '内置明日香 / 绫波丽 / NERV 三套全色板主题，支持导入本地 .evapack 或一键切回标准 UI',
                       footer: Padding(
                         padding: const EdgeInsets.only(top: 10),
                         child: Row(
@@ -217,12 +224,7 @@ class _EvaCapabilitiesPageState extends ConsumerState<EvaCapabilitiesPage> {
                           Icons.inventory_2_outlined,
                           _importing ? null : () => unawaited(_importPack()),
                         ),
-                        _CapAction(
-                          '复制星绘规范',
-                          Icons.content_copy_outlined,
-                          () => unawaited(_copyPrompt(state.character)),
-                        ),
-                        _CapAction('外观与图标', Icons.palette_outlined, () => _open(const AppearancePage())),
+                        _CapAction('外观与图标', Icons.tune_outlined, () => _open(const AppearancePage())),
                         _CapAction(
                           '切回标准 UI',
                           Icons.layers_clear_outlined,

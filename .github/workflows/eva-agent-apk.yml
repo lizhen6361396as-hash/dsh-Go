@@ -79,6 +79,7 @@ jobs:
             lib/update/update_config.dart
           flutter test \
             test/eva/eva_pack_test.dart \
+            test/eva/eva_memory_and_router_test.dart \
             test/update/mirror_config_test.dart \
             test/update/update_launch_check_test.dart \
             test/update/update_state_test.dart
@@ -228,7 +229,7 @@ jobs:
               sys.exit(v.returncode)
           assert "Verifies" in v.stdout, "APK signature does not report Verifies"
           assert "CN=Android Debug" not in v.stdout, "refusing Android Debug certificate"
-          digests = [m.lower() for m in re.findall(r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", v.stdout)]
+          digests = sorted({m.lower() for m in re.findall(r"(?:Signer #\d+|V\d+(?:\.\d+)?\s+Signer:)\s+certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", v.stdout)})
           assert len(digests) == 1, f"expected 1 signer digest, got {digests}"
           assert digests[0] == expected, f"signer digest mismatch: {digests[0]} != {expected}"
 

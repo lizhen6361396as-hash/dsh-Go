@@ -17,6 +17,8 @@ import '../engine/file_sharing_actions.dart';
 import '../engine/root_maintenance_banner.dart';
 import '../../diagnostics/app_error_log.dart';
 import '../../desktop/platform.dart';
+import '../../eva/eva_cost_router.dart';
+import '../../eva/eva_memory_store.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../remote/computer/computer_link.dart' show ComputerLink;
@@ -67,6 +69,7 @@ import '../common/brief_notice.dart';
 import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
 import '../common/ui_trace.dart';
+import '../eva/eva_memory_page.dart';
 import '../eva/eva_theme.dart';
 import '../eva/eva_visuals.dart';
 import '../common/smooth_size.dart';
@@ -1681,6 +1684,72 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     unawaited(_showModelSheet());
   }
 
+  /// Transparent memory recall sheet: inspect matched local FTS5 memories,
+  /// optionally inject into current draft, or jump to manage/delete them.
+  void _showRecalledMemories(List<EvaMemoryEntry> hits) {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text('已关联 ${hits.length} 条本地透明记忆', style: Theme.of(ctx).textTheme.titleMedium),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EvaMemoryPage())));
+                      },
+                      child: const Text('管理记忆'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: hits.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (_, i) {
+                      final m = hits[i];
+                      return ListTile(
+                        dense: true,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        tileColor: Theme.of(ctx).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                        title: Text('[${m.layer.label}] ${m.title}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(m.content, maxLines: 2, overflow: TextOverflow.ellipsis),
+                        trailing: IconButton(
+                          tooltip: '注入当前提问',
+                          icon: const Icon(Icons.add_comment_outlined, size: 18),
+                          onPressed: () {
+                            final prefix = '【参考记忆：${m.title}】${m.content}\n\n';
+                            final current = _input.text;
+                            if (!current.contains(m.title)) {
+                              _input.text = '$prefix$current';
+                              _input.selection = TextSelection.collapsed(offset: _input.text.length);
+                            }
+                            Navigator.of(ctx).pop();
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Where a model picked in a sheet opened now goes: the conversation open
   /// now (with none, the next new chat), on this host. The sheet can outlive
   /// that — the conversation deleted on the host while the catalog is read
@@ -2029,6 +2098,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
       generate: readOnly ? null : generate,
       risk: !pillsBesideStrip,
     );
+    final evaRouter = evaUiBuild ? ref.watch(evaCostRouterProvider) : null;
+    final evaMemCount = evaUiBuild ? ref.watch(evaMemoryProvider.select((m) => m.totalCount)) : 0;
+    final showCompactChip =
+        evaUiBuild &&
+        evaRouter != null &&
+        evaRouter.enabled &&
+        evaRouter.autoCompactPrompt &&
+        sessionId != null &&
+        !readOnly &&
+        connected &&
+        !running &&
+        contextFraction != null &&
+        contextFraction >= evaRouter.compactThreshold;
     final evaTokens = evaState != null && evaState.isEva
         ? EvaThemeTokens.resolve(
             evaState.character,
@@ -2366,15 +2448,56 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                     duration: AppMotion.of(context, AppMotion.standard),
                     curve: AppMotion.std,
                     alignment: Alignment.bottomLeft,
-                    child: evaState != null && evaState.isEva && !typing && (evaMood != null || (sessionId != null && !idleBlank))
+                    child:
+                        evaState != null &&
+                            evaState.isEva &&
+                            !typing &&
+                            (evaMood != null || (sessionId != null && !idleBlank) || showCompactChip || evaMemCount > 0)
                         ? Padding(
                             padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              children: [
-                                if (evaMood != null) Flexible(child: EvaRunStatusChip(state: evaState, mood: evaMood)),
-                                if (evaMood != null && sessionId != null && !idleBlank) const SizedBox(width: 8),
-                                if (sessionId != null && !idleBlank) const EvaFocusModeButton(),
-                              ],
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (evaMood != null) ...[
+                                    EvaRunStatusChip(state: evaState, mood: evaMood),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  if (sessionId != null && !idleBlank) ...[
+                                    const EvaFocusModeButton(),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  if (showCompactChip) ...[
+                                    _EvaInlinePill(
+                                      icon: Icons.compress_rounded,
+                                      label: '上下文 ${(contextFraction * 100).round()}% · 一键压缩',
+                                      accent: evaTokens?.semanticWarning ?? Theme.of(context).colorScheme.primary,
+                                      onTap: () {
+                                        unawaited(ref.read(evaCostRouterProvider.notifier).recordSavedCall());
+                                        unawaited(ref.read(chatProvider(sessionId).notifier).runCommand('/compact'));
+                                      },
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  if (evaMemCount > 0)
+                                    ValueListenableBuilder<TextEditingValue>(
+                                      valueListenable: _input,
+                                      builder: (ctx, val, _) {
+                                        final hits = ref
+                                            .read(evaMemoryProvider.notifier)
+                                            .matchSync(val.text, limit: 4);
+                                        if (hits.isEmpty) return const SizedBox.shrink();
+                                        return _EvaInlinePill(
+                                          icon: Icons.psychology_alt_outlined,
+                                          label: '已关联 ${hits.length} 条记忆',
+                                          accent: evaTokens?.accentPrimary ?? Theme.of(context).colorScheme.primary,
+                                          onTap: () => _showRecalledMemories(hits),
+                                        );
+                                      },
+                                    ),
+                                ],
+                              ),
                             ),
                           )
                         : const SizedBox(width: double.infinity),
@@ -2805,4 +2928,49 @@ class _SendToolbarIntent {
   final String text;
   final List<DraftAttachment> drafts;
   final String? quote;
+}
+
+class _EvaInlinePill extends StatelessWidget {
+  const _EvaInlinePill({
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: isDark ? 0.22 : 0.12),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: accent.withValues(alpha: isDark ? 0.52 : 0.36), width: 0.9),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13.5, color: accent),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: accent),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -18,8 +17,8 @@ Future<Directory> _evaPortraitDirectory() async {
 }
 
 /// Appearance → EVA Agent section. Provides EVA/Standard dual-mode switch,
-/// 3 built-in Rebuild personas, `.evapack` offline Xinghui importer, single
-/// portrait override, Focus Reading toggle, and eye-care/motion controls.
+/// 3 built-in Rebuild personas, local `.evapack` theme archive importer,
+/// single custom portrait override, Focus Reading toggle, and eye-care controls.
 class EvaAppearanceSection extends ConsumerStatefulWidget {
   const EvaAppearanceSection({super.key});
 
@@ -39,19 +38,13 @@ class _EvaAppearanceSectionState extends ConsumerState<EvaAppearanceSection> {
       final result = await ref.read(evaUiProvider.notifier).importEvaPack();
       if (!mounted || result.cancelled) return;
       if (result.ok && result.pack != null) {
-        messenger?.showBriefNotice('已装载 .evapack：${result.pack!.name}（${result.pack!.assetSummary}）');
+        messenger?.showBriefNotice('已装载主题包：${result.pack!.name}（${result.pack!.assetSummary}）');
       } else if (result.error != null) {
         messenger?.showBriefNotice(result.error!);
       }
     } finally {
       if (mounted) setState(() => _importingPack = false);
     }
-  }
-
-  Future<void> _copyXinghuiSpec(EvaCharacter character) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    await Clipboard.setData(ClipboardData(text: EvaPackRepository.xinghuiPromptTemplate(character)));
-    if (mounted) messenger?.showBriefNotice('已复制星绘 .evapack 制作提示词与清单规范');
   }
 
   Future<void> _pickCustomPortrait() async {
@@ -104,7 +97,7 @@ class _EvaAppearanceSectionState extends ConsumerState<EvaAppearanceSection> {
         if (f.existsSync()) await f.delete();
       } catch (_) {}
     }
-    if (mounted) messenger?.showBriefNotice('已恢复内置角色动漫立绘');
+    if (mounted) messenger?.showBriefNotice('已恢复内置角色立绘');
   }
 
   @override
@@ -193,20 +186,14 @@ class _EvaAppearanceSectionState extends ConsumerState<EvaAppearanceSection> {
             ],
           ),
           SettingsSection(
-            title: '星绘 .evapack 动漫素材工坊',
+            title: '本地主题包（.evapack）',
             children: [
               SettingsTile(
                 icon: Icons.inventory_2_outlined,
-                title: '导入 .evapack 主题包',
+                title: '导入本地 .evapack 主题包',
                 subtitle: '支持昼夜场景、欢迎立绘、8 态情绪差分与自定义色板（单包 <= 8 MB）',
                 value: Text(_importingPack ? '解包中…' : '选择文件'),
                 onTap: _importingPack ? null : () => unawaited(_importEvaPack()),
-              ),
-              SettingsTile(
-                icon: Icons.content_copy_outlined,
-                title: '复制星绘统一画风提示词与规范',
-                subtitle: '一键复制当前角色的星绘出图安全区规范与 manifest.json 模板',
-                onTap: () => unawaited(_copyXinghuiSpec(state.character)),
               ),
               for (final pack in state.installedPacks)
                 SettingsTile(
@@ -234,11 +221,11 @@ class _EvaAppearanceSectionState extends ConsumerState<EvaAppearanceSection> {
                 onChanged: (v) => unawaited(controller.setShowPortrait(v)),
               ),
               SettingsTile(
-                icon: Icons.auto_awesome_outlined,
-                title: '单张自定义立绘快速替换',
+                icon: Icons.photo_library_outlined,
+                title: '自定义立绘图片',
                 subtitle: state.hasCustomPortrait
-                    ? '已启用本地动漫立绘，可随时更换或恢复内置'
-                    : '从相册挑选一张星绘生成图快速覆盖头像与欢迎立绘',
+                    ? '已启用本地立绘，可随时更换或恢复内置'
+                    : '从相册挑选一张本地图片覆盖欢迎立绘与状态头像',
                 value: Text(_importingPortrait ? '导入中…' : (state.hasCustomPortrait ? '已自定义' : '内置立绘')),
                 onTap: _importingPortrait ? null : () => unawaited(_pickCustomPortrait()),
               ),
@@ -246,7 +233,7 @@ class _EvaAppearanceSectionState extends ConsumerState<EvaAppearanceSection> {
                 SettingsTile(
                   icon: Icons.restore_outlined,
                   title: '恢复内置角色立绘',
-                  subtitle: '切换回明日香 / 绫波丽 / NERV 内置成熟动漫立绘',
+                  subtitle: '切换回明日香 / 绫波丽 / NERV 内置立绘',
                   onTap: () => unawaited(_clearCustomPortrait()),
                 ),
               SettingsSwitchTile(
