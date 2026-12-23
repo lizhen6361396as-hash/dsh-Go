@@ -8,6 +8,9 @@ name: EVA Agent APK (artifact only)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "eva/**"
 
 permissions:
   contents: read
