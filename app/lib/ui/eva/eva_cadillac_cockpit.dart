@@ -63,10 +63,14 @@ class EvaCadillacCockpit extends StatefulWidget {
 }
 
 class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _ctrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 5200),
+    duration: const Duration(milliseconds: 2100),
+  );
+  late final AnimationController _bootCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 950),
   );
   bool _appActive = true;
   bool _tickerEnabled = true;
@@ -75,6 +79,12 @@ class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.eva.effectiveEnableMotion) {
+      _bootCtrl.forward();
+      _ctrl.repeat();
+    } else {
+      _bootCtrl.value = 1.0;
+    }
   }
 
   @override
@@ -97,18 +107,22 @@ class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
   }
 
   void _syncTicker() {
-    final disableAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final run = widget.eva.effectiveEnableMotion && _appActive && _tickerEnabled && !disableAnim;
+    // Respect explicit user `120Hz 动态仪表` toggle + background/off-tab 0 FPS guard;
+    // do NOT allow DSH Go's auto `performance.reduceMotion` probe to silently freeze the dashboard!
+    final run = widget.eva.effectiveEnableMotion && _appActive && _tickerEnabled;
     if (run) {
       if (!_ctrl.isAnimating) _ctrl.repeat();
-    } else if (_ctrl.isAnimating) {
-      _ctrl.stop(canceled: false);
+      if (_bootCtrl.value < 1.0 && !_bootCtrl.isAnimating) _bootCtrl.forward();
+    } else {
+      if (_ctrl.isAnimating) _ctrl.stop(canceled: false);
+      if (_bootCtrl.isAnimating) _bootCtrl.stop(canceled: false);
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _bootCtrl.dispose();
     _ctrl.dispose();
     super.dispose();
   }
@@ -213,15 +227,22 @@ class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
 
                       // 2) Hero Cadillac 9K OLED 270° Radial Tachometer Dial + Live Sweeping Needle
                       AnimatedBuilder(
-                        animation: _ctrl,
+                        animation: Listenable.merge([_ctrl, _bootCtrl]),
                         builder: (context, child) {
                           final phase = _ctrl.value;
-                          final syncVal = widget.connected
-                              ? (98.4 + 0.78 * math.sin(phase * 2 * math.pi - 0.5))
-                              : 0.0;
-                          final normNeedle = widget.connected
-                              ? (0.72 + 0.19 * (0.5 + 0.5 * math.sin(phase * 2 * math.pi - 0.5)))
-                              : 0.22;
+                          final wave = math.sin(phase * 2 * math.pi - 0.5);
+                          final liveSync = widget.connected ? (98.4 + 0.78 * wave) : (88.4 + 4.2 * wave);
+                          final liveNeedle = widget.connected
+                              ? (0.68 + 0.25 * (0.5 + 0.5 * wave))
+                              : (0.54 + 0.28 * (0.5 + 0.5 * wave));
+                          // Cadillac ignition sweep on open: 0 -> MAX redline -> settle into live rhythm!
+                          final bt = _bootCtrl.value;
+                          final normNeedle = bt < 1.0
+                              ? (bt < 0.55
+                                    ? Curves.easeOutCubic.transform(bt / 0.55) * 0.96
+                                    : 0.96 + (liveNeedle - 0.96) * Curves.easeInOutCubic.transform((bt - 0.55) / 0.45))
+                              : liveNeedle;
+                          final displaySync = bt < 1.0 ? (liveSync * Curves.easeOutCubic.transform(bt)) : liveSync;
                           return RepaintBoundary(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -287,7 +308,7 @@ class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
                                                 textBaseline: TextBaseline.alphabetic,
                                                 children: [
                                                   Text(
-                                                    widget.connected ? syncVal.toStringAsFixed(1) : 'WAIT',
+                                                    displaySync.toStringAsFixed(1),
                                                     style: const TextStyle(
                                                       fontFamily: 'JetBrainsMono',
                                                       fontSize: 32,
@@ -297,18 +318,16 @@ class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
                                                       fontFeatures: [FontFeature.tabularFigures()],
                                                     ),
                                                   ),
-                                                  if (widget.connected) ...[
-                                                    const SizedBox(width: 4),
-                                                    const Text(
-                                                      '%',
-                                                      style: TextStyle(
-                                                        fontFamily: 'JetBrainsMono',
-                                                        fontSize: 15,
-                                                        fontWeight: FontWeight.w700,
-                                                        color: Color(0xFFF8A838),
-                                                      ),
+                                                  const SizedBox(width: 4),
+                                                  const Text(
+                                                    '%',
+                                                    style: TextStyle(
+                                                      fontFamily: 'JetBrainsMono',
+                                                      fontSize: 15,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: Color(0xFFF8A838),
                                                     ),
-                                                  ],
+                                                  ),
                                                 ],
                                               ),
                                               const SizedBox(height: 3),
@@ -326,7 +345,7 @@ class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
                                                     ),
                                                   ),
                                                   Text(
-                                                    widget.connected ? '同步穩定' : '點擊啟動核心',
+                                                    widget.connected ? '同步穩定' : '待命自檢 · 點擊啟動',
                                                     style: const TextStyle(
                                                       fontFamily: 'EvaMatisse',
                                                       fontSize: 11.2,

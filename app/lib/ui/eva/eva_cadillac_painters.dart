@@ -474,7 +474,9 @@ class EvaCadillacHorizonPanel extends StatelessWidget {
           ),
           SizedBox(
             height: 66,
-            child: CustomPaint(painter: _SuperCruiseHorizonPainter(phase: phase)),
+            child: ClipRect(
+              child: CustomPaint(painter: _SuperCruiseHorizonPainter(phase: phase)),
+            ),
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
@@ -564,18 +566,20 @@ class _SuperCruiseHorizonPainter extends CustomPainter {
         ..color = const Color(0xFFFCB64A).withValues(alpha: 0.92),
     );
 
+    // Advancing 3D perspective horizontal distance scanlines (2x smooth road velocity!)
     const rows = 6;
+    final roadPhase = (phase * 2.0) % 1.0;
     for (int r = 0; r < rows; r++) {
-      final t = ((r + phase) % rows) / rows;
+      final t = ((r + roadPhase) % rows) / rows;
       final depth = t * t;
       final y = horizonY + depth * (h - horizonY);
       canvas.drawLine(
         Offset(0, y),
         Offset(w, y),
         Paint()
-          ..strokeWidth = 0.85
+          ..strokeWidth = 0.95
           ..color = Color.lerp(const Color(0xFF8C6838), const Color(0xFFF29836), depth)!
-              .withValues(alpha: 0.22 + 0.65 * depth),
+              .withValues(alpha: 0.25 + 0.70 * depth),
       );
     }
 
@@ -588,8 +592,8 @@ class _SuperCruiseHorizonPainter extends CustomPainter {
           Offset(topX, horizonY),
           Offset(botX, h),
           Paint()
-            ..color = const Color(0xFF52BAFF).withValues(alpha: 0.45)
-            ..strokeWidth = 4.0
+            ..color = const Color(0xFF52BAFF).withValues(alpha: 0.48)
+            ..strokeWidth = 4.2
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
         );
         canvas.drawLine(
@@ -597,20 +601,20 @@ class _SuperCruiseHorizonPainter extends CustomPainter {
           Offset(botX, h),
           Paint()
             ..color = const Color(0xFF8AD4FF)
-            ..strokeWidth = 1.4,
+            ..strokeWidth = 1.5,
         );
       } else if (lo == 0.0) {
         for (int d = 0; d < 4; d++) {
-          final td0 = ((d + phase) % 4) / 4.0;
-          final td1 = math.min(1.0, td0 + 0.14);
+          final td0 = ((d + roadPhase * 2.0) % 4) / 4.0;
+          final td1 = math.min(1.0, td0 + 0.16);
           final ya = horizonY + math.pow(td0, 1.8) * (h - horizonY);
           final yb = horizonY + math.pow(td1, 1.8) * (h - horizonY);
           canvas.drawLine(
             Offset(cx, ya),
             Offset(cx, yb),
             Paint()
-              ..color = const Color(0xFFFCC65C).withValues(alpha: 0.35 + 0.65 * td0)
-              ..strokeWidth = 1.5,
+              ..color = const Color(0xFFFCC65C).withValues(alpha: 0.40 + 0.60 * td0)
+              ..strokeWidth = 1.7,
           );
         }
       } else {

@@ -215,8 +215,7 @@ class _EvaHiveHexCanvasState extends State<EvaHiveHexCanvas>
 
   void _syncAnimation() {
     final busy = widget.model.cells.values.any((c) => c.busy);
-    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    final shouldRun = widget.enableMotion && busy && _tickerEnabled && _appActive && !reduceMotion;
+    final shouldRun = widget.enableMotion && busy && _tickerEnabled && _appActive;
     if (shouldRun) {
       if (!_anim.isAnimating) _anim.repeat();
     } else if (_anim.isAnimating) {
