@@ -217,7 +217,7 @@ class _NervCommandDarkHome extends StatelessWidget {
                                   crossAxisAlignment: CrossAxisAlignment.center,
                                   children: [
                                     Text(
-                                      '指令终端',
+                                      '指令終端',
                                       style: TextStyle(
                                         fontFamily: 'EvaMatisse',
                                         fontSize: 36,
@@ -268,7 +268,7 @@ class _NervCommandDarkHome extends StatelessWidget {
 
                       // 2) Panel 1: Velon 2K Glowing 3D Wireframe Terrain + Live 120Hz Radar Scan-Beam + Live Telemetry
                       EvaAnimatedTerrainPanel(
-                        syncLabel: connected ? 'SYNC 98.4% // 神经同步波形' : 'SYNC WAIT // 点击启动本机核心',
+                        syncLabel: connected ? 'SYNC 98.4% // 神經同步波形' : 'SYNC WAIT // 點擊啟動本機核心',
                         online: connected,
                         enableMotion: motion,
                         height: 152,
@@ -278,7 +278,7 @@ class _NervCommandDarkHome extends StatelessWidget {
 
                       // 3) Panel 2: Octagonal Glowing CRT Frame + Live Shimmering 9-Segment Energy Bar
                       EvaAnimatedEnergyPanel(
-                        title: 'AGY $runningAgy/2 · 并发安全',
+                        title: 'AGY $runningAgy/2 · 並發安全',
                         tag: 'CLASH GUARD',
                         fraction: agyRatio,
                         borderColor: tokens.accentSecondary,
@@ -289,7 +289,7 @@ class _NervCommandDarkHome extends StatelessWidget {
 
                       // 4) Panel 3: Velon 2K Glowing MAGI 4-Hex Core + 3 Signal Bars + Live Breathing Pulse
                       EvaAnimatedTriadPanel(
-                        title: hivePending > 0 ? 'NERV 指挥部 · $hivePending 项待拍板' : 'NERV 指挥部 · MAGI 蜂巢待命',
+                        title: hivePending > 0 ? 'NERV 指揮部 · $hivePending 項待拍板' : 'NERV 指揮部 · MAGI 蜂巢待命',
                         alert: hivePending > 0,
                         enableMotion: motion,
                         height: 144,
@@ -300,8 +300,8 @@ class _NervCommandDarkHome extends StatelessWidget {
                       // 5) Crisp Numbered Octagonal Entry 01 & 02 matching `_ref_phone1_zoom.jpg`
                       _DarkCommandEntryTile(
                         number: '01',
-                        title: '终端对话',
-                        subtitle: totalSingleChats > 0 ? '与指挥系统进行对话 · 共 $totalSingleChats 条单聊' : '与指挥系统进行对话',
+                        title: '終端對話',
+                        subtitle: totalSingleChats > 0 ? '與指揮系統進行對話 · 共 $totalSingleChats 條單聊' : '與指揮系統進行對話',
                         numberColor: tokens.accentPrimary,
                         tokens: tokens,
                         onTap: onOpenChats,
@@ -309,8 +309,8 @@ class _NervCommandDarkHome extends StatelessWidget {
                       const SizedBox(height: 11),
                       _DarkCommandEntryTile(
                         number: '02',
-                        title: '作战核心',
-                        subtitle: '$coresCount 路作战核心 · 查看作战状态与方案',
+                        title: '作戰核心',
+                        subtitle: '$coresCount 路作戰核心 · 查看作戰狀態與方案',
                         numberColor: const Color(0xFFE6E8EE),
                         tokens: tokens,
                         onTap: onOpenCores,

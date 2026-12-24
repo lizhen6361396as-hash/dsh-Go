@@ -141,7 +141,7 @@ class EvaSingleChatHeader extends StatelessWidget {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            '终端对话',
+                            '終端對話',
                             style: TextStyle(
                               fontFamily: 'EvaMatisse',
                               fontSize: compactMode ? 23 : 27,

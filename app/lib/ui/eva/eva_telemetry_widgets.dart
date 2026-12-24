@@ -208,7 +208,7 @@ class EvaAnimatedTerrainPanel extends StatelessWidget {
                     builder: (_, t) {
                       final liveRate = (98.2 + t * 0.5).toStringAsFixed(1);
                       final displayLabel = online && syncLabel.startsWith('SYNC 98.4%')
-                          ? 'SYNC $liveRate% // 神经同步波形'
+                          ? 'SYNC $liveRate% // 神經同步波形'
                           : syncLabel;
                       return Row(
                         children: [

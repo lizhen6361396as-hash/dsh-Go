@@ -39,7 +39,7 @@ class EvaBottomChamferBar extends StatelessWidget {
           Expanded(
             child: _SlantedDockTab(
               number: '01',
-              label: '对话',
+              label: '對話',
               active: activeIndex == 0,
               badge: chatPending,
               tokens: tokens,
@@ -67,7 +67,7 @@ class EvaBottomChamferBar extends StatelessWidget {
           Expanded(
             child: _SlantedDockTab(
               number: '02',
-              label: '指挥部',
+              label: '指揮部',
               active: activeIndex == 1,
               badge: hivePending,
               tokens: tokens,

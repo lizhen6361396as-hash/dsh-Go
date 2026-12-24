@@ -104,7 +104,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                         children: [
                           Flexible(
                             child: Text(
-                              tokens.hiveTitle(standard: eva.isStandard),
+                              eva.isStandard ? '多模型協作' : 'NERV 指揮部',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -122,7 +122,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'MAGI SYSTEM // ${agentCells.length} 节点 · $busyCount 协作中 · AGY 硬锁 1 路',
+                        'MAGI SYSTEM // ${agentCells.length} 節點 · $busyCount 協作中 · AGY 硬鎖 1 路',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -348,7 +348,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                 Expanded(
                   child: _TemplatePill(
                     icon: Icons.architecture_rounded,
-                    label: '方案评审',
+                    label: '方案評審',
                     pal: pal,
                     onTap: () => unawaited(
                       _createRoom(
@@ -361,7 +361,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                 Expanded(
                   child: _TemplatePill(
                     icon: Icons.code_rounded,
-                    label: '编码审查',
+                    label: '編碼審查',
                     pal: pal,
                     onTap: () => unawaited(
                       _createRoom(
@@ -374,7 +374,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                 Expanded(
                   child: _TemplatePill(
                     icon: Icons.compare_arrows_rounded,
-                    label: '独答对比',
+                    label: '獨答對比',
                     pal: pal,
                     onTap: () => unawaited(
                       _createRoom(

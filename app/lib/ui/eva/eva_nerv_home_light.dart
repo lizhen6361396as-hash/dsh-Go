@@ -230,7 +230,7 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
                                       const Text(
-                                        '终端对话',
+                                        '終端對話',
                                         style: TextStyle(
                                           fontFamily: 'EvaMatisse',
                                           fontSize: 36,
@@ -254,8 +254,8 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                                   const SizedBox(height: 4),
                                   Text(
                                     totalSingleChats > 0
-                                        ? '与指挥系统进行对话 · 共 $totalSingleChats 条单聊'
-                                        : (connected ? '与指挥系统进行对话' : '与指挥系统进行对话 · 引擎待命中'),
+                                        ? '與指揮系統進行對話 · 共 $totalSingleChats 條單聊'
+                                        : (connected ? '與指揮系統進行對話' : '與指揮系統進行對話 · 引擎待命中'),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -285,8 +285,8 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                     Expanded(
                       child: _LightArchiveCell(
                         number: '02',
-                        title: '作战核心',
-                        subtitle: '$coresCount 路模型核心\n查看作战状态与方案',
+                        title: '作戰核心',
+                        subtitle: '$coresCount 路模型核心\n查看作戰狀態與方案',
                         tokens: tokens,
                         onTap: onOpenCores,
                       ),
@@ -298,8 +298,8 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                     Expanded(
                       child: _LightArchiveCell(
                         number: '03',
-                        title: 'NERV 指挥部',
-                        subtitle: hivePending > 0 ? '$hivePending 项协作待拍板\n进入多模型指挥部' : '多模型并行协作\n获取更多权限与情报',
+                        title: 'NERV 指揮部',
+                        subtitle: hivePending > 0 ? '$hivePending 項協作待拍板\n進入多模型指揮部' : '多模型並行協作\n獲取更多權限與情報',
                         badge: hivePending,
                         tokens: tokens,
                         onTap: onOpenHive,
@@ -482,17 +482,17 @@ class EvaHomeMicroRail extends StatelessWidget {
           Container(width: 2.2, height: 14, color: tokens.accentPrimary),
           const SizedBox(width: 16),
         ],
-        item('记忆库', onMemory),
+        item('記憶庫', onMemory),
         Text(
           showHazardPrefix ? '·' : '|',
           style: TextStyle(color: tokens.textMuted, fontWeight: FontWeight.w700),
         ),
-        item('风控守护', onGuard),
+        item('風控守護', onGuard),
         Text(
           showHazardPrefix ? '·' : '|',
           style: TextStyle(color: tokens.textMuted, fontWeight: FontWeight.w700),
         ),
-        item('设置', onSettings),
+        item('設置', onSettings),
       ],
     );
   }
