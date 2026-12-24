@@ -38,18 +38,19 @@ void main() {
   });
 
   group('EvaThemeTokens', () {
-    test('resolves all three personas and supports ThemeExtension lerp', () {
-      final asuka = EvaThemeTokens.resolve(EvaCharacter.asuka, isDark: true);
-      final rei = EvaThemeTokens.resolve(EvaCharacter.rei, isDark: true);
-      final nerv = EvaThemeTokens.resolve(EvaCharacter.nerv, isDark: false);
+    test('resolves unified NERV ARCHIVE light and NERV COMMAND dark tokens with lerp', () {
+      final light = EvaThemeTokens.resolve(EvaCharacter.asuka, isDark: false);
+      final dark = EvaThemeTokens.resolve(EvaCharacter.asuka, isDark: true);
 
-      expect(asuka.codeBadge, 'UNIT-02');
-      expect(rei.codeBadge, 'UNIT-00');
-      expect(nerv.codeBadge, 'MAGI · 03');
+      expect(light.codeBadge, '02×00');
+      expect(light.displayTitle, 'NERV // ARCHIVE');
+      expect(dark.codeBadge, '02×00');
+      expect(dark.displayTitle, 'NERV // COMMAND');
 
-      final mid = asuka.lerp(rei, 0.5);
-      expect(mid.character, EvaCharacter.rei);
-      expect(mid.accentPrimary, isNot(equals(asuka.accentPrimary)));
+      final mid = light.lerp(dark, 0.5);
+      expect(mid.isDark, isTrue);
+      expect(mid.canvasBg, isNot(equals(light.canvasBg)));
+      expect(mid.accentPrimary, isNot(equals(light.accentPrimary)));
     });
   });
 }
