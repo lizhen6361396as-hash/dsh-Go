@@ -18,7 +18,7 @@ import '../theme/theme.dart' show dshSystemOverlay;
 import 'eva_console_widgets.dart';
 import 'eva_telemetry_widgets.dart';
 import 'eva_theme.dart';
-import 'eva_visuals.dart' show evaBackgroundImageProvider;
+import 'eva_visuals.dart' show evaHeroBannerProvider;
 
 /// Streamlined NERV EVA Agent first-install onboarding flow:
 /// - Zero DSH Go whale splash, anti-piracy channels notice, slim wizard, or forced API key wall.
@@ -136,43 +136,50 @@ class _EvaOnboardingFlowState extends ConsumerState<EvaOnboardingFlow> {
   Widget _buildWelcome(BuildContext context, EvaUiState eva, EvaThemeTokens tokens) {
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
-    final heroH = (MediaQuery.sizeOf(context).height * 0.36).clamp(210.0, 310.0);
+    final screenH = MediaQuery.sizeOf(context).height;
+    final heroH = (screenH * 0.44).clamp(280.0, 410.0);
+    final (heroImg, heroAlign) = evaHeroBannerProvider(eva, isDark: tokens.isDark, cacheWidth: 1080);
 
     return SizedBox.expand(
       key: const ValueKey('eva-onboarding-welcome'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Top paired Light/Dark gallery artwork hero
+          // Top paired Light/Dark gallery artwork hero — zero clipped heads!
           SizedBox(
-            height: topPad + heroH,
+            height: heroH,
             child: Stack(
               fit: StackFit.expand,
               children: [
                 Image(
-                  image: evaBackgroundImageProvider(eva, isDark: tokens.isDark, cacheWidth: 960),
+                  image: heroImg,
                   fit: BoxFit.cover,
-                  alignment: const Alignment(0, -0.22),
+                  alignment: heroAlign,
                   gaplessPlayback: true,
                   errorBuilder: (_, _, _) => ColoredBox(color: tokens.canvasBg),
                 ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        tokens.canvasBg.withValues(alpha: 0.55),
-                        Colors.transparent,
-                        tokens.canvasBg,
-                      ],
-                      stops: const [0.0, 0.48, 1.0],
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: topPad + 44,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          tokens.canvasBg.withValues(alpha: 0.92),
+                          tokens.canvasBg.withValues(alpha: 0.40),
+                          Colors.transparent,
+                        ],
+                      ),
                     ),
                   ),
                 ),
                 Positioned(
                   left: 20,
-                  top: topPad + 14,
+                  top: topPad + 8,
                   child: Row(
                     children: [
                       Text(
@@ -185,7 +192,7 @@ class _EvaOnboardingFlowState extends ConsumerState<EvaOnboardingFlow> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      EvaHazardStripe(width: 28, height: 9, color: tokens.accentPrimary),
+                      EvaHazardStripe(width: 26, height: 9, color: tokens.accentPrimary),
                     ],
                   ),
                 ),
@@ -194,77 +201,87 @@ class _EvaOnboardingFlowState extends ConsumerState<EvaOnboardingFlow> {
           ),
 
           Expanded(
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(20, 6, 20, bottomPad + 20),
-              children: [
-                Text(
-                  'EVA AGENT',
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.2,
-                    height: 1.05,
-                    color: tokens.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '独立个人多作战核心智能体 · NERV 指挥部 · 本地记忆与手机技能',
-                  style: TextStyle(fontSize: 12.6, height: 1.45, color: tokens.textSecondary),
-                ),
-                const SizedBox(height: 16),
-                Container(height: 1.5, color: tokens.accentPrimary),
-                const SizedBox(height: 14),
-                _FeatureLine(
-                  code: '01',
-                  title: '统一终端对话',
-                  desc: 'DeepSeek / Antigravity / Claude / Codex / OpenCode 单聊汇合一处，按图标直观区分',
-                  tokens: tokens,
-                ),
-                const SizedBox(height: 10),
-                _FeatureLine(
-                  code: '02',
-                  title: 'NERV 指挥部强隔断',
-                  desc: '多模型并行评审、编码审查与拍板决策独立分区，绝不污染单聊列表',
-                  tokens: tokens,
-                ),
-                const SizedBox(height: 10),
-                _FeatureLine(
-                  code: '03',
-                  title: '风控护栏与系统昼夜自适应',
-                  desc: 'Clash 门禁与并发保护；随系统自动切换白红画廊与暗曜石控制台',
-                  tokens: tokens,
-                ),
-                const SizedBox(height: 22),
-
-                SizedBox(
-                  height: 50,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: tokens.accentPrimary,
-                      foregroundColor: Colors.white,
-                      shape: const RoundedRectangleBorder(),
-                      textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: 0.4),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 14, 20, bottomPad + 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'EVA AGENT',
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.2,
+                      height: 1.05,
+                      color: tokens.textPrimary,
                     ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    '独立个人多作战核心智能体 · NERV 指挥部 · 本地记忆与手机技能',
+                    style: TextStyle(fontSize: 12.2, height: 1.4, color: tokens.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(height: 1.5, color: tokens.accentPrimary),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        children: [
+                          _FeatureLine(
+                            code: '01',
+                            title: '统一终端对话',
+                            desc: 'DeepSeek / Antigravity / Claude / Codex / OpenCode 单聊汇合一处，按图标直观区分',
+                            tokens: tokens,
+                          ),
+                          const SizedBox(height: 10),
+                          _FeatureLine(
+                            code: '02',
+                            title: 'NERV 指挥部强隔断',
+                            desc: '多模型并行评审、编码审查与拍板决策独立分区，绝不污染单聊列表',
+                            tokens: tokens,
+                          ),
+                          const SizedBox(height: 10),
+                          _FeatureLine(
+                            code: '03',
+                            title: '风控护栏与系统昼夜自适应',
+                            desc: 'Clash 门禁与并发保护；随系统自动切换白红画廊与暗曜石控制台',
+                            tokens: tokens,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 50,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: tokens.accentPrimary,
+                        foregroundColor: Colors.white,
+                        shape: const RoundedRectangleBorder(),
+                        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: 0.4),
+                      ),
+                      onPressed: () {
+                        Feel.tick();
+                        widget.onStartLocal();
+                      },
+                      child: const Text('部署本机核心并配置权限'),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  TextButton(
                     onPressed: () {
                       Feel.tick();
-                      widget.onStartLocal();
+                      widget.onRemote();
                     },
-                    child: const Text('部署本机核心并配置权限'),
+                    child: Text(
+                      '暂不安装本机运行环境，改连远程主机',
+                      style: TextStyle(fontSize: 12.2, color: tokens.textSecondary),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () {
-                    Feel.tick();
-                    widget.onRemote();
-                  },
-                  child: Text(
-                    '暂不安装本机运行环境，改连远程主机',
-                    style: TextStyle(fontSize: 12.4, color: tokens.textSecondary),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

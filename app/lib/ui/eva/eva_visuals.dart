@@ -15,14 +15,40 @@ export 'eva_character_card.dart' show EvaCharacterPreviewCard;
 const _duoAvatarAsset = 'assets/eva/asuka-avatar.jpg';
 const evaGalleryLightBgAsset = 'assets/eva/nerv-archive-light-bg.jpg';
 const evaGalleryDarkBgAsset = 'assets/eva/nerv-command-dark-bg.jpg';
+const evaGalleryLightHeroAsset = 'assets/eva/nerv-archive-hero-banner.jpg';
+const evaGalleryDarkHeroAsset = 'assets/eva/nerv-command-hero-banner.jpg';
 const evaBeachLightBgAsset = 'assets/eva/asuka-wallpaper-light.jpg';
 const evaBeachDarkBgAsset = 'assets/eva/asuka-wallpaper-dark.jpg';
 
-/// Resolves the active built-in Light or Dark paired artwork path for the chosen preset.
+/// Resolves the active built-in Light or Dark paired full-screen wallpaper asset.
 String evaBundledBgAsset(EvaUiState state, {required bool isDark}) => switch (state.bgPreset) {
   EvaBgPreset.gallery => isDark ? evaGalleryDarkBgAsset : evaGalleryLightBgAsset,
   EvaBgPreset.beach => isDark ? evaBeachDarkBgAsset : evaBeachLightBgAsset,
 };
+
+/// Resolves the top-padded zero-clip hero banner image for Home & Welcome headers.
+/// Returns `(provider, alignment)` so both default gallery banners and custom/beach photos
+/// keep Asuka & Rei's full heads safely below the status bar and Dynamic Island.
+(ImageProvider, Alignment) evaHeroBannerProvider(EvaUiState state, {required bool isDark, int cacheWidth = 1080}) {
+  final custom = state.customBgFor(isDark: isDark);
+  if (custom != null && custom.isNotEmpty) {
+    final f = File(custom);
+    if (f.existsSync()) return (ResizeImage(FileImage(f), width: cacheWidth), const Alignment(0, -0.72));
+  }
+  final packWp = state.activePack?.wallpaperFor(isDark: isDark);
+  if (packWp != null && packWp.isNotEmpty) {
+    final f = File(packWp);
+    if (f.existsSync()) return (ResizeImage(FileImage(f), width: cacheWidth), const Alignment(0, -0.72));
+  }
+  if (state.bgPreset == EvaBgPreset.gallery) {
+    final asset = isDark ? evaGalleryDarkHeroAsset : evaGalleryLightHeroAsset;
+    return (ResizeImage(AssetImage(asset), width: cacheWidth), Alignment.bottomCenter);
+  }
+  return (
+    ResizeImage(AssetImage(isDark ? evaBeachDarkBgAsset : evaBeachLightBgAsset), width: cacheWidth),
+    const Alignment(0, -0.72),
+  );
+}
 
 /// Resolves the active background [ImageProvider] for Light or Dark mode:
 /// custom Light/Dark photo > active `.evapack` wallpaper > built-in paired gallery/beach artwork.

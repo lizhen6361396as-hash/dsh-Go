@@ -85,9 +85,11 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                 Text(
                   '02',
                   style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    height: 1.0,
+                    fontFamily: 'serif',
+                    fontSize: 34,
+                    fontWeight: FontWeight.w700,
+                    height: 0.92,
+                    letterSpacing: -0.8,
                     color: tokens.accentPrimary,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),

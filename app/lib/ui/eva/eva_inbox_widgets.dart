@@ -145,9 +145,11 @@ class EvaSingleChatHeader extends StatelessWidget {
                   Text(
                     '01',
                     style: TextStyle(
-                      fontSize: compactMode ? 24 : 28,
-                      fontWeight: FontWeight.w900,
-                      height: 1.0,
+                      fontFamily: 'serif',
+                      fontSize: compactMode ? 28 : 34,
+                      fontWeight: FontWeight.w700,
+                      height: 0.92,
+                      letterSpacing: -0.8,
                       color: tokens.accentPrimary,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
