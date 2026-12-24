@@ -616,7 +616,10 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                 skipTraversal: true,
                 onKeyEvent: fullscreen ? null : widget.onKeyEvent,
                 child: VoicePressTarget(
-                  onStart: holdTarget && !fullscreen ? () => _startVoice(hold: true) : null,
+                  // In EVA Agent build, never hijack long-press on the text field so native
+                  // Paste / Clipboard / Select All menus always work on an empty composer.
+                  // Users can still tap or hold the right-side microphone button for voice input.
+                  onStart: !evaUiBuild && holdTarget && !fullscreen ? () => _startVoice(hold: true) : null,
                   onEnd: (interrupted) => voice?.releaseHold(interrupted: interrupted),
                   child: TextField(
                     groupId: widget.groupId,
