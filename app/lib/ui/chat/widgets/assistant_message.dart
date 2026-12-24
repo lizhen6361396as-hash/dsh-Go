@@ -13,9 +13,8 @@ import '../../../l10n/l10n.dart';
 import '../../../performance/refresh_rate.dart';
 import '../../../speech/read_aloud.dart';
 import '../../../state/eva_ui_state.dart' show evaUiBuild, evaUiProvider;
-import '../../eva/eva_liquid_glass.dart';
+import '../../eva/eva_liquid_glass.dart' show EvaModelBrandIcon;
 import '../../eva/eva_theme.dart';
-import '../../eva/eva_visuals.dart' show evaAvatarImageProvider;
 import '../../speech/speech_ui.dart';
 import '../../common/expand_reveal.dart';
 import '../../common/typing_indicator.dart';
@@ -298,6 +297,8 @@ class _AssistantMessageState extends State<AssistantMessage> {
         builder: (ctx, ref, _) {
           final eva = ref.watch(evaUiProvider);
           final resolved = tokens ?? EvaThemeTokens.resolve(eva.character, isDark: isDark, pack: eva.activePack);
+          final modelName = (widget.item.model?.trim().isNotEmpty ?? false) ? widget.item.model!.trim() : 'DeepSeek';
+          final fill = resolved.surface.withValues(alpha: eva.bubbleOpacity.clamp(0.76, 0.96));
           return RepaintBoundary(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -307,53 +308,41 @@ class _AssistantMessageState extends State<AssistantMessage> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (eva.isEva)
-                        Container(
-                          width: 22,
-                          height: 22,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: resolved.accentPrimary.withValues(alpha: 0.65), width: 1.1),
-                          ),
-                          child: ClipOval(
-                            child: Image(
-                              image: evaAvatarImageProvider(eva),
-                              fit: BoxFit.cover,
-                              alignment: Alignment.topCenter,
-                              gaplessPlayback: true,
-                            ),
-                          ),
-                        )
-                      else
-                        EvaModelBrandIcon(kind: widget.item.model ?? 'deepseek', size: 20, isDark: isDark),
+                      EvaModelBrandIcon(kind: modelName, size: 16, showBg: false, isDark: isDark),
                       const SizedBox(width: 6),
                       Text(
-                        eva.isEva ? resolved.displayTitle : (widget.item.model ?? 'AI 助手'),
+                        modelName,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 11.2,
                           fontWeight: FontWeight.w700,
                           color: resolved.textSecondary,
                         ),
                       ),
-                      if (eva.isEva && (widget.item.model?.isNotEmpty ?? false)) ...[
-                        const SizedBox(width: 6),
-                        EvaModelBrandIcon(kind: widget.item.model!, size: 15, showBg: false, isDark: isDark),
-                      ],
                     ],
                   ),
                 ),
                 SizedBox(
                   width: double.infinity,
-                  child: EvaLiquidBubble(
-                    isDark: isDark,
-                    opacity: eva.bubbleOpacity,
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(6),
-                      topRight: Radius.circular(18),
-                      bottomLeft: Radius.circular(18),
-                      bottomRight: Radius.circular(18),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+                    decoration: BoxDecoration(
+                      color: fill,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(2),
+                        topRight: Radius.circular(8),
+                        bottomLeft: Radius.circular(8),
+                        bottomRight: Radius.circular(8),
+                      ),
+                      border: Border(
+                        left: BorderSide(
+                          color: resolved.accentPrimary.withValues(alpha: isDark ? 0.70 : 0.65),
+                          width: 2.0,
+                        ),
+                        top: BorderSide(color: resolved.hairline, width: 0.65),
+                        right: BorderSide(color: resolved.hairline, width: 0.65),
+                        bottom: BorderSide(color: resolved.hairline, width: 0.65),
+                      ),
                     ),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                     child: child,
                   ),
                 ),

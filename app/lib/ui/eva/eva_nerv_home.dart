@@ -188,12 +188,12 @@ class _NervCommandDarkHome extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Paired Dark-Mode Obsidian Eclipse Artwork blended subtly behind the console
+          // Paired Dark-Mode Obsidian Eclipse Artwork kept ultra-restrained behind console
           if (eva.effectiveShowScene)
             Positioned.fill(
               child: IgnorePointer(
                 child: Opacity(
-                  opacity: (eva.wallpaperOpacity * 0.42).clamp(0.14, 0.48),
+                  opacity: (eva.wallpaperOpacity * 0.18).clamp(0.06, 0.22),
                   child: Image(
                     image: evaBackgroundImageProvider(eva, isDark: true, cacheWidth: 720),
                     fit: BoxFit.cover,

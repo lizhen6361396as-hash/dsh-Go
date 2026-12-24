@@ -19,7 +19,6 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/eva_ui_state.dart' show evaUiBuild;
 import '../common/expand_reveal.dart';
-import '../eva/eva_liquid_glass.dart';
 import '../eva/eva_theme.dart';
 import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
@@ -874,13 +873,17 @@ class _ComposerGlass extends StatelessWidget {
     if (evaUiBuild && themeStyle.pack == null) {
       final isDark = Theme.of(context).brightness == Brightness.dark;
       final evaTokens = Theme.of(context).extension<EvaThemeTokens>();
+      final bg = (evaTokens?.surface ?? (isDark ? const Color(0xFF13161E) : Colors.white)).withValues(alpha: 0.96);
+      final line = evaTokens?.hairline ?? (isDark ? Colors.white.withValues(alpha: 0.12) : Colors.black12);
       return AnimatedBuilder(
         animation: open,
-        builder: (context, child) => EvaLiquidGlass(
-          isDark: isDark,
-          tint: evaTokens?.glassFill,
-          borderRadius: BorderRadius.lerp(closedRadius, openedRadius, open.value) ?? closedRadius,
-          child: child!,
+        builder: (context, child) => Container(
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: line, width: 0.9),
+          ),
+          child: child,
         ),
         child: child,
       );

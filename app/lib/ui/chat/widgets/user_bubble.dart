@@ -156,20 +156,13 @@ class UserBubble extends StatelessWidget {
     // opens the menu.
     final Decoration bubbleDecoration = evaTokens != null
         ? BoxDecoration(
-            gradient: evaTokens.userBubbleGradient,
+            color: evaTokens.accentPrimary,
             borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(18),
-              topRight: Radius.circular(18),
-              bottomLeft: Radius.circular(18),
-              bottomRight: Radius.circular(6),
+              topLeft: Radius.circular(10),
+              topRight: Radius.circular(10),
+              bottomLeft: Radius.circular(10),
+              bottomRight: Radius.circular(3),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: evaTokens.accentPrimary.withValues(alpha: evaTokens.isDark ? 0.28 : 0.22),
-                blurRadius: 12,
-                offset: const Offset(0, 3),
-              ),
-            ],
           )
         : themeStyle.pack == null
         ? ShapeDecoration(color: surfaces.userBubble, shape: AppShape.bubble)

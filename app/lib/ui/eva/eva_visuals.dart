@@ -72,11 +72,11 @@ class EvaSceneBackdrop extends ConsumerWidget {
     final pack = state.activePack;
     final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark, pack: pack);
     final userWp = state.wallpaperOpacity.clamp(0.25, 1.0);
-    // Eye-care contrast law: maintain clean reading veil once messages arrive.
+    // Eye-care contrast law: maintain crisp ultra-clean reading veil once messages arrive.
     final veil = dimmed
-        ? (isDark ? (0.48 + (1.0 - userWp) * 0.30) : (0.52 + (1.0 - userWp) * 0.30)).clamp(0.46, 0.84)
-        : (isDark ? 0.30 : 0.24);
-    final wpOpacity = dimmed ? (userWp * (isDark ? 0.62 : 0.50)).clamp(0.18, 0.70) : (userWp * 0.88).clamp(0.36, 0.92);
+        ? (isDark ? (0.64 + (1.0 - userWp) * 0.24) : (0.66 + (1.0 - userWp) * 0.24)).clamp(0.62, 0.90)
+        : (isDark ? 0.36 : 0.28);
+    final wpOpacity = dimmed ? (userWp * (isDark ? 0.45 : 0.36)).clamp(0.14, 0.50) : (userWp * 0.86).clamp(0.36, 0.90);
 
     return ExcludeSemantics(
       child: IgnorePointer(
@@ -294,48 +294,34 @@ class EvaRunStatusChip extends StatelessWidget {
       EvaExpressionMood.sleep => (tokens.textMuted, Icons.bedtime_outlined, '待机休眠中'),
       EvaExpressionMood.idle => (tokens.accentPrimary, Icons.bolt_outlined, '同步就绪'),
     };
-    final showSemanticIcon = mood == EvaExpressionMood.error || mood == EvaExpressionMood.alert;
 
     return Semantics(
       container: true,
       label: '${tokens.displayTitle}：$phrase',
       child: ExcludeSemantics(
         child: Container(
-          padding: const EdgeInsets.fromLTRB(4, 3, 10, 3),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
           decoration: BoxDecoration(
-            color: tokens.glassFill,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: accent.withValues(alpha: showSemanticIcon ? 0.72 : (isDark ? 0.45 : 0.34)),
-              width: showSemanticIcon ? 1.15 : 0.8,
+            color: tokens.surface.withValues(alpha: 0.94),
+            borderRadius: BorderRadius.circular(5),
+            border: Border(
+              left: BorderSide(color: accent, width: 2.2),
+              top: BorderSide(color: tokens.hairline, width: 0.7),
+              right: BorderSide(color: tokens.hairline, width: 0.7),
+              bottom: BorderSide(color: tokens.hairline, width: 0.7),
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ClipOval(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: Image(
-                    image: evaAvatarImageProvider(state),
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                    gaplessPlayback: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              if (showSemanticIcon) ...[
-                Icon(icon, size: 13, color: accent),
-                const SizedBox(width: 3),
-              ],
+              Icon(icon, size: 12.5, color: accent),
+              const SizedBox(width: 5),
               Flexible(
                 child: Text(
                   '${tokens.codeBadge} · $phrase',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: tokens.textPrimary),
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tokens.textPrimary),
                 ),
               ),
             ],
@@ -366,15 +352,15 @@ class EvaFocusModeButton extends ConsumerWidget {
         type: MaterialType.transparency,
         child: InkWell(
           onTap: () => ref.read(evaUiProvider.notifier).toggleFocusReading(),
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(5),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
             decoration: BoxDecoration(
-              color: active ? tokens.accentPrimary.withValues(alpha: isDark ? 0.24 : 0.14) : tokens.glassFill,
-              borderRadius: BorderRadius.circular(999),
+              color: active ? tokens.accentPrimary.withValues(alpha: isDark ? 0.22 : 0.12) : tokens.surface,
+              borderRadius: BorderRadius.circular(5),
               border: Border.all(
                 color: active ? tokens.accentPrimary : tokens.hairline,
-                width: active ? 1.1 : 0.8,
+                width: active ? 1.0 : 0.75,
               ),
             ),
             child: Row(
