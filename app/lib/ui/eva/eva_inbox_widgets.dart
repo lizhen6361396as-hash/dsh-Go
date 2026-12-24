@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'eva_console_widgets.dart';
 import 'eva_liquid_glass.dart';
 import 'eva_theme.dart';
 
@@ -85,7 +84,7 @@ class EvaSingleChatHeader extends StatelessWidget {
     final topPad = MediaQuery.paddingOf(context).top;
 
     return Container(
-      padding: EdgeInsets.fromLTRB(16, topPad + 10, 10, 0),
+      padding: EdgeInsets.fromLTRB(16, topPad + 10, 16, 0),
       color: tokens.canvasBg,
       child: Column(
         children: [
@@ -112,82 +111,61 @@ class EvaSingleChatHeader extends StatelessWidget {
             )
           else
             SizedBox(
-              height: 46,
+              height: 54,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  if (showHomeBack)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: EvaHexIconButton(
-                        icon: Icons.home_outlined,
-                        color: tokens.textPrimary,
-                        borderColor: tokens.hairline,
-                        fillColor: tokens.surface,
-                        size: 32,
-                        tooltip: '返回 NERV 首页',
-                        onTap: onBackToHome,
-                      ),
-                    )
-                  else
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: EvaHexIconButton(
-                        icon: Icons.tune_rounded,
-                        color: tokens.textPrimary,
-                        borderColor: tokens.hairline,
-                        fillColor: tokens.surface,
-                        size: 32,
-                        tooltip: '指挥抽屉与设置',
-                        onTap: onOpenDrawer,
-                      ),
-                    ),
-                  Text(
-                    '01',
-                    style: TextStyle(
-                      fontFamily: 'EvaMatisse',
-                      fontSize: compactMode ? 35 : 41,
-                      fontWeight: FontWeight.w900,
-                      height: 0.90,
-                      letterSpacing: -0.8,
-                      color: tokens.accentPrimary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      '终端对话',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: 'EvaMatisse',
-                        fontSize: compactMode ? 22 : 25,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.3,
-                        color: tokens.textPrimary,
+                  // 1:1 `_ref_phone3_zoom.jpg`: bold crimson `01` + heavy `终端对话` (ZERO clunky left box!)
+                  // Tap `01` to return to NERV Home or open Command Drawer.
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: showHomeBack ? onBackToHome : onOpenDrawer,
+                    child: Tooltip(
+                      message: showHomeBack ? '返回 NERV 首页' : '打开指挥抽屉与设置',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text(
+                            '01',
+                            style: TextStyle(
+                              fontFamily: 'EvaMatisse',
+                              fontSize: compactMode ? 40 : 48,
+                              fontWeight: FontWeight.w900,
+                              height: 1.02,
+                              letterSpacing: -1.2,
+                              color: tokens.accentPrimary,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '终端对话',
+                            style: TextStyle(
+                              fontFamily: 'EvaMatisse',
+                              fontSize: compactMode ? 23 : 27,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.3,
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
+                  const Spacer(),
                   EvaCleanIconBtn(
                     icon: searchOpen ? Icons.close_rounded : Icons.search_rounded,
                     color: searchOpen ? tokens.accentPrimary : tokens.textPrimary,
-                    size: 21,
+                    size: 22,
                     tooltip: searchOpen ? '关闭搜索' : '搜索单聊',
                     onTap: onToggleSearch,
                   ),
-                  if (hasEntries)
-                    EvaCleanIconBtn(
-                      icon: Icons.checklist_rounded,
-                      color: tokens.textSecondary,
-                      size: 19.5,
-                      tooltip: '批量管理',
-                      onTap: onEnterManage,
-                    ),
                   EvaCleanIconBtn(
                     icon: Icons.add_rounded,
                     color: tokens.textPrimary,
-                    size: 24,
+                    size: 26,
                     tooltip: '新建单聊 / 选择作战核心',
                     onTap: onNewTap,
                   ),
@@ -303,15 +281,31 @@ class EvaInboxRowCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 10),
                 ],
-                // Small refined 26dp official Combat Core icon (never oversized 44dp!)
+                // 1:1 `_ref_phone3_zoom.jpg`: clean soft rounded-square icon tile behind official brand mark
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    EvaModelBrandIcon(
-                      kind: entry.kind,
-                      size: compact ? 24 : 26,
-                      showBg: false,
-                      isDark: tokens.isDark,
+                    Container(
+                      width: compact ? 34 : 38,
+                      height: compact ? 34 : 38,
+                      decoration: BoxDecoration(
+                        color: tokens.isDark ? const Color(0xFF151923) : const Color(0xFFF7F5EE),
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(
+                          color: tokens.isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : const Color(0xFF1A1C22).withValues(alpha: 0.06),
+                          width: 0.7,
+                        ),
+                      ),
+                      child: Center(
+                        child: EvaModelBrandIcon(
+                          kind: entry.kind,
+                          size: compact ? 24 : 26,
+                          showBg: false,
+                          isDark: tokens.isDark,
+                        ),
+                      ),
                     ),
                     if (entry.running || entry.pending)
                       Positioned(

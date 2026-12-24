@@ -79,7 +79,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
           padding: EdgeInsets.fromLTRB(16, topPad + 10, 16, 28),
           children: [
-            // Crisp NERV Editorial Header matching `01 终端对话`
+            // 1:1 Hard Sci-Fi `02 NERV 指挥部` header matching `eva-scifi-hive-and-final-deck.jpg` Phone 1
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -87,10 +87,10 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                   '02',
                   style: TextStyle(
                     fontFamily: 'EvaMatisse',
-                    fontSize: 38,
+                    fontSize: 44,
                     fontWeight: FontWeight.w900,
-                    height: 0.90,
-                    letterSpacing: -0.8,
+                    height: 1.02,
+                    letterSpacing: -1.0,
                     color: tokens.accentPrimary,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -109,7 +109,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontFamily: 'EvaMatisse',
-                                fontSize: 24,
+                                fontSize: 25,
                                 fontWeight: FontWeight.w900,
                                 color: pal.textPrimary,
                                 letterSpacing: 0.3,
@@ -117,55 +117,70 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                             ),
                           ),
                           const SizedBox(width: 7),
-                          EvaHazardStripe(width: 24, height: 8, color: tokens.accentPrimary),
+                          EvaHazardStripe(width: 24, height: 8.5, color: tokens.accentPrimary),
                         ],
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${agentCells.length} 节点 · $busyCount 协作中 · AGY 指挥部硬锁 1 路',
-                        style: TextStyle(fontSize: 11.2, color: pal.textSecondary),
+                        'MAGI SYSTEM // ${agentCells.length} 节点 · $busyCount 协作中 · AGY 硬锁 1 路',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'EvaMatisse',
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: pal.textSecondary,
+                        ),
                       ),
                     ],
                   ),
                 ),
-                EvaHexIconButton(
-                  icon: Icons.tune_rounded,
-                  color: pal.textPrimary,
-                  borderColor: pal.cardBorder,
-                  fillColor: tokens.surface,
-                  size: 34,
-                  tooltip: '指挥抽屉与设置',
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: widget.onOpenDrawer,
-                ),
-                const SizedBox(width: 8),
-                InkWell(
-                  onTap: () => unawaited(_createRoom()),
-                  child: Container(
-                    height: 34,
-                    padding: const EdgeInsets.symmetric(horizontal: 11),
-                    color: tokens.accentPrimary,
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.add_rounded, size: 16, color: Colors.white),
-                        SizedBox(width: 3),
-                        Text(
-                          '新建群',
-                          style: TextStyle(
-                            fontFamily: 'EvaMatisse',
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
+                  child: Tooltip(
+                    message: '打开指挥抽屉与设置',
+                    child: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Image.asset(
+                        'assets/eva/nerv-emblem.png',
+                        fit: BoxFit.contain,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => Icon(Icons.tune_rounded, size: 22, color: tokens.accentPrimary),
+                      ),
                     ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            Container(height: 1.5, color: tokens.accentPrimary),
+            // Full-width octagonal glowing crimson `+ 新建群` command button
+            EvaOctagonalFrame(
+              chamfer: 8,
+              glow: isDark,
+              borderColor: tokens.accentPrimary,
+              fillColor: tokens.accentPrimary.withValues(alpha: isDark ? 0.16 : 0.08),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              onTap: () => unawaited(_createRoom()),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.add_rounded, size: 18, color: isDark ? const Color(0xFFFF7A6B) : tokens.accentPrimary),
+                  const SizedBox(width: 6),
+                  Text(
+                    '新建群',
+                    style: TextStyle(
+                      fontFamily: 'EvaMatisse',
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.0,
+                      color: isDark ? const Color(0xFFFFE4E0) : tokens.accentPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
             // 1) First-screen Priority: Sci-Fi Octagonal Hazard Pending Decisions Banner
             if (pendingRooms.isNotEmpty) ...[
@@ -326,16 +341,14 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
               ),
             ),
 
-            // 3) 3 Real Low-Friction Collaboration Templates (prefill prompt + mode)
+            // 3) 3-Column Hard Sci-Fi Octagonal Template Cards matching `eva-scifi-hive-and-final-deck.jpg`
             const SizedBox(height: 12),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                spacing: 8,
-                children: [
-                  _TemplatePill(
+            Row(
+              children: [
+                Expanded(
+                  child: _TemplatePill(
                     icon: Icons.architecture_rounded,
-                    label: '方案评审群',
+                    label: '方案评审',
                     pal: pal,
                     onTap: () => unawaited(
                       _createRoom(
@@ -343,9 +356,12 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                       ),
                     ),
                   ),
-                  _TemplatePill(
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _TemplatePill(
                     icon: Icons.code_rounded,
-                    label: '编码审查群',
+                    label: '编码审查',
                     pal: pal,
                     onTap: () => unawaited(
                       _createRoom(
@@ -353,9 +369,12 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                       ),
                     ),
                   ),
-                  _TemplatePill(
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _TemplatePill(
                     icon: Icons.compare_arrows_rounded,
-                    label: '多模型独答对比',
+                    label: '独答对比',
                     pal: pal,
                     onTap: () => unawaited(
                       _createRoom(
@@ -364,8 +383,8 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                       ),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
 
             // 4) Adaptive Collaboration Rooms with Segmented Progress
@@ -374,26 +393,40 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
               children: [
                 Text(
                   '协作群 (${rooms.length})',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.textPrimary),
+                  style: TextStyle(
+                    fontFamily: 'EvaMatisse',
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w900,
+                    color: pal.textPrimary,
+                  ),
                 ),
                 const Spacer(),
-                Text('点按进入群聊看板', style: TextStyle(fontSize: 11.5, color: pal.textMuted)),
+                Text(
+                  '点按进入群聊看板',
+                  style: TextStyle(fontFamily: 'EvaMatisse', fontSize: 12, color: pal.textMuted),
+                ),
               ],
             ),
             const SizedBox(height: 8),
             if (rooms.isEmpty)
-              EvaLiquidGlass(
-                isDark: isDark,
-                tint: pal.cardBg,
-                borderRadius: BorderRadius.circular(20),
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
+              EvaOctagonalFrame(
+                chamfer: 9,
+                glow: isDark,
+                borderColor: isDark ? pal.amber.withValues(alpha: 0.55) : tokens.hairline,
+                fillColor: isDark ? const Color(0xFF0E1118) : tokens.surface,
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
                 child: Column(
                   children: [
-                    Icon(Icons.hexagon_outlined, size: 36, color: pal.amber.withValues(alpha: 0.72)),
+                    Icon(Icons.hexagon_outlined, size: 34, color: pal.amber.withValues(alpha: 0.85)),
                     const SizedBox(height: 8),
                     Text(
-                      '还没有协作群',
-                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.textPrimary),
+                      'MAGI 蜂巢待命中 · 暂无协作群',
+                      style: TextStyle(
+                        fontFamily: 'EvaMatisse',
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        color: pal.textPrimary,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -417,18 +450,23 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                   child: _HiveRoomCard(room: room, pal: pal, onTap: () => _openRoom(room.id)),
                 ),
 
-            // 5) Live Cross-Room Activity Stream
+            // 5) Live Cross-Room Activity Stream (crisp angular octagonal card, ZERO bubbly glass)
             if (recentEvents.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
                 '实时跨群动态',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.textPrimary),
+                style: TextStyle(
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w900,
+                  color: pal.textPrimary,
+                ),
               ),
               const SizedBox(height: 8),
-              EvaLiquidGlass(
-                isDark: isDark,
-                tint: pal.cardBg,
-                borderRadius: BorderRadius.circular(20),
+              EvaOctagonalFrame(
+                chamfer: 8,
+                borderColor: isDark ? pal.amber.withValues(alpha: 0.42) : tokens.hairline,
+                fillColor: isDark ? const Color(0xFF0E1118) : tokens.surface,
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 child: Column(
                   children: [
@@ -498,17 +536,28 @@ class _TemplatePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return EvaOctagonalFrame(
-      chamfer: 6,
-      borderColor: pal.isDark ? pal.amber.withValues(alpha: 0.55) : pal.accent.withValues(alpha: 0.45),
-      fillColor: pal.isDark ? const Color(0xFF10141D) : pal.cardBg,
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+      chamfer: 8,
+      glow: pal.isDark,
+      borderColor: pal.isDark ? pal.amber.withValues(alpha: 0.78) : pal.accent.withValues(alpha: 0.55),
+      fillColor: pal.isDark ? const Color(0xFF0E1118) : pal.cardBg,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
       onTap: onTap,
-      child: Row(
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: pal.isDark ? pal.amber : pal.accent),
-          const SizedBox(width: 6),
-          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.textPrimary)),
+          Icon(icon, size: 18, color: pal.isDark ? pal.amber : pal.accent),
+          const SizedBox(height: 5),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: 'EvaMatisse',
+              fontSize: 13.5,
+              fontWeight: FontWeight.w900,
+              color: pal.textPrimary,
+            ),
+          ),
         ],
       ),
     );

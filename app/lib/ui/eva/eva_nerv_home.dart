@@ -174,11 +174,12 @@ class _NervCommandDarkHome extends StatelessWidget {
   Widget build(BuildContext context) {
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
-    final agyRatio = runningAgy <= 0 ? 0.56 : (runningAgy / 2.0).clamp(0.56, 1.0);
+    // Match `_ref_phone1_zoom.jpg`: full luminous 9-segment amber->crimson gradient glow (8/9 ready, 9/9 active)!
+    final agyRatio = runningAgy <= 0 ? 0.89 : (runningAgy >= 2 ? 1.0 : 0.92);
     final motion = eva.effectiveEnableMotion;
 
     return ColoredBox(
-      color: tokens.canvasBg,
+      color: const Color(0xFF07080B),
       child: LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
@@ -261,17 +262,19 @@ class _NervCommandDarkHome extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 10),
+                      Divider(height: 1, thickness: 0.7, color: Colors.white.withValues(alpha: 0.14)),
+                      const SizedBox(height: 12),
 
-                      // 2) Panel 1: Velon 2K Glowing 3D Wireframe Terrain + Live 120Hz Radar Scan-Beam
+                      // 2) Panel 1: Velon 2K Glowing 3D Wireframe Terrain + Live 120Hz Radar Scan-Beam + Live Telemetry
                       EvaAnimatedTerrainPanel(
                         syncLabel: connected ? 'SYNC 98.4% // 神经同步波形' : 'SYNC WAIT // 点击启动本机核心',
                         online: connected,
                         enableMotion: motion,
-                        height: 146,
+                        height: 152,
                         onTap: onOpenEngine,
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
 
                       // 3) Panel 2: Octagonal Glowing CRT Frame + Live Shimmering 9-Segment Energy Bar
                       EvaAnimatedEnergyPanel(
@@ -282,17 +285,17 @@ class _NervCommandDarkHome extends StatelessWidget {
                         enableMotion: motion,
                         onTap: onOpenGuard,
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
 
                       // 4) Panel 3: Velon 2K Glowing MAGI 4-Hex Core + 3 Signal Bars + Live Breathing Pulse
                       EvaAnimatedTriadPanel(
                         title: hivePending > 0 ? 'NERV 指挥部 · $hivePending 项待拍板' : 'NERV 指挥部 · MAGI 蜂巢待命',
                         alert: hivePending > 0,
                         enableMotion: motion,
-                        height: 136,
+                        height: 144,
                         onTap: onOpenHive,
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 14),
 
                       // 5) Crisp Numbered Octagonal Entry 01 & 02 matching `_ref_phone1_zoom.jpg`
                       _DarkCommandEntryTile(
@@ -323,6 +326,7 @@ class _NervCommandDarkHome extends StatelessWidget {
                       const SizedBox(height: 8),
                       EvaHomeMicroRail(
                         tokens: tokens,
+                        showRedLeftBar: true,
                         onMemory: onOpenMemory,
                         onGuard: onOpenGuard,
                         onSettings: onOpenDrawer,
@@ -372,7 +376,7 @@ class _DarkCommandEntryTile extends StatelessWidget {
               fontFamily: 'EvaMatisse',
               fontSize: 46,
               fontWeight: FontWeight.w900,
-              height: 0.90,
+              height: 1.02,
               letterSpacing: -0.8,
               color: numberColor,
               fontFeatures: const [FontFeature.tabularFigures()],

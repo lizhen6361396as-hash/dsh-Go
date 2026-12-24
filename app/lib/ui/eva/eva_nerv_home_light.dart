@@ -184,8 +184,25 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                           gaplessPlayback: true,
                           errorBuilder: (_, _, _) => ColoredBox(color: tokens.accentPrimary),
                         ),
+                        // Subtle archival editorial horizontal hairline rules on right matching `_ref_phone2_zoom.jpg`
+                        Positioned(
+                          left: 20,
+                          right: 20,
+                          bottom: 22,
+                          child: IgnorePointer(
+                            child: Container(height: 0.7, color: Colors.white.withValues(alpha: 0.22)),
+                          ),
+                        ),
+                        Positioned(
+                          left: 20,
+                          right: 20,
+                          top: 88,
+                          child: IgnorePointer(
+                            child: Container(height: 0.6, color: Colors.white.withValues(alpha: 0.14)),
+                          ),
+                        ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                          padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
                           child: Align(
                             alignment: Alignment.centerLeft,
                             child: FittedBox(
@@ -199,15 +216,15 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                                     '01',
                                     style: TextStyle(
                                       fontFamily: 'EvaMatisse',
-                                      fontSize: 70,
+                                      fontSize: 72,
                                       fontWeight: FontWeight.w900,
-                                      height: 0.94,
-                                      letterSpacing: -1.0,
+                                      height: 1.02,
+                                      letterSpacing: -1.2,
                                       color: Colors.white,
                                       fontFeatures: [FontFeature.tabularFigures()],
                                     ),
                                   ),
-                                  const SizedBox(height: 5),
+                                  const SizedBox(height: 6),
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -216,9 +233,9 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                                         '终端对话',
                                         style: TextStyle(
                                           fontFamily: 'EvaMatisse',
-                                          fontSize: 33,
+                                          fontSize: 36,
                                           fontWeight: FontWeight.w900,
-                                          height: 1.04,
+                                          height: 1.02,
                                           letterSpacing: 0.2,
                                           color: Colors.white,
                                         ),
@@ -227,9 +244,9 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                                       Padding(
                                         padding: const EdgeInsets.only(bottom: 5),
                                         child: EvaHazardStripe(
-                                          width: 24,
-                                          height: 8.5,
-                                          color: Colors.white.withValues(alpha: 0.38),
+                                          width: 26,
+                                          height: 9,
+                                          color: Colors.white.withValues(alpha: 0.34),
                                         ),
                                       ),
                                     ],
@@ -238,14 +255,14 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                                   Text(
                                     totalSingleChats > 0
                                         ? '与指挥系统进行对话 · 共 $totalSingleChats 条单聊'
-                                        : (connected ? '与指挥系统进行对话' : '点击进入终端对话 · 引擎待命中'),
+                                        : (connected ? '与指挥系统进行对话' : '与指挥系统进行对话 · 引擎待命中'),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontFamily: 'EvaMatisse',
-                                      fontSize: 13.2,
+                                      fontSize: 13.5,
                                       fontWeight: FontWeight.w700,
-                                      color: Colors.white.withValues(alpha: 0.90),
+                                      color: Colors.white.withValues(alpha: 0.92),
                                     ),
                                   ),
                                 ],
@@ -357,7 +374,7 @@ class _LightArchiveCell extends StatelessWidget {
                       fontFamily: 'EvaMatisse',
                       fontSize: 52,
                       fontWeight: FontWeight.w900,
-                      height: 0.94,
+                      height: 1.02,
                       letterSpacing: -0.8,
                       color: tokens.textPrimary,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -425,6 +442,7 @@ class EvaHomeMicroRail extends StatelessWidget {
     required this.onGuard,
     required this.onSettings,
     this.showHazardPrefix = false,
+    this.showRedLeftBar = false,
   });
 
   final EvaThemeTokens tokens;
@@ -432,6 +450,7 @@ class EvaHomeMicroRail extends StatelessWidget {
   final VoidCallback onGuard;
   final VoidCallback onSettings;
   final bool showHazardPrefix;
+  final bool showRedLeftBar;
 
   @override
   Widget build(BuildContext context) {
@@ -439,12 +458,12 @@ class EvaHomeMicroRail extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(4),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         child: Text(
           label,
           style: TextStyle(
             fontFamily: 'EvaMatisse',
-            fontSize: 14.8,
+            fontSize: 14.5,
             fontWeight: FontWeight.w900,
             letterSpacing: 0.4,
             color: tokens.textPrimary.withValues(alpha: 0.90),
@@ -457,8 +476,11 @@ class EvaHomeMicroRail extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (showHazardPrefix) ...[
-          EvaHazardStripe(width: 42, height: 9, color: tokens.accentPrimary),
+          EvaHazardStripe(width: 44, height: 9.5, color: tokens.accentPrimary),
           const SizedBox(width: 10),
+        ] else if (showRedLeftBar) ...[
+          Container(width: 2.2, height: 14, color: tokens.accentPrimary),
+          const SizedBox(width: 16),
         ],
         item('记忆库', onMemory),
         Text(

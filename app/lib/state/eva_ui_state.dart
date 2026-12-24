@@ -30,7 +30,7 @@ class EvaUiState {
   const EvaUiState({
     this.mode = EvaUiMode.eva,
     this.character = EvaCharacter.asuka,
-    this.bgPreset = EvaBgPreset.gallery,
+    this.bgPreset = EvaBgPreset.silhouette,
     this.showPortrait = true,
     this.showScene = true,
     this.enableMotion = true,
@@ -178,7 +178,7 @@ class EvaUiController extends Notifier<EvaUiState> {
       final packs = await EvaPackRepository.listInstalled();
       final mode = prefs.getString(_modeKey) == EvaUiMode.standard.name ? EvaUiMode.standard : EvaUiMode.eva;
       final character = EvaCharacter.values.asNameMap()[prefs.getString(_characterKey)] ?? EvaCharacter.asuka;
-      final bgPreset = EvaBgPreset.values.asNameMap()[prefs.getString(_bgPresetKey)] ?? EvaBgPreset.gallery;
+      final bgPreset = EvaBgPreset.values.asNameMap()[prefs.getString(_bgPresetKey)] ?? EvaBgPreset.silhouette;
       final customPath = prefs.getString(_customPortraitKey)?.trim();
       final customLight = prefs.getString(_customLightBgKey)?.trim();
       final customDark = prefs.getString(_customDarkBgKey)?.trim();

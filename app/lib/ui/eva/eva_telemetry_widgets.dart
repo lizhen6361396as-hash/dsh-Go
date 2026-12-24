@@ -201,29 +201,54 @@ class EvaAnimatedTerrainPanel extends StatelessWidget {
                   left: 14,
                   right: 14,
                   top: 10,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          syncLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: 'EvaMatisse',
-                            fontSize: 13.8,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.5,
-                            color: Color(0xFFF6EFE0),
-                            fontFeatures: [FontFeature.tabularFigures()],
+                  child: _EvaLifecyclePulse(
+                    duration: const Duration(milliseconds: 2400),
+                    enableMotion: enableMotion && online,
+                    reverse: true,
+                    builder: (_, t) {
+                      final liveRate = (98.2 + t * 0.5).toStringAsFixed(1);
+                      final displayLabel = online && syncLabel.startsWith('SYNC 98.4%')
+                          ? 'SYNC $liveRate% // 神经同步波形'
+                          : syncLabel;
+                      return Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              displayLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: 'EvaMatisse',
+                                fontSize: 13.8,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.5,
+                                color: Color(0xFFF6EFE0),
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(color: amber, shape: BoxShape.circle),
-                      ),
-                    ],
+                          Text(
+                            online ? 'LIVE' : 'WAIT',
+                            style: TextStyle(
+                              fontFamily: 'EvaMatisse',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.0,
+                              color: amber.withValues(alpha: 0.55 + 0.45 * t),
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: amber.withValues(alpha: 0.45 + 0.55 * t),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ],

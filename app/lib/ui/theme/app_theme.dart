@@ -145,6 +145,104 @@ ThemeData _build(
   final transitions = PageTransitionsTheme(builders: {for (final platform in TargetPlatform.values) platform: pages});
 
   final isDark = scheme.brightness == Brightness.dark;
+  // EVA Agent build: unify ALL native DSH Go secondary screens (Settings, Engine, Risk Guard,
+  // Hive rooms, Dialogs, BottomSheets, Buttons, Switches, Cards) onto the exact NERV dual-mode
+  // archival linen / matte obsidian + crimson / amber palette so ZERO mist-blue Material 3 breaks immersion!
+  final effectiveScheme = evaTokens == null
+      ? scheme
+      : (isDark
+            ? scheme.copyWith(
+                primary: evaTokens.accentPrimary,
+                onPrimary: Colors.white,
+                primaryContainer: const Color(0xFF3A1212),
+                onPrimaryContainer: const Color(0xFFFFD5D0),
+                secondary: evaTokens.accentSecondary,
+                onSecondary: const Color(0xFF140D02),
+                secondaryContainer: const Color(0xFF332109),
+                onSecondaryContainer: const Color(0xFFFFE1A8),
+                surface: evaTokens.canvasBg,
+                surfaceContainerLowest: const Color(0xFF07080B),
+                surfaceContainerLow: const Color(0xFF0E1118),
+                surfaceContainer: evaTokens.surface,
+                surfaceContainerHigh: evaTokens.surfaceSoft,
+                surfaceContainerHighest: const Color(0xFF222735),
+                onSurface: evaTokens.textPrimary,
+                onSurfaceVariant: evaTokens.textSecondary,
+                outline: Colors.white.withValues(alpha: 0.24),
+                outlineVariant: evaTokens.hairline,
+                error: evaTokens.semanticDanger,
+                onError: Colors.white,
+              )
+            : scheme.copyWith(
+                primary: evaTokens.accentPrimary,
+                onPrimary: Colors.white,
+                primaryContainer: const Color(0xFFF6DBD7),
+                onPrimaryContainer: const Color(0xFF5D0C08),
+                secondary: evaTokens.accentSecondary,
+                onSecondary: Colors.white,
+                secondaryContainer: const Color(0xFFF6E4C6),
+                onSecondaryContainer: const Color(0xFF4F2B00),
+                surface: evaTokens.canvasBg,
+                surfaceContainerLowest: const Color(0xFFFAF8F3),
+                surfaceContainerLow: const Color(0xFFF5F2EA),
+                surfaceContainer: const Color(0xFFEEEAE0),
+                surfaceContainerHigh: evaTokens.surfaceSoft,
+                surfaceContainerHighest: const Color(0xFFDFD9CA),
+                onSurface: evaTokens.textPrimary,
+                onSurfaceVariant: evaTokens.textSecondary,
+                outline: const Color(0xFF1A1C22).withValues(alpha: 0.26),
+                outlineVariant: evaTokens.hairline,
+                error: evaTokens.semanticDanger,
+                onError: Colors.white,
+              ));
+  final effectiveSurfaces = evaTokens == null
+      ? surfaces
+      : surfaces.copyWith(
+          backdropTop: evaTokens.canvasBg,
+          backdropBottom: evaTokens.canvasBg,
+          glowPrimary: evaTokens.accentPrimary.withValues(alpha: isDark ? 0.05 : 0.03),
+          glowSecondary: evaTokens.accentSecondary.withValues(alpha: isDark ? 0.04 : 0.02),
+          userBubble: evaTokens.accentPrimary,
+          onUserBubble: Colors.white,
+          chrome: surfaces.chrome.copyWith(
+            fill: evaTokens.surface.withValues(alpha: isDark ? 0.94 : 0.96),
+            fallbackFill: evaTokens.surface,
+            hairline: evaTokens.hairline,
+            rim: evaTokens.rimStart,
+            blurSigma: 0,
+          ),
+          sheet: surfaces.sheet.copyWith(
+            fill: evaTokens.canvasBg,
+            fallbackFill: evaTokens.canvasBg,
+            hairline: evaTokens.hairline,
+            rim: evaTokens.rimStart,
+            blurSigma: 0,
+          ),
+          card: surfaces.card.copyWith(
+            fill: evaTokens.surface,
+            fallbackFill: evaTokens.surface,
+            hairline: evaTokens.hairline,
+            rim: evaTokens.rimStart,
+          ),
+          pill: surfaces.pill.copyWith(
+            fill: evaTokens.surfaceSoft,
+            fallbackFill: evaTokens.surfaceSoft,
+            hairline: evaTokens.hairline,
+            rim: evaTokens.rimStart,
+          ),
+        );
+  final effectiveColors = evaTokens == null
+      ? colors
+      : colors.copyWith(
+          textTertiary: evaTokens.textMuted,
+          warning: evaTokens.semanticWarning,
+          success: evaTokens.semanticSuccess,
+          danger: evaTokens.semanticDanger,
+        );
+  scheme = effectiveScheme;
+  surfaces = effectiveSurfaces;
+  colors = effectiveColors;
+
   final hairline = scheme.outlineVariant;
   // 开关的圆钮:平时是一颗浅色钮。主色本身就近白(石墨的深色)时,开态轨道
   // 和浅色钮糊成一片,开态换成主色上的深墨钮,勾换回主色。
@@ -157,7 +255,7 @@ ThemeData _build(
     glyphLocale,
   ).apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
   final packTextTheme = applyThemePackTypography(baseTextTheme, themePack, loadedFonts);
-  // EVA Agent build: apply authentic condensed Matisse-EB (`EvaMatisse`) to all UI chrome
+  // EVA Agent build: apply authentic fat-stem Matisse-EB (`EvaMatisse`) to all UI chrome
   // (display, headlines, titles, tabs, buttons, labels) while preserving clean system sans-serif
   // on bodyLarge/bodyMedium/bodySmall for comfortable long-form AI reading & coding.
   final textTheme = evaTokens == null
@@ -177,15 +275,21 @@ ThemeData _build(
           labelSmall: packTextTheme.labelSmall?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w700),
         );
   final themeStyle = buildDshThemeStyle(themePack, scheme.brightness, loadedFonts);
-  final rSm = themePack == null ? AppShape.sm : themeStyle.scaleRadius(AppShape.sm);
-  final rMd = themePack == null ? AppShape.md : themeStyle.scaleRadius(AppShape.md);
-  final rXl = themePack == null ? AppShape.xl : themeStyle.scaleRadius(AppShape.xl);
-  final radiusMd = themePack == null ? AppShape.radiusMd : BorderRadius.all(Radius.circular(rMd));
-  final borderW = themePack == null ? 0.5 : themeStyle.borderWidth;
-  final cardBorder = themePack == null ? AppShape.card : SquircleBorder(borderRadius: radiusMd);
-  final sheetBorder = themePack == null
-      ? AppShape.sheet
-      : SquircleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(rXl)));
+  final rSm = evaTokens != null ? 4.0 : (themePack == null ? AppShape.sm : themeStyle.scaleRadius(AppShape.sm));
+  final rMd = evaTokens != null ? 5.0 : (themePack == null ? AppShape.md : themeStyle.scaleRadius(AppShape.md));
+  final rXl = evaTokens != null ? 8.0 : (themePack == null ? AppShape.xl : themeStyle.scaleRadius(AppShape.xl));
+  final radiusMd = evaTokens != null
+      ? BorderRadius.all(Radius.circular(rMd))
+      : (themePack == null ? AppShape.radiusMd : BorderRadius.all(Radius.circular(rMd)));
+  final borderW = evaTokens != null ? 0.9 : (themePack == null ? 0.5 : themeStyle.borderWidth);
+  final cardBorder = evaTokens != null
+      ? RoundedRectangleBorder(borderRadius: radiusMd)
+      : (themePack == null ? AppShape.card : SquircleBorder(borderRadius: radiusMd));
+  final sheetBorder = evaTokens != null
+      ? RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(rXl)))
+      : (themePack == null
+            ? AppShape.sheet
+            : SquircleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(rXl))));
   // 输入框 / Chip 的填充:与卡片玻璃同值,保证"表单是长在页面上的"。
   final fieldFill = surfaces.card.fallbackFill;
   // 弹出层(对话框、菜单)用不透明面:它们压在遮罩上,不需要也不应该透。
