@@ -12,12 +12,13 @@ import '../hive/room_page.dart';
 import 'eva_console_widgets.dart';
 import 'eva_hive_canvas.dart';
 import 'eva_liquid_glass.dart';
-import 'eva_telemetry_widgets.dart';
 import 'eva_theme.dart';
 
-/// Tab 2: Unit-03 NERV Command Center ("NERV 指挥部") backed 100% by DSH Go's real [hiveProvider].
-/// First screen leads with: Pending Decisions -> Expandable NERV Hex Canvas -> Quick Templates
-/// -> Segmented-Progress Room Cards -> Live Cross-Room Feed.
+/// Tab 2 (`屏 05 · 02 NERV 指揮部`): Unit-03 Borderless Honeycomb Hive backed 100% by [hiveProvider].
+/// - Top header ONLY uses EVA Matisse Traditional (`02 NERV 指揮部`); all templates, cards,
+///   room lists, and cross-room feed use clean Simplified Sans-Serif.
+/// - Borderless hexagonal honeycomb topology floats directly over the linen/obsidian canvas
+///   with zero heavy dark orange radar frame.
 class EvaHiveTab extends ConsumerStatefulWidget {
   const EvaHiveTab({super.key, required this.onOpenDrawer});
 
@@ -65,21 +66,19 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
     final rooms = [...model.rooms]..sort((a, b) => b.last.compareTo(a.last));
     final pendingRooms = rooms.where((r) => r.question != null).toList();
     final recentEvents = model.events.reversed.take(8).toList();
+    final cardFill = isDark ? const Color(0xFF12161E) : const Color(0xFFFCFAF5);
+    final cardBorder = isDark
+        ? Colors.white.withValues(alpha: 0.10)
+        : const Color(0xFF1A1C22).withValues(alpha: 0.10);
 
     return HiveInFront(
       child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [pal.bgTop, pal.bg, pal.bgBottom],
-          ),
-        ),
+        color: tokens.canvasBg,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
           padding: EdgeInsets.fromLTRB(16, topPad + 10, 16, 28),
           children: [
-            // 1:1 Hard Sci-Fi `02 NERV 指挥部` header matching `eva-scifi-hive-and-final-deck.jpg` Phone 1
+            // EVA Traditional Top Page Header ONLY
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -87,9 +86,9 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                   '02',
                   style: TextStyle(
                     fontFamily: 'EvaMatisse',
-                    fontSize: 44,
+                    fontSize: 42,
                     fontWeight: FontWeight.w900,
-                    height: 1.02,
+                    height: 1.0,
                     letterSpacing: -1.0,
                     color: tokens.accentPrimary,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -109,7 +108,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontFamily: 'EvaMatisse',
-                                fontSize: 25,
+                                fontSize: 24,
                                 fontWeight: FontWeight.w900,
                                 color: pal.textPrimary,
                                 letterSpacing: 0.3,
@@ -117,23 +116,38 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                             ),
                           ),
                           const SizedBox(width: 7),
-                          EvaHazardStripe(width: 24, height: 8.5, color: tokens.accentPrimary),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: pal.amber.withValues(alpha: isDark ? 0.18 : 0.12),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              'MAGI · ${agentCells.length.toString().padLeft(2, '0')}',
+                              style: TextStyle(
+                                fontFamily: 'JetBrainsMono',
+                                fontSize: 9.8,
+                                fontWeight: FontWeight.w700,
+                                color: pal.amber,
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'MAGI SYSTEM // ${agentCells.length} 節點 · $busyCount 協作中 · AGY 硬鎖 1 路',
+                        '${agentCells.length} 个协作席位 · $busyCount 运行中 · AGY 硬锁 1 路',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'EvaMatisse',
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: pal.textSecondary,
-                        ),
+                        style: TextStyle(fontSize: 11.8, color: pal.textSecondary),
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: '新建协作群',
+                  onPressed: () => unawaited(_createRoom()),
+                  icon: Icon(Icons.add_circle_outline_rounded, size: 24, color: tokens.accentPrimary),
                 ),
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
@@ -141,8 +155,8 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                   child: Tooltip(
                     message: '打开指挥抽屉与设置',
                     child: SizedBox(
-                      width: 44,
-                      height: 44,
+                      width: 38,
+                      height: 38,
                       child: Image.asset(
                         'assets/eva/nerv-emblem.png',
                         fit: BoxFit.contain,
@@ -154,62 +168,32 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            // Full-width octagonal glowing crimson `+ 新建群` command button
-            EvaOctagonalFrame(
-              chamfer: 8,
-              glow: isDark,
-              borderColor: tokens.accentPrimary,
-              fillColor: tokens.accentPrimary.withValues(alpha: isDark ? 0.16 : 0.08),
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              onTap: () => unawaited(_createRoom()),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.add_rounded, size: 18, color: isDark ? const Color(0xFFFF7A6B) : tokens.accentPrimary),
-                  const SizedBox(width: 6),
-                  Text(
-                    '新建群',
-                    style: TextStyle(
-                      fontFamily: 'EvaMatisse',
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.0,
-                      color: isDark ? const Color(0xFFFFE4E0) : tokens.accentPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            const SizedBox(height: 8),
+            Container(height: 1.3, color: tokens.accentPrimary.withValues(alpha: isDark ? 0.80 : 0.72)),
 
-            // 1) First-screen Priority: Sci-Fi Octagonal Hazard Pending Decisions Banner
+            // 1) First-screen Priority: Pending Decisions Banner (clean soft editorial alert card)
             if (pendingRooms.isNotEmpty) ...[
               const SizedBox(height: 12),
-              EvaOctagonalFrame(
-                chamfer: 9,
-                borderColor: pal.nervRed,
-                fillColor: pal.nervRed.withValues(alpha: isDark ? 0.14 : 0.07),
-                padding: const EdgeInsets.all(12),
+              Container(
+                padding: const EdgeInsets.all(13),
+                decoration: BoxDecoration(
+                  color: pal.nervRed.withValues(alpha: isDark ? 0.14 : 0.06),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: pal.nervRed.withValues(alpha: 0.40), width: 0.9),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        EvaHazardStripe(width: 24, height: 9, color: pal.nervRed),
+                        EvaHazardStripe(width: 18, height: 8, color: pal.nervRed),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'ALERT // 待你拍板 (${pendingRooms.length})',
-                            style: TextStyle(
-                              fontFamily: 'EvaMatisse',
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.6,
-                              color: pal.nervRed,
-                            ),
+                            '待你拍板 (${pendingRooms.length})',
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.nervRed),
                           ),
                         ),
-                        EvaHazardStripe(width: 24, height: 9, color: pal.nervRed),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -217,12 +201,14 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
                           onTap: () => _openRoom(room.id),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                             decoration: BoxDecoration(
-                              color: tokens.surface,
-                              border: Border.all(color: pal.nervRed.withValues(alpha: 0.40), width: 0.8),
+                              color: cardFill,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: pal.nervRed.withValues(alpha: 0.26), width: 0.8),
                             ),
                             child: Row(
                               children: [
@@ -235,8 +221,8 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
                                           color: pal.textPrimary,
                                         ),
                                       ),
@@ -245,7 +231,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                                         room.question?.title ?? '有决策正在等待你回复',
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(fontSize: 11.8, color: pal.textSecondary),
+                                        style: TextStyle(fontSize: 12, color: pal.textSecondary),
                                       ),
                                     ],
                                   ),
@@ -253,10 +239,13 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                                 const SizedBox(width: 8),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                  color: pal.nervRed,
+                                  decoration: BoxDecoration(
+                                    color: pal.nervRed,
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
                                   child: const Text(
                                     '拍板',
-                                    style: TextStyle(fontSize: 11.2, fontWeight: FontWeight.w900, color: Colors.white),
+                                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white),
                                   ),
                                 ),
                               ],
@@ -269,87 +258,77 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
               ),
             ],
 
-            // 2) Sci-Fi MAGI Octagonal Tactical Radar & Hexagonal Topology Viewport
-            const SizedBox(height: 12),
-            EvaOctagonalFrame(
-              chamfer: 10,
-              borderColor: busyCount > 0 ? pal.amber : tokens.accentPrimary.withValues(alpha: 0.65),
-              fillColor: isDark ? const Color(0xFF0E1118) : tokens.surface,
-              padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: busyCount > 0 ? pal.amber : pal.nervGreen,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'MAGI SYSTEM // 01·02·03',
-                        style: TextStyle(
-                          fontFamily: 'EvaMatisse',
-                          fontSize: 12.2,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.0,
-                          color: isDark ? pal.amber : tokens.accentPrimary,
-                        ),
-                      ),
-                      const Spacer(),
-                      InkWell(
-                        onTap: () => setState(() => _canvasExpanded = !_canvasExpanded),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _canvasExpanded ? '收起雷达' : '展开雷达',
-                                style: TextStyle(fontSize: 10.8, fontWeight: FontWeight.w700, color: pal.textMuted),
-                              ),
-                              Icon(
-                                _canvasExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                                size: 15,
-                                color: pal.textMuted,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+            // 2) Unit-03 Borderless Hexagonal Honeycomb Canvas (ZERO dark orange frame!)
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: busyCount > 0 ? pal.amber : pal.nervGreen,
+                    shape: BoxShape.circle,
                   ),
-                  if (_canvasExpanded) ...[
-                    const SizedBox(height: 6),
-                    EvaAnimatedRadarBackdrop(
-                      enableMotion: eva.effectiveEnableMotion,
-                      isDark: isDark,
-                      child: EvaHiveHexCanvas(
-                        model: model,
-                        pal: pal,
-                        selectedCellId: _selectedCellId,
-                        enableMotion: eva.effectiveEnableMotion,
-                        onTapCell: (cell) => _onTapCell(cell, model),
-                      ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '蜂巢实时拓扑',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.textSecondary),
+                ),
+                const Spacer(),
+                InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () => setState(() => _canvasExpanded = !_canvasExpanded),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _canvasExpanded ? '收起蜂巢' : '展开蜂巢',
+                          style: TextStyle(fontSize: 11.5, color: pal.textMuted),
+                        ),
+                        Icon(
+                          _canvasExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                          size: 16,
+                          color: pal.textMuted,
+                        ),
+                      ],
                     ),
-                  ],
-                ],
-              ),
+                  ),
+                ),
+              ],
             ),
+            if (_canvasExpanded) ...[
+              const SizedBox(height: 4),
+              EvaHiveHexCanvas(
+                model: model,
+                pal: pal,
+                selectedCellId: _selectedCellId,
+                enableMotion: eva.effectiveEnableMotion,
+                onTapCell: (cell) => _onTapCell(cell, model),
+              ),
+              const SizedBox(height: 6),
+              _HiveActivityPulseStrip(
+                eventCount: model.events.length,
+                busyCount: busyCount,
+                pal: pal,
+                cardFill: cardFill,
+                cardBorder: cardBorder,
+              ),
+            ],
 
-            // 3) 3-Column Hard Sci-Fi Octagonal Template Cards matching `eva-scifi-hive-and-final-deck.jpg`
+            // 3) Clean 3-Column Simplified Quick Template Cards
             const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
                   child: _TemplatePill(
                     icon: Icons.architecture_rounded,
-                    label: '方案評審',
+                    label: '方案评审',
                     pal: pal,
+                    cardFill: cardFill,
+                    cardBorder: cardBorder,
                     onTap: () => unawaited(
                       _createRoom(
                         initialText: '【方案评审】请各位模型分别从架构合理性、风险边界、性能开销与落地成本评审以下方案，并给出明确拍板建议：\n',
@@ -361,8 +340,10 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                 Expanded(
                   child: _TemplatePill(
                     icon: Icons.code_rounded,
-                    label: '編碼審查',
+                    label: '编码审查',
                     pal: pal,
+                    cardFill: cardFill,
+                    cardBorder: cardBorder,
                     onTap: () => unawaited(
                       _createRoom(
                         initialText: '【编码审查】请分工完成代码评审（正确性 / 边界条件 / 并发与安全隐患 / 性能），列出分级问题与修复补丁：\n',
@@ -374,8 +355,10 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                 Expanded(
                   child: _TemplatePill(
                     icon: Icons.compare_arrows_rounded,
-                    label: '獨答對比',
+                    label: '独答对比',
                     pal: pal,
+                    cardFill: cardFill,
+                    cardBorder: cardBorder,
                     onTap: () => unawaited(
                       _createRoom(
                         initialText: '【独答对比】请各位模型先独立给出完整方案与关键依据，再由主控对比差异并收敛最优解：\n',
@@ -387,46 +370,37 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
               ],
             ),
 
-            // 4) Adaptive Collaboration Rooms with Segmented Progress
-            const SizedBox(height: 16),
+            // 4) Collaboration Rooms with Unit-03 Segmented Progress Bars
+            const SizedBox(height: 18),
             Row(
               children: [
                 Text(
                   '协作群 (${rooms.length})',
-                  style: TextStyle(
-                    fontFamily: 'EvaMatisse',
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w900,
-                    color: pal.textPrimary,
-                  ),
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.textPrimary),
                 ),
                 const Spacer(),
                 Text(
                   '点按进入群聊看板',
-                  style: TextStyle(fontFamily: 'EvaMatisse', fontSize: 12, color: pal.textMuted),
+                  style: TextStyle(fontSize: 11.8, color: pal.textMuted),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             if (rooms.isEmpty)
-              EvaOctagonalFrame(
-                chamfer: 9,
-                glow: isDark,
-                borderColor: isDark ? pal.amber.withValues(alpha: 0.55) : tokens.hairline,
-                fillColor: isDark ? const Color(0xFF0E1118) : tokens.surface,
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
+                decoration: BoxDecoration(
+                  color: cardFill,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: cardBorder, width: 0.9),
+                ),
                 child: Column(
                   children: [
-                    Icon(Icons.hexagon_outlined, size: 34, color: pal.amber.withValues(alpha: 0.85)),
+                    Icon(Icons.hexagon_outlined, size: 32, color: pal.amber.withValues(alpha: 0.85)),
                     const SizedBox(height: 8),
                     Text(
-                      'MAGI 蜂巢待命中 · 暂无协作群',
-                      style: TextStyle(
-                        fontFamily: 'EvaMatisse',
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: pal.textPrimary,
-                      ),
+                      '蜂巢待命中 · 暂无协作群',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.textPrimary),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -443,35 +417,68 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                   ],
                 ),
               )
+            else if (rooms.length == 1)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _HiveRoomCard(
+                  room: rooms.first,
+                  pal: pal,
+                  cardFill: cardFill,
+                  cardBorder: cardBorder,
+                  onTap: () => _openRoom(rooms.first.id),
+                ),
+              )
             else
-              for (final room in rooms)
+              for (int i = 0; i < rooms.length; i += 2)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: _HiveRoomCard(room: room, pal: pal, onTap: () => _openRoom(room.id)),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _HiveRoomCard(
+                          room: rooms[i],
+                          pal: pal,
+                          cardFill: cardFill,
+                          cardBorder: cardBorder,
+                          onTap: () => _openRoom(rooms[i].id),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: i + 1 < rooms.length
+                            ? _HiveRoomCard(
+                                room: rooms[i + 1],
+                                pal: pal,
+                                cardFill: cardFill,
+                                cardBorder: cardBorder,
+                                onTap: () => _openRoom(rooms[i + 1].id),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
                 ),
 
-            // 5) Live Cross-Room Activity Stream (crisp angular octagonal card, ZERO bubbly glass)
+            // 5) Live Cross-Room Activity Stream (clean soft rounded editorial card)
             if (recentEvents.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
                 '实时跨群动态',
-                style: TextStyle(
-                  fontFamily: 'EvaMatisse',
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w900,
-                  color: pal.textPrimary,
-                ),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.textPrimary),
               ),
               const SizedBox(height: 8),
-              EvaOctagonalFrame(
-                chamfer: 8,
-                borderColor: isDark ? pal.amber.withValues(alpha: 0.42) : tokens.hairline,
-                fillColor: isDark ? const Color(0xFF0E1118) : tokens.surface,
+              Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: cardFill,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: cardBorder, width: 0.9),
+                ),
                 child: Column(
                   children: [
                     for (int i = 0; i < recentEvents.length; i++) ...[
-                      if (i > 0) Divider(height: 12, color: pal.cardBorder),
+                      if (i > 0) Divider(height: 14, color: pal.cardBorder),
                       InkWell(
                         onTap: recentEvents[i].room == null ? null : () => _openRoom(recentEvents[i].room!),
                         child: Row(
@@ -480,6 +487,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                             EvaModelBrandIcon(
                               kind: model.cells[recentEvents[i].from]?.agent ?? recentEvents[i].from,
                               size: 22,
+                              showBg: false,
                               isDark: isDark,
                             ),
                             const SizedBox(width: 9),
@@ -490,8 +498,8 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                                   Text(
                                     model.cells[recentEvents[i].from]?.name ?? recentEvents[i].from,
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12.2,
+                                      fontWeight: FontWeight.w600,
                                       color: pal.textPrimary,
                                     ),
                                   ),
@@ -500,7 +508,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                                     recentEvents[i].headline,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 12, height: 1.35, color: pal.textSecondary),
+                                    style: TextStyle(fontSize: 12, height: 1.38, color: pal.textSecondary),
                                   ),
                                 ],
                               ),
@@ -520,42 +528,72 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
   }
 }
 
-class _TemplatePill extends StatelessWidget {
-  const _TemplatePill({
-    required this.icon,
-    required this.label,
+class _HiveActivityPulseStrip extends StatelessWidget {
+  const _HiveActivityPulseStrip({
+    required this.eventCount,
+    required this.busyCount,
     required this.pal,
-    required this.onTap,
+    required this.cardFill,
+    required this.cardBorder,
   });
 
-  final IconData icon;
-  final String label;
+  final int eventCount;
+  final int busyCount;
   final EvaHivePalette pal;
-  final VoidCallback onTap;
+  final Color cardFill;
+  final Color cardBorder;
 
   @override
   Widget build(BuildContext context) {
-    return EvaOctagonalFrame(
-      chamfer: 8,
-      glow: pal.isDark,
-      borderColor: pal.isDark ? pal.amber.withValues(alpha: 0.78) : pal.accent.withValues(alpha: 0.55),
-      fillColor: pal.isDark ? const Color(0xFF0E1118) : pal.cardBg,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    const heights = [0.28, 0.42, 0.35, 0.65, 0.50, 0.82, 0.70, 0.45, 0.90, 0.60, 0.52, 0.78];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: cardFill,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cardBorder, width: 0.8),
+      ),
+      child: Row(
         children: [
-          Icon(icon, size: 18, color: pal.isDark ? pal.amber : pal.accent),
-          const SizedBox(height: 5),
           Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            '最近 1 小时活跃脉冲',
+            style: TextStyle(fontSize: 11.2, color: pal.textSecondary),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SizedBox(
+              height: 18,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (int i = 0; i < heights.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 3),
+                    Expanded(
+                      child: FractionallySizedBox(
+                        heightFactor: (eventCount == 0 && busyCount == 0) ? 0.22 : heights[i],
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(2),
+                            color: i >= heights.length - 3 && busyCount > 0
+                                ? pal.accent
+                                : pal.amber.withValues(alpha: pal.isDark ? 0.72 : 0.65),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            '$eventCount 条',
             style: TextStyle(
-              fontFamily: 'EvaMatisse',
-              fontSize: 13.5,
-              fontWeight: FontWeight.w900,
-              color: pal.textPrimary,
+              fontFamily: 'JetBrainsMono',
+              fontSize: 10.8,
+              fontWeight: FontWeight.w700,
+              color: pal.amber,
             ),
           ),
         ],
@@ -564,11 +602,68 @@ class _TemplatePill extends StatelessWidget {
   }
 }
 
+class _TemplatePill extends StatelessWidget {
+  const _TemplatePill({
+    required this.icon,
+    required this.label,
+    required this.pal,
+    required this.cardFill,
+    required this.cardBorder,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final EvaHivePalette pal;
+  final Color cardFill;
+  final Color cardBorder;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: cardFill,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: cardBorder, width: 0.85),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: pal.isDark ? pal.amber : pal.accent),
+              const SizedBox(height: 5),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.textPrimary),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _HiveRoomCard extends StatelessWidget {
-  const _HiveRoomCard({required this.room, required this.pal, required this.onTap});
+  const _HiveRoomCard({
+    required this.room,
+    required this.pal,
+    required this.cardFill,
+    required this.cardBorder,
+    required this.onTap,
+  });
 
   final HiveRoom room;
   final EvaHivePalette pal;
+  final Color cardFill;
+  final Color cardBorder;
   final VoidCallback onTap;
 
   @override
@@ -582,111 +677,101 @@ class _HiveRoomCard extends StatelessWidget {
         : room.finished
         ? pal.nervGreen
         : pal.amber;
-    final doneFraction = tasks.isEmpty ? (room.finished ? 1.0 : 0.35) : (room.done / tasks.length).clamp(0.0, 1.0);
-    final pctInt = (doneFraction * 100).round();
 
     return RepaintBoundary(
-      child: EvaOctagonalFrame(
-        chamfer: 8,
-        borderColor: stateColor,
-        fillColor: pal.isDark ? const Color(0xFF0E1118) : pal.cardBg,
-        padding: const EdgeInsets.all(13),
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      child: Material(
+        color: cardFill,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(15),
+          side: BorderSide(
+            color: hasQuestion ? pal.nervRed.withValues(alpha: 0.55) : cardBorder,
+            width: hasQuestion ? 1.1 : 0.9,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  width: seats.isEmpty ? 24 : (22 + (seats.length.clamp(1, 4) - 1) * 14).toDouble(),
-                  height: 24,
-                  child: Stack(
-                    children: [
-                      if (seats.isEmpty)
-                        EvaModelBrandIcon(kind: 'dsh', size: 22, showBg: false, isDark: pal.isDark)
-                      else
-                        for (int i = 0; i < seats.length.clamp(0, 4); i++)
-                          Positioned(
-                            left: i * 14.0,
-                            child: EvaModelBrandIcon(
-                              kind: seats[i].agent,
-                              size: 22,
-                              showBg: false,
-                              isDark: pal.isDark,
-                            ),
+                Row(
+                  children: [
+                    SizedBox(
+                      width: seats.isEmpty ? 24 : (22 + (seats.length.clamp(1, 4) - 1) * 14).toDouble(),
+                      height: 24,
+                      child: Stack(
+                        children: [
+                          if (seats.isEmpty)
+                            EvaModelBrandIcon(kind: 'dsh', size: 22, showBg: false, isDark: pal.isDark)
+                          else
+                            for (int i = 0; i < seats.length.clamp(0, 4); i++)
+                              Positioned(
+                                left: i * 14.0,
+                                child: EvaModelBrandIcon(
+                                  kind: seats[i].agent,
+                                  size: 22,
+                                  showBg: false,
+                                  isDark: pal.isDark,
+                                ),
+                              ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            room.view.title.isNotEmpty ? room.view.title : '协作群 ${room.id.substring(0, 6)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 14.2, fontWeight: FontWeight.w700, color: pal.textPrimary),
                           ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        room.view.title.isNotEmpty ? room.view.title : '协作群 ${room.id.substring(0, 6)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 14.2, fontWeight: FontWeight.w800, color: pal.textPrimary),
+                          Text(
+                            '${seats.length} 个作战席位${tasks.isNotEmpty ? ' · 完成 ${room.done}/${tasks.length}' : ''}',
+                            style: TextStyle(fontSize: 11.4, color: pal.textMuted),
+                          ),
+                        ],
                       ),
-                      Text(
-                        '${seats.length} 个作战席位${tasks.isNotEmpty ? ' · 完成 ${room.done}/${tasks.length}' : ''}',
-                        style: TextStyle(fontSize: 11.2, color: pal.textMuted),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: stateColor.withValues(alpha: pal.isDark ? 0.22 : 0.11),
-                    border: Border.all(color: stateColor.withValues(alpha: 0.55), width: 0.8),
-                  ),
-                  child: Text(
-                    hasQuestion
-                        ? '待拍板'
-                        : room.view.paused
-                        ? '已暂停'
-                        : room.finished
-                        ? '已完成'
-                        : '协作中',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w900,
-                      color: stateColor,
                     ),
-                  ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: stateColor.withValues(alpha: pal.isDark ? 0.18 : 0.10),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        hasQuestion
+                            ? '待拍板'
+                            : room.view.paused
+                            ? '已暂停'
+                            : room.finished
+                            ? '已完成'
+                            : '协作中',
+                        style: TextStyle(fontSize: 10.8, fontWeight: FontWeight.w700, color: stateColor),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            if (tasks.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(child: EvaSlantedEnergyBar(fraction: doneFraction, segments: 10, height: 14)),
-                  const SizedBox(width: 8),
+                if (tasks.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  EvaSegmentedProgress(tasks: tasks, pal: pal, height: 6),
+                ],
+                if (lastSay != null && lastSay.isNotEmpty) ...[
+                  const SizedBox(height: 8),
                   Text(
-                    '$pctInt%',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w900,
-                      color: stateColor,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                    lastSay,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.2, height: 1.4, color: pal.textSecondary),
                   ),
                 ],
-              ),
-            ],
-            if (lastSay != null && lastSay.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                lastSay,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, height: 1.38, color: pal.textSecondary),
-              ),
-            ],
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );

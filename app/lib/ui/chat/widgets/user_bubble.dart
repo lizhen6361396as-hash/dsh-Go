@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../../state/composer_quote.dart' show splitQuote;
 import '../../../state/eva_ui_state.dart' show evaUiBuild;
 import '../../common/expand_reveal.dart';
+import '../../eva/eva_console_widgets.dart' show EvaHazardStripe;
 import '../../eva/eva_theme.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/theme.dart';
@@ -158,10 +159,10 @@ class UserBubble extends StatelessWidget {
         ? BoxDecoration(
             color: evaTokens.accentPrimary,
             borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(10),
-              topRight: Radius.circular(10),
-              bottomLeft: Radius.circular(10),
-              bottomRight: Radius.circular(3),
+              topLeft: Radius.circular(14),
+              topRight: Radius.circular(4),
+              bottomLeft: Radius.circular(14),
+              bottomRight: Radius.circular(14),
             ),
           )
         : themeStyle.pack == null
@@ -203,21 +204,37 @@ class UserBubble extends StatelessWidget {
         onTap: onTap,
         child: DecoratedBox(
           decoration: bubbleDecoration,
-          child: Padding(
-            padding: themeStyle.pack == null
-                ? const EdgeInsets.symmetric(horizontal: 16, vertical: 8)
-                : EdgeInsets.symmetric(
-                    horizontal: themeStyle.shapes.bubblePadH,
-                    vertical: themeStyle.shapes.bubblePadV,
+          child: Stack(
+            children: [
+              if (evaTokens != null)
+                Positioned(
+                  left: 7,
+                  top: 4,
+                  child: IgnorePointer(
+                    child: EvaHazardStripe(
+                      width: 14,
+                      height: 4.5,
+                      color: Colors.white.withValues(alpha: 0.28),
+                    ),
                   ),
-            child: MessageSelection(
-              text: _shown,
-              onQuote: onQuote,
-              onEdit: onEdit,
-              onMore: () => _menu(context),
-              onTap: onTap,
-              child: content,
-            ),
+                ),
+              Padding(
+                padding: themeStyle.pack == null
+                    ? const EdgeInsets.symmetric(horizontal: 16, vertical: 9)
+                    : EdgeInsets.symmetric(
+                        horizontal: themeStyle.shapes.bubblePadH,
+                        vertical: themeStyle.shapes.bubblePadV,
+                      ),
+                child: MessageSelection(
+                  text: _shown,
+                  onQuote: onQuote,
+                  onEdit: onEdit,
+                  onMore: () => _menu(context),
+                  onTap: onTap,
+                  child: content,
+                ),
+              ),
+            ],
           ),
         ),
       ),

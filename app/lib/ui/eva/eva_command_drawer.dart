@@ -131,16 +131,16 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                     Row(
                       children: [
                         Text(
-                          'EVA AGENT',
+                          '指揮中心',
                           style: TextStyle(
                             fontFamily: 'EvaMatisse',
-                            fontSize: 20,
+                            fontSize: 22,
                             fontWeight: FontWeight.w900,
-                            letterSpacing: 1.0,
+                            letterSpacing: 0.8,
                             color: tokens.textPrimary,
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 7),
                         EvaHazardStripe(width: 24, height: 8, color: tokens.accentPrimary),
                       ],
                     ),
@@ -148,9 +148,10 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                     Text(
                       isDark ? 'NERV // COMMAND · 02×00' : 'NERV // ARCHIVE · 02×00',
                       style: TextStyle(
-                        fontFamily: 'EvaMatisse',
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
+                        fontFamily: 'JetBrainsMono',
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.8,
                         color: tokens.textSecondary,
                       ),
                     ),
@@ -199,15 +200,16 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
 
           if (eva.isEva) ...[
             const SizedBox(height: 14),
-            _SectionTitle(label: '昼夜双版背景图片', tokens: tokens),
+            _SectionTitle(label: '昼夜视觉图集（点击实时切换）', tokens: tokens),
             const SizedBox(height: 8),
-            // Preset switcher: Canon Plugsuit / Concept Gold Silhouette / Beach Day-Night
+            // 3 Visual Thumbnail Preset Cards matching approved Board 3 Screen 09!
             Row(
-              spacing: 6,
+              spacing: 8,
               children: [
                 Expanded(
-                  child: _BgPresetChip(
-                    label: '原版战斗服',
+                  child: _BgPresetThumbCard(
+                    label: '沙滩×仪表',
+                    assetPath: evaBeachLightHeroAsset,
                     selected: eva.bgPreset == EvaBgPreset.gallery && !eva.hasCustomLightBg && !eva.hasCustomDarkBg,
                     tokens: tokens,
                     onTap: () {
@@ -217,8 +219,9 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                   ),
                 ),
                 Expanded(
-                  child: _BgPresetChip(
+                  child: _BgPresetThumbCard(
                     label: '金日剪影',
+                    assetPath: evaSilhouetteLightHeroAsset,
                     selected: eva.bgPreset == EvaBgPreset.silhouette && !eva.hasCustomLightBg && !eva.hasCustomDarkBg,
                     tokens: tokens,
                     onTap: () {
@@ -228,8 +231,9 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                   ),
                 ),
                 Expanded(
-                  child: _BgPresetChip(
+                  child: _BgPresetThumbCard(
                     label: '海滩昼夜',
+                    assetPath: evaBeachDarkBgAsset,
                     selected: eva.bgPreset == EvaBgPreset.beach && !eva.hasCustomLightBg && !eva.hasCustomDarkBg,
                     tokens: tokens,
                     onTap: () {
@@ -240,19 +244,21 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             // Independent Light & Dark background pickers + custom avatar
             Container(
               decoration: BoxDecoration(
-                color: tokens.surface,
-                border: Border.all(color: tokens.hairline, width: 0.8),
+                color: isDark ? const Color(0xFF12161E) : const Color(0xFFFCFAF5),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: tokens.hairline, width: 0.85),
               ),
+              clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
                   _DrawerTile(
                     icon: Icons.light_mode_outlined,
                     title: '替换浅色模式背景图',
-                    subtitle: eva.hasCustomLightBg ? '已使用自定义浅色图（点右侧恢复）' : '默认：纯白金箔双人画廊图',
+                    subtitle: eva.hasCustomLightBg ? '已使用自定义浅色图（点右侧恢复）' : '默认：阳光沙滩双人组',
                     tokens: tokens,
                     trailing: eva.hasCustomLightBg
                         ? IconButton(
@@ -273,7 +279,7 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                   _DrawerTile(
                     icon: Icons.dark_mode_outlined,
                     title: '替换深色模式背景图',
-                    subtitle: eva.hasCustomDarkBg ? '已使用自定义深色图（点右侧恢复）' : '默认：暗曜石金蚀双人图',
+                    subtitle: eva.hasCustomDarkBg ? '已使用自定义深色图（点右侧恢复）' : '默认：凯迪拉克 9K OLED 战斗服',
                     tokens: tokens,
                     trailing: eva.hasCustomDarkBg
                         ? IconButton(
@@ -348,6 +354,11 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                   onSelected: (_) => ctrl.toggleFocusReading(),
                 ),
                 FilterChip(
+                  label: const Text('120Hz 动态仪表'),
+                  selected: eva.enableMotion,
+                  onSelected: (v) => unawaited(ctrl.setEnableMotion(v)),
+                ),
+                FilterChip(
                   label: const Text('显示背景图'),
                   selected: eva.showScene,
                   onSelected: (v) => unawaited(ctrl.setShowScene(v)),
@@ -360,17 +371,14 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
 
           // 4) Antigravity Risk Guard Highlight
           InkWell(
+            borderRadius: BorderRadius.circular(14),
             onTap: () => _push(context, const AntigravityRiskGuardPage()),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
               decoration: BoxDecoration(
                 color: tokens.semanticSuccess.withValues(alpha: isDark ? 0.14 : 0.08),
-                border: Border(
-                  left: BorderSide(color: tokens.semanticSuccess, width: 2.5),
-                  top: BorderSide(color: tokens.semanticSuccess.withValues(alpha: 0.30), width: 0.7),
-                  right: BorderSide(color: tokens.semanticSuccess.withValues(alpha: 0.30), width: 0.7),
-                  bottom: BorderSide(color: tokens.semanticSuccess.withValues(alpha: 0.30), width: 0.7),
-                ),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: tokens.semanticSuccess.withValues(alpha: 0.34), width: 0.85),
               ),
               child: Row(
                 children: [
@@ -382,11 +390,11 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                       children: [
                         Text(
                           'Antigravity 风控红线守护',
-                          style: TextStyle(fontSize: 13.2, fontWeight: FontWeight.w800, color: tokens.textPrimary),
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tokens.textPrimary),
                         ),
                         Text(
                           '指挥部硬锁 1 路 · 单聊默认 1 可调 2 · Clash 门禁',
-                          style: TextStyle(fontSize: 11, color: tokens.textSecondary),
+                          style: TextStyle(fontSize: 11.2, color: tokens.textSecondary),
                         ),
                       ],
                     ),
@@ -402,9 +410,11 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
           // 5) Core Functional Entries
           Container(
             decoration: BoxDecoration(
-              color: tokens.surface,
-              border: Border.all(color: tokens.hairline, width: 0.8),
+              color: isDark ? const Color(0xFF12161E) : const Color(0xFFFCFAF5),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: tokens.hairline, width: 0.85),
             ),
+            clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
                 _DrawerTile(
@@ -463,15 +473,17 @@ class _SectionTitle extends StatelessWidget {
   );
 }
 
-class _BgPresetChip extends StatelessWidget {
-  const _BgPresetChip({
+class _BgPresetThumbCard extends StatelessWidget {
+  const _BgPresetThumbCard({
     required this.label,
+    required this.assetPath,
     required this.selected,
     required this.tokens,
     required this.onTap,
   });
 
   final String label;
+  final String assetPath;
   final bool selected;
   final EvaThemeTokens tokens;
   final VoidCallback onTap;
@@ -481,24 +493,61 @@ class _BgPresetChip extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8.5, horizontal: 8),
         decoration: BoxDecoration(
-          color: selected ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.22 : 0.10) : tokens.surface,
+          color: tokens.isDark ? const Color(0xFF12161E) : const Color(0xFFFCFAF5),
+          borderRadius: BorderRadius.circular(11),
           border: Border.all(
             color: selected ? tokens.accentPrimary : tokens.hairline,
-            width: selected ? 1.2 : 0.8,
+            width: selected ? 1.5 : 0.85,
           ),
         ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 11.8,
-            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-            color: selected ? tokens.accentPrimary : tokens.textPrimary,
-          ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 58,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image(
+                    image: ResizeImage(AssetImage(assetPath), width: 240),
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -0.35),
+                    gaplessPlayback: true,
+                  ),
+                  if (selected)
+                    Positioned(
+                      right: 5,
+                      top: 5,
+                      child: Container(
+                        width: 17,
+                        height: 17,
+                        decoration: BoxDecoration(
+                          color: tokens.accentPrimary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.check_rounded, size: 12, color: Colors.white),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11.2,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? tokens.accentPrimary : tokens.textPrimary,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -590,9 +639,8 @@ class _DrawerTile extends StatelessWidget {
                       Text(
                         title,
                         style: TextStyle(
-                          fontFamily: 'EvaMatisse',
-                          fontSize: 14.8,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 13.8,
+                          fontWeight: FontWeight.w600,
                           color: tokens.textPrimary,
                         ),
                       ),

@@ -5,10 +5,12 @@
 import 'package:flutter/material.dart';
 
 import '../../feel/feel.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
 import '../common/app_sheet.dart';
 import '../common/list_page_row.dart' show ListPageRow;
 import '../common/overview_card.dart' show OverviewChevron;
 import '../common/segmented_pill.dart';
+import '../eva/eva_theme.dart';
 
 export '../common/segmented_pill.dart' show PillSegment, SegmentedPill;
 import '../../l10n/l10n.dart';
@@ -69,6 +71,28 @@ class SettingsIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (evaUiBuild) {
+      final tokens = EvaThemeTokens.of(context);
+      final bg = danger
+          ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.18 : 0.10)
+          : (tokens.isDark ? const Color(0xFF1A202D) : const Color(0xFFF2EFE6));
+      final fg = danger ? tokens.accentPrimary : tokens.textPrimary.withValues(alpha: 0.84);
+      return Container(
+        width: SettingsMetrics.icon,
+        height: SettingsMetrics.icon,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: danger
+                ? tokens.accentPrimary.withValues(alpha: 0.35)
+                : tokens.hairline.withValues(alpha: tokens.isDark ? 0.8 : 0.7),
+            width: 0.75,
+          ),
+        ),
+        child: Icon(icon, size: SettingsMetrics.iconGlyph, color: fg),
+      );
+    }
     final colors = DshColors.of(context);
     final bg = danger ? colors.dangerContainer : colors.identity[tint % colors.identity.length];
     final fg = danger ? colors.onDangerContainer : colors.onIdentity[tint % colors.onIdentity.length];

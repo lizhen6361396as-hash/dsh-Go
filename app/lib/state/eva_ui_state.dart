@@ -17,9 +17,9 @@ const bool evaUiBuild = String.fromEnvironment('DSH_EVA_BUILD') == '1';
 enum EvaUiMode { eva, standard }
 
 /// Built-in paired Light/Dark dual-pilot artwork presets.
-/// - [gallery]: Canon-plugsuit linen gold-sun (Light) + obsidian amber-eclipse (Dark).
-/// - [silhouette]: Concept-art gold-sun silhouette (Light) + obsidian amber-eclipse (Dark).
-/// - [beach]: Sunlit ocean duo (Light) + moonlit ocean duo (Dark).
+/// - [gallery]: Default — Sunlit beach duo (Light) + vivid canon plugsuit on obsidian Cadillac OLED (Dark).
+/// - [silhouette]: Gold-sun silhouette on warm linen (Light) + vivid canon plugsuit on obsidian (Dark).
+/// - [beach]: Sunlit ocean beach duo (Light) + moonlit ocean beach duo (Dark).
 enum EvaBgPreset { gallery, silhouette, beach }
 
 /// Top-level shell destinations (strictly 2 visible tabs: `01 对话` & `02 指挥部`;
@@ -30,7 +30,7 @@ class EvaUiState {
   const EvaUiState({
     this.mode = EvaUiMode.eva,
     this.character = EvaCharacter.asuka,
-    this.bgPreset = EvaBgPreset.silhouette,
+    this.bgPreset = EvaBgPreset.gallery,
     this.showPortrait = true,
     this.showScene = true,
     this.enableMotion = true,
@@ -178,7 +178,7 @@ class EvaUiController extends Notifier<EvaUiState> {
       final packs = await EvaPackRepository.listInstalled();
       final mode = prefs.getString(_modeKey) == EvaUiMode.standard.name ? EvaUiMode.standard : EvaUiMode.eva;
       final character = EvaCharacter.values.asNameMap()[prefs.getString(_characterKey)] ?? EvaCharacter.asuka;
-      final bgPreset = EvaBgPreset.values.asNameMap()[prefs.getString(_bgPresetKey)] ?? EvaBgPreset.silhouette;
+      final bgPreset = EvaBgPreset.values.asNameMap()[prefs.getString(_bgPresetKey)] ?? EvaBgPreset.gallery;
       final customPath = prefs.getString(_customPortraitKey)?.trim();
       final customLight = prefs.getString(_customLightBgKey)?.trim();
       final customDark = prefs.getString(_customDarkBgKey)?.trim();

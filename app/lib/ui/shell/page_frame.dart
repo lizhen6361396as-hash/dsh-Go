@@ -6,11 +6,51 @@ import 'package:flutter/services.dart';
 
 import '../../desktop/platform.dart';
 import '../../l10n/l10n.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
 import '../common/ui_trace.dart';
 import '../common/side_insets.dart';
+import '../eva/eva_theme.dart';
 import '../settings/index/spot_anchor.dart' show seekSpot;
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+
+/// Maps secondary-page top header titles into EVA Traditional Chinese ONLY for the header chrome.
+/// All inner rows, descriptions, and controls remain crisp native Simplified Chinese.
+String _evaHeaderTitle(String raw) {
+  const map = <String, String>{
+    '设置': '系統設置',
+    '风控红线守护中心': '風控守護',
+    '风控守护': '風控守護',
+    '模型与接口': '模型與接口',
+    '模型渠道': '模型渠道',
+    '提供商': '模型渠道',
+    '权限': '權限控制',
+    '外观': '外觀設置',
+    '通用': '通用設置',
+    '本机引擎': '本機核心引擎',
+    '引擎': '本機核心引擎',
+    '引擎参数': '引擎參數',
+    '远程主机': '遠程主機',
+    '语音': '語音與通話',
+    '通知': '通知管理',
+    '性能': '性能與省電',
+    '隐私': '隱私與安全',
+    '关于': '關於終端',
+    '诊断': '系統診斷',
+    '插件': '擴展插件',
+    '手机控制': '手機技能控制',
+    '联网搜索': '聯網檢索',
+    '多媒体': '多媒體設置',
+    '个性化': '個性化偏好',
+    '界面': '界面與佈局',
+    '后台保活': '後台保活指南',
+    '系统访问': '系統權限訪問',
+    '透明记忆与知识库': '透明記憶庫',
+    '成本感知 T0 路由': '路由與壓縮',
+    'Antigravity 配额手动查询': '配額查詢',
+  };
+  return map[raw] ?? raw;
+}
 
 /// Supplies a custom backdrop to descendant [AppPage] widgets in place of the
 /// default [AppBackdrop] (e.g. 伙伴小屋's scene or custom image behind subpages).
@@ -179,9 +219,55 @@ class _AppPageState extends State<AppPage> {
     // bar, on both sides alike.
     final inset = sideInsetFor(padding);
     final side = EdgeInsets.symmetric(horizontal: AppPage.sideFor(MediaQuery.sizeOf(context).width, inset: inset));
+    final evaTokens = evaUiBuild ? EvaThemeTokens.of(context) : null;
+    final headerTitle = evaTokens != null ? _evaHeaderTitle(widget.title) : widget.title;
     Widget? header;
     if (widget.hero case final hero?) {
       header = hero;
+    } else if (widget.showLargeTitle && evaTokens != null) {
+      header = Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              evaTokens.isDark ? 'NERV // COMMAND' : 'NERV // ARCHIVE',
+              style: TextStyle(
+                fontFamily: 'JetBrainsMono',
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.4,
+                color: evaTokens.textMuted,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Semantics(
+              header: true,
+              namesRoute: true,
+              child: Text(
+                headerTitle,
+                style: TextStyle(
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 30,
+                  fontWeight: FontWeight.w900,
+                  height: 1.08,
+                  letterSpacing: 0.4,
+                  color: evaTokens.textPrimary,
+                ),
+              ),
+            ),
+            if (widget.subtitle case final subtitle?) ...[
+              const SizedBox(height: 5),
+              DefaultTextStyle.merge(
+                style: TextStyle(fontSize: 13, height: 1.38, color: evaTokens.textSecondary),
+                child: subtitle,
+              ),
+            ],
+            const SizedBox(height: 12),
+            Container(height: 1.2, color: evaTokens.accentPrimary.withValues(alpha: evaTokens.isDark ? 0.80 : 0.72)),
+          ],
+        ),
+      );
     } else if (widget.showLargeTitle) {
       header = Padding(
         padding: const EdgeInsets.fromLTRB(24, 6, 24, 20),
@@ -288,6 +374,30 @@ class _AppPageState extends State<AppPage> {
                         // The first page of a part of the desktop window has nowhere to go back to.
                         (isDesktop && ModalRoute.of(context)?.canPop == false
                             ? const SizedBox(width: 44)
+                            : evaTokens != null
+                            ? Tooltip(
+                                message: l10n.commonBack,
+                                child: Material(
+                                  color: evaTokens.surface,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    side: BorderSide(color: evaTokens.hairline, width: 0.9),
+                                  ),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () => Navigator.of(context).maybePop(),
+                                    child: SizedBox(
+                                      width: 38,
+                                      height: 38,
+                                      child: Icon(
+                                        Icons.arrow_back_ios_new_rounded,
+                                        size: 16,
+                                        color: evaTokens.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
                             : GlassIconButton(
                                 icon: AppIcons.back,
                                 tooltip: l10n.commonBack,
@@ -306,11 +416,18 @@ class _AppPageState extends State<AppPage> {
                     child: Semantics(
                       header: !_hasHeader,
                       child: Text(
-                        widget.title,
+                        headerTitle,
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium,
+                        style: evaTokens != null
+                            ? TextStyle(
+                                fontFamily: 'EvaMatisse',
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                                color: evaTokens.textPrimary,
+                              )
+                            : theme.textTheme.titleMedium,
                       ),
                     ),
                   ),

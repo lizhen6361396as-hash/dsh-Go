@@ -17,6 +17,7 @@ import '../../state/balance_state.dart';
 import '../../state/connection_state.dart';
 import '../../state/easter_egg_state.dart';
 import '../../state/engine_settings_state.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
 import '../../state/features_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/phone_state.dart';
@@ -38,6 +39,7 @@ import '../engine/engine_screen.dart';
 import '../engine/engine_status.dart';
 import '../engine_settings/engine_settings_hub.dart';
 import '../engine_settings/web_search_page.dart';
+import '../eva/eva_theme.dart';
 import 'media_settings_page.dart';
 import 'stargazer_plaque.dart' show StargazerHubPill, WhaleIslandSettingsBanner;
 import '../features/feature_catalog.dart' show communityPage;
@@ -165,8 +167,19 @@ class SettingsScreen extends ConsumerWidget {
                   onTap: () => Navigator.of(context).push(SettingsSearchPage.route()),
                 ),
         ),
-        const SettingsOverview(),
-        if (slim.shows(SlimFeature.whaleIsland)) const WhaleIslandSettingsBanner(),
+        if (evaUiBuild)
+          _EvaSettingsStatusCard(
+            engineLabel: engine.label,
+            engineTone: engine.tone,
+            dshVersion: runtime.status.dshVersion,
+            appVersion: update.current.name,
+            onTapEngine: () => _push(context, const EngineScreen()),
+            onTapGuard: () => _push(context, const AntigravityRiskGuardPage()),
+          )
+        else ...[
+          const SettingsOverview(),
+          if (slim.shows(SlimFeature.whaleIsland)) const WhaleIslandSettingsBanner(),
+        ],
         SettingsSection(
           title: l10n.hubGroupAi,
           children: [
@@ -191,15 +204,15 @@ class SettingsScreen extends ConsumerWidget {
             SettingsTile(
               icon: AppIcons.hive,
               tint: SettingsHues.ai,
-              title: l10n.hiveTitle,
-              subtitle: l10n.hiveSubtitle,
+              title: evaUiBuild ? 'NERV 指挥部' : l10n.hiveTitle,
+              subtitle: evaUiBuild ? '多模型协同评审、编码审查与拍板管理' : l10n.hiveSubtitle,
               onTap: () => Navigator.of(context).push(HivePage.route()),
             ),
             SettingsTile(
               icon: Icons.verified_user_rounded,
               tint: SettingsHues.ai,
               title: 'Antigravity 风控红线守护中心',
-              subtitle: 'Clash 强门禁 · 仅美国635 中继 AI 可用 · 最多 3 路并发',
+              subtitle: 'Clash 强门禁 · 单聊上限 2 路 · 指挥部硬锁 1 路',
               onTap: () => _push(context, const AntigravityRiskGuardPage()),
             ),
             SettingsTile(
@@ -289,7 +302,7 @@ class SettingsScreen extends ConsumerWidget {
               value: settings.foldCompletedTurns,
               onChanged: (v) => unawaited(notifier.setFoldCompletedTurns(v)),
             ),
-            if (slim.shows(SlimFeature.pets)) const PetEntryTile(tint: SettingsHues.appearance),
+            if (!evaUiBuild && slim.shows(SlimFeature.pets)) const PetEntryTile(tint: SettingsHues.appearance),
           ],
         ),
         SettingsSection(
@@ -384,7 +397,7 @@ class SettingsScreen extends ConsumerWidget {
                 value: Text(l10n.askAiTooltip),
                 onTap: () => unawaited(askAi(context, AskAiTopic.overview)),
               ),
-            if (slim.shows(SlimFeature.community))
+            if (!evaUiBuild && slim.shows(SlimFeature.community))
               SettingsTile(
                 icon: AppIcons.community,
                 tint: SettingsHues.help,
@@ -410,10 +423,26 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
-        Padding(
-          padding: EdgeInsets.only(top: desktop ? 12 : 8, bottom: desktop ? 8 : 0),
-          child: Center(child: BrandMark(size: 18, color: colors.textDisabled)),
-        ),
+        if (!evaUiBuild)
+          Padding(
+            padding: EdgeInsets.only(top: desktop ? 12 : 8, bottom: desktop ? 8 : 0),
+            child: Center(child: BrandMark(size: 18, color: colors.textDisabled)),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 10),
+            child: Center(
+              child: Text(
+                'EVA AGENT · NERV TERMINAL ${update.current.name}',
+                style: TextStyle(
+                  fontFamily: 'JetBrainsMono',
+                  fontSize: 10.5,
+                  letterSpacing: 1.2,
+                  color: colors.textDisabled,
+                ),
+              ),
+            ),
+          ),
       ],
     );
     final themedPage = desktop
@@ -568,6 +597,106 @@ class _SettingsOverviewState extends ConsumerState<SettingsOverview> {
                 text: [l10n.hubSettingsEngine, engine.label, if (dsh != null) 'DSH $dsh'].join(' · '),
               ),
         onFooterTap: isDesktop ? null : () => _push(const EngineScreen()),
+      ),
+    );
+  }
+}
+
+/// Minimalist editorial top status summary card for EVA Agent settings (zero DSH whale UI).
+class _EvaSettingsStatusCard extends StatelessWidget {
+  const _EvaSettingsStatusCard({
+    required this.engineLabel,
+    required this.engineTone,
+    required this.dshVersion,
+    required this.appVersion,
+    required this.onTapEngine,
+    required this.onTapGuard,
+  });
+
+  final String engineLabel;
+  final StatusTone engineTone;
+  final String? dshVersion;
+  final String appVersion;
+  final VoidCallback onTapEngine;
+  final VoidCallback onTapGuard;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = EvaThemeTokens.of(context);
+    final cardFill = tokens.isDark ? const Color(0xFF12161E) : const Color(0xFFFCFAF5);
+    final borderColor = tokens.isDark
+        ? Colors.white.withValues(alpha: 0.10)
+        : const Color(0xFF1A1C22).withValues(alpha: 0.10);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+      child: Container(
+        decoration: BoxDecoration(
+          color: cardFill,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: borderColor, width: 0.9),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            InkWell(
+              onTap: onTapEngine,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.18 : 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(Icons.memory_rounded, size: 20, color: tokens.accentPrimary),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'EVA Agent · 本机核心',
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: tokens.textPrimary),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            dshVersion != null ? '核心版本 $dshVersion · $engineLabel' : '客户端 $appVersion · $engineLabel',
+                            style: TextStyle(fontSize: 12.2, color: tokens.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    StatusChip(tone: engineTone, label: engineLabel),
+                  ],
+                ),
+              ),
+            ),
+            Divider(height: 1, thickness: 0.65, indent: 16, endIndent: 16, color: tokens.hairline),
+            InkWell(
+              onTap: onTapGuard,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                child: Row(
+                  children: [
+                    Icon(Icons.verified_user_outlined, size: 17, color: tokens.semanticSuccess),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '风控红线守护 · Clash 门禁与并发保护已启用',
+                        style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, size: 18, color: tokens.textMuted),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

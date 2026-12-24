@@ -298,7 +298,8 @@ class _AssistantMessageState extends State<AssistantMessage> {
           final eva = ref.watch(evaUiProvider);
           final resolved = tokens ?? EvaThemeTokens.resolve(eva.character, isDark: isDark, pack: eva.activePack);
           final modelName = (widget.item.model?.trim().isNotEmpty ?? false) ? widget.item.model!.trim() : 'DeepSeek';
-          final fill = resolved.surface.withValues(alpha: eva.bubbleOpacity.clamp(0.76, 0.96));
+          final fill = (isDark ? const Color(0xFF12161E) : const Color(0xFFFCFAF5))
+              .withValues(alpha: eva.bubbleOpacity.clamp(0.84, 0.97));
           return RepaintBoundary(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -313,9 +314,26 @@ class _AssistantMessageState extends State<AssistantMessage> {
                       Text(
                         modelName,
                         style: TextStyle(
-                          fontSize: 11.2,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
                           color: resolved.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: resolved.accentSecondary.withValues(alpha: isDark ? 0.18 : 0.12),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          resolved.codeBadge,
+                          style: TextStyle(
+                            fontFamily: 'JetBrainsMono',
+                            fontSize: 9.2,
+                            fontWeight: FontWeight.w700,
+                            color: resolved.accentSecondary,
+                          ),
                         ),
                       ),
                     ],
@@ -323,27 +341,24 @@ class _AssistantMessageState extends State<AssistantMessage> {
                 ),
                 SizedBox(
                   width: double.infinity,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-                    decoration: BoxDecoration(
-                      color: fill,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(2),
-                        topRight: Radius.circular(8),
-                        bottomLeft: Radius.circular(8),
-                        bottomRight: Radius.circular(8),
-                      ),
-                      border: Border(
-                        left: BorderSide(
-                          color: resolved.accentPrimary.withValues(alpha: isDark ? 0.70 : 0.65),
-                          width: 2.0,
-                        ),
-                        top: BorderSide(color: resolved.hairline, width: 0.65),
-                        right: BorderSide(color: resolved.hairline, width: 0.65),
-                        bottom: BorderSide(color: resolved.hairline, width: 0.65),
-                      ),
+                  child: CustomPaint(
+                    foregroundPainter: _EvaCornerBracketsPainter(
+                      color: resolved.accentPrimary.withValues(alpha: isDark ? 0.65 : 0.55),
                     ),
-                    child: child,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: fill,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.09)
+                              : const Color(0xFF1A1C22).withValues(alpha: 0.09),
+                          width: 0.85,
+                        ),
+                      ),
+                      child: child,
+                    ),
                   ),
                 ),
               ],
@@ -685,4 +700,46 @@ class _StallDotState extends State<_StallDot> with SingleTickerProviderStateMixi
       ),
     );
   }
+}
+
+/// Delicate 10px NERV L-corner tactical brackets framing EVA assistant reply cards.
+class _EvaCornerBracketsPainter extends CustomPainter {
+  const _EvaCornerBracketsPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const len = 10.0;
+    const inset = 1.0;
+    final p = Paint()
+      ..color = color
+      ..strokeWidth = 1.25
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    // Top-left L bracket
+    canvas.drawPath(
+      Path()
+        ..moveTo(inset, inset + len)
+        ..lineTo(inset, inset + 4)
+        ..quadraticBezierTo(inset, inset, inset + 4, inset)
+        ..lineTo(inset + len, inset),
+      p,
+    );
+    // Bottom-right L bracket
+    final rx = size.width - inset;
+    final by = size.height - inset;
+    canvas.drawPath(
+      Path()
+        ..moveTo(rx - len, by)
+        ..lineTo(rx - 4, by)
+        ..quadraticBezierTo(rx, by, rx, by - 4)
+        ..lineTo(rx, by - len),
+      p,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _EvaCornerBracketsPainter old) => old.color != color;
 }

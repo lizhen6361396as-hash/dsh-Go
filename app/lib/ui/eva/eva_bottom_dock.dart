@@ -39,7 +39,7 @@ class EvaBottomChamferBar extends StatelessWidget {
           Expanded(
             child: _SlantedDockTab(
               number: '01',
-              label: '對話',
+              label: '对话',
               active: activeIndex == 0,
               badge: chatPending,
               tokens: tokens,
@@ -67,7 +67,7 @@ class EvaBottomChamferBar extends StatelessWidget {
           Expanded(
             child: _SlantedDockTab(
               number: '02',
-              label: '指揮部',
+              label: '指挥部',
               active: activeIndex == 1,
               badge: hivePending,
               tokens: tokens,
@@ -120,9 +120,8 @@ class _SlantedDockTab extends StatelessWidget {
               Text(
                 number,
                 style: TextStyle(
-                  fontFamily: 'EvaMatisse',
-                  fontSize: 17.5,
-                  fontWeight: FontWeight.w900,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
                   letterSpacing: -0.2,
                   color: fg,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -132,9 +131,8 @@ class _SlantedDockTab extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontFamily: 'EvaMatisse',
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w900,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
                   color: fg,
                 ),
               ),

@@ -12,6 +12,8 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
+import '../eva/eva_theme.dart';
 import '../shell/adaptive/adaptive_layout.dart' show WindowClass;
 import '../theme/glass.dart';
 import '../theme/motion.dart';
@@ -564,6 +566,65 @@ class SheetGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final horizontal = _InAppSheet.of(context) ? kSheetGutter : 16.0;
     final themeStyle = DshThemeStyle.of(context);
+    if (evaUiBuild && themeStyle.pack == null) {
+      final tokens = EvaThemeTokens.of(context);
+      final cardFill = tokens.isDark ? const Color(0xFF12161E) : const Color(0xFFFCFAF5);
+      final borderColor = tokens.isDark
+          ? Colors.white.withValues(alpha: 0.10)
+          : const Color(0xFF1A1C22).withValues(alpha: 0.10);
+      return Padding(
+        padding: margin ?? EdgeInsets.symmetric(horizontal: horizontal, vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (title case final label?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12.2,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.3,
+                      color: tokens.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+            Container(
+              decoration: BoxDecoration(
+                color: cardFill,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: borderColor, width: 0.9),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final (index, child) in children.indexed) ...[
+                      if (index > 0)
+                        Divider(
+                          height: 1,
+                          thickness: 0.65,
+                          indent: 16,
+                          endIndent: 16,
+                          color: tokens.hairline.withValues(alpha: tokens.isDark ? 0.65 : 0.75),
+                        ),
+                      child,
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final radius = themeStyle.pack == null ? AppShape.radiusLg : themeStyle.scaledBorderRadius(AppShape.lg);
     final shape = themeStyle.pack == null
         ? const RoundedSuperellipseBorder(borderRadius: AppShape.radiusLg)

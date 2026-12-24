@@ -45,6 +45,8 @@ class EvaSingleChatHeader extends StatelessWidget {
     required this.tokens,
     required this.compactMode,
     required this.showHomeBack,
+    this.headerTitle,
+    this.headerNumber = '01',
     required this.searchOpen,
     required this.searchController,
     required this.searchFocus,
@@ -64,6 +66,8 @@ class EvaSingleChatHeader extends StatelessWidget {
   final EvaThemeTokens tokens;
   final bool compactMode;
   final bool showHomeBack;
+  final String? headerTitle;
+  final String headerNumber;
   final bool searchOpen;
   final TextEditingController searchController;
   final FocusNode searchFocus;
@@ -128,7 +132,7 @@ class EvaSingleChatHeader extends StatelessWidget {
                         textBaseline: TextBaseline.alphabetic,
                         children: [
                           Text(
-                            '01',
+                            headerNumber,
                             style: TextStyle(
                               fontFamily: 'EvaMatisse',
                               fontSize: compactMode ? 40 : 48,
@@ -141,7 +145,7 @@ class EvaSingleChatHeader extends StatelessWidget {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            '終端對話',
+                            headerTitle ?? '終端對話',
                             style: TextStyle(
                               fontFamily: 'EvaMatisse',
                               fontSize: compactMode ? 23 : 27,
@@ -341,9 +345,8 @@ class EvaInboxRowCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontFamily: 'EvaMatisse',
-                                fontSize: compact ? 15.2 : 16.2,
-                                fontWeight: FontWeight.w700,
+                                fontSize: compact ? 14.8 : 15.5,
+                                fontWeight: FontWeight.w600,
                                 color: tokens.textPrimary,
                               ),
                             ),
@@ -352,9 +355,8 @@ class EvaInboxRowCard extends StatelessWidget {
                           Text(
                             _formatTime(entry.updatedMs),
                             style: TextStyle(
-                              fontFamily: 'EvaMatisse',
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                              fontSize: 11.8,
+                              fontWeight: FontWeight.w500,
                               color: tokens.textMuted,
                               fontFeatures: const [FontFeature.tabularFigures()],
                             ),

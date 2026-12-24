@@ -255,9 +255,9 @@ ThemeData _build(
     glyphLocale,
   ).apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
   final packTextTheme = applyThemePackTypography(baseTextTheme, themePack, loadedFonts);
-  // EVA Agent build: apply authentic fat-stem Matisse-EB (`EvaMatisse`) to all UI chrome
-  // (display, headlines, titles, tabs, buttons, labels) while preserving clean system sans-serif
-  // on bodyLarge/bodyMedium/bodySmall for comfortable long-form AI reading & coding.
+  // EVA Agent build: apply authentic fat-stem Matisse-EB (`EvaMatisse`) ONLY to display & page-header
+  // headlines (`display*`, `headline*`). All list rows, buttons, tabs, settings labels, and long-form
+  // messages stay on clean native Simplified sans-serif for crisp modern readability.
   final textTheme = evaTokens == null
       ? packTextTheme
       : packTextTheme.copyWith(
@@ -267,17 +267,11 @@ ThemeData _build(
           headlineLarge: packTextTheme.headlineLarge?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
           headlineMedium: packTextTheme.headlineMedium?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
           headlineSmall: packTextTheme.headlineSmall?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
-          titleLarge: packTextTheme.titleLarge?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
-          titleMedium: packTextTheme.titleMedium?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
-          titleSmall: packTextTheme.titleSmall?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w700),
-          labelLarge: packTextTheme.labelLarge?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w700),
-          labelMedium: packTextTheme.labelMedium?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w700),
-          labelSmall: packTextTheme.labelSmall?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w700),
         );
   final themeStyle = buildDshThemeStyle(themePack, scheme.brightness, loadedFonts);
-  final rSm = evaTokens != null ? 4.0 : (themePack == null ? AppShape.sm : themeStyle.scaleRadius(AppShape.sm));
-  final rMd = evaTokens != null ? 5.0 : (themePack == null ? AppShape.md : themeStyle.scaleRadius(AppShape.md));
-  final rXl = evaTokens != null ? 8.0 : (themePack == null ? AppShape.xl : themeStyle.scaleRadius(AppShape.xl));
+  final rSm = evaTokens != null ? 8.0 : (themePack == null ? AppShape.sm : themeStyle.scaleRadius(AppShape.sm));
+  final rMd = evaTokens != null ? 14.0 : (themePack == null ? AppShape.md : themeStyle.scaleRadius(AppShape.md));
+  final rXl = evaTokens != null ? 18.0 : (themePack == null ? AppShape.xl : themeStyle.scaleRadius(AppShape.xl));
   final radiusMd = evaTokens != null
       ? BorderRadius.all(Radius.circular(rMd))
       : (themePack == null ? AppShape.radiusMd : BorderRadius.all(Radius.circular(rMd)));

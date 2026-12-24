@@ -873,15 +873,30 @@ class _ComposerGlass extends StatelessWidget {
     if (evaUiBuild && themeStyle.pack == null) {
       final isDark = Theme.of(context).brightness == Brightness.dark;
       final evaTokens = Theme.of(context).extension<EvaThemeTokens>();
-      final bg = (evaTokens?.surface ?? (isDark ? const Color(0xFF13161E) : Colors.white)).withValues(alpha: 0.96);
-      final line = evaTokens?.hairline ?? (isDark ? Colors.white.withValues(alpha: 0.12) : Colors.black12);
+      final bg = (evaTokens != null
+              ? (isDark ? const Color(0xFF12161E) : const Color(0xFFFCFAF5))
+              : (isDark ? const Color(0xFF13161E) : Colors.white))
+          .withValues(alpha: 0.97);
+      final line = evaTokens != null
+          ? (isDark
+                ? Colors.white.withValues(alpha: 0.14)
+                : evaTokens.accentPrimary.withValues(alpha: 0.22))
+          : (isDark ? Colors.white.withValues(alpha: 0.12) : Colors.black12);
+      // Restore Unit-03 sleek single-row morphing floating capsule pill with subtle EVA accent trim.
       return AnimatedBuilder(
         animation: open,
         builder: (context, child) => Container(
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: line, width: 0.9),
+            borderRadius: BorderRadius.lerp(closedRadius, openedRadius, open.value),
+            border: Border.all(color: line, width: 0.95),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.05),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
           child: child,
         ),

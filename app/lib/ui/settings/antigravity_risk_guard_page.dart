@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/connection_state.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
+import '../eva/eva_theme.dart';
 import '../shell/page_frame.dart';
 import 'settings_widgets.dart';
 
@@ -207,10 +209,20 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final tokens = evaUiBuild ? EvaThemeTokens.of(context) : null;
     final level = (_audit['level'] ?? 'warn').toString();
     final items = (_audit['items'] is List) ? (_audit['items'] as List) : const [];
+    final okCount = items.where((raw) => (_asMap(raw)['status'] ?? '') == 'ok').length;
+    final score = items.isEmpty ? (level == 'ok' ? 100 : 85) : ((okCount * 100) / items.length).round();
     final running = _guard['runningAgy'] is num ? (_guard['runningAgy'] as num).toInt() : 0;
     final cap = _guard['maxConcurrentAgy'] is num ? (_guard['maxConcurrentAgy'] as num).toInt() : 1;
+    final statusBadgeLabel = _loading
+        ? 'CHECK'
+        : _error != null || level == 'danger'
+        ? 'ALERT'
+        : level == 'warn'
+        ? 'GUARD'
+        : 'SAFE';
     final bannerText = _loading
         ? '正在执行 6 项风控红线实时自检…'
         : _error != null
@@ -220,28 +232,110 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
         : level == 'warn'
         ? '核心红线正常，部分可选护栏可进一步加强'
         : '全部 6 项风控红线守护正常';
-    final bannerColor = level == 'danger'
-        ? scheme.error
+    final statusColor = _error != null || level == 'danger'
+        ? (tokens?.semanticDanger ?? scheme.error)
         : level == 'warn'
-        ? scheme.tertiary
-        : scheme.primary;
+        ? (tokens?.semanticWarning ?? scheme.tertiary)
+        : (tokens?.semanticSuccess ?? scheme.primary);
 
     return AppPage.list(
-      title: '风控红线守护中心',
+      title: evaUiBuild ? '風控守護' : '风控红线守护中心',
       subtitle: Text('Antigravity 专用 · 代理节点、发前强拦截与并发护栏', style: theme.textTheme.bodySmall),
       children: [
         if (_loading) const LinearProgressIndicator(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-          child: Text(
-            bannerText,
-            style: theme.textTheme.bodyMedium?.copyWith(color: _error != null || level == 'danger' ? scheme.error : bannerColor),
+        if (tokens != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+              decoration: BoxDecoration(
+                color: tokens.isDark ? const Color(0xFF12161E) : const Color(0xFFFCFAF5),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: tokens.isDark
+                      ? Colors.white.withValues(alpha: 0.10)
+                      : const Color(0xFF1A1C22).withValues(alpha: 0.10),
+                  width: 0.9,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: tokens.isDark ? 0.18 : 0.10),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: statusColor.withValues(alpha: 0.35), width: 0.8),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _loading ? '--' : '$score',
+                          style: TextStyle(
+                            fontFamily: 'JetBrainsMono',
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            height: 1.0,
+                            color: statusColor,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          statusBadgeLabel,
+                          style: TextStyle(
+                            fontFamily: 'JetBrainsMono',
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            color: statusColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          bannerText,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: _error != null || level == 'danger' ? statusColor : tokens.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '当前并发 $running / $cap 路 · 指挥部永久硬锁 1 路',
+                          style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '重新自检',
+                    onPressed: _loading || _busy ? null : _refresh,
+                    icon: Icon(Icons.refresh_rounded, size: 20, color: tokens.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+            child: Text(
+              bannerText,
+              style: theme.textTheme.bodyMedium?.copyWith(color: _error != null || level == 'danger' ? scheme.error : statusColor),
+            ),
           ),
-        ),
         if (_notice != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(_notice!, style: theme.textTheme.bodySmall?.copyWith(color: scheme.primary)),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            child: Text(_notice!, style: theme.textTheme.bodySmall?.copyWith(color: statusColor)),
           ),
         SettingsSection(
           title: '六项实时自检',

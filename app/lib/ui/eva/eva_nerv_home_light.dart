@@ -83,12 +83,13 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                     else
                       ColoredBox(color: tokens.canvasBg),
 
-                    // Subtle archival linen fade under status bar only
+                    // Subtle airy pastel-linen top sky veil strictly across status bar & header
+                    // so `NERV // ARCHIVE` stays razor-sharp over sunlit palm leaves with 0% face touch!
                     Positioned(
                       left: 0,
                       right: 0,
                       top: 0,
-                      height: topPad + 34,
+                      height: topPad + 66,
                       child: IgnorePointer(
                         child: DecoratedBox(
                           decoration: BoxDecoration(
@@ -96,10 +97,11 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                               colors: [
-                                tokens.canvasBg.withValues(alpha: 0.90),
-                                tokens.canvasBg.withValues(alpha: 0.25),
+                                tokens.canvasBg.withValues(alpha: 0.86),
+                                tokens.canvasBg.withValues(alpha: 0.42),
                                 Colors.transparent,
                               ],
+                              stops: const [0.0, 0.56, 1.0],
                             ),
                           ),
                         ),
@@ -286,7 +288,7 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                       child: _LightArchiveCell(
                         number: '02',
                         title: '作戰核心',
-                        subtitle: '$coresCount 路模型核心\n查看作戰狀態與方案',
+                        subtitle: '切換 DSH / Antigravity\n與獨立作戰空間 ($coresCount 路)',
                         tokens: tokens,
                         onTap: onOpenCores,
                       ),

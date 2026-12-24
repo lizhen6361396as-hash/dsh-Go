@@ -6,18 +6,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../performance/performance_state.dart' show performanceDefaultsProvider;
 import '../../state/eva_ui_state.dart';
+import 'eva_console_widgets.dart';
 import 'eva_painters.dart';
-import 'eva_telemetry_widgets.dart';
 import 'eva_theme.dart';
 
 export 'eva_character_card.dart' show EvaCharacterPreviewCard;
 
 const _duoAvatarAsset = 'assets/eva/asuka-avatar.jpg';
-const evaGalleryLightBgAsset = 'assets/eva/nerv-archive-light-bg.jpg';
+const evaGalleryLightBgAsset = 'assets/eva/asuka-wallpaper-light.jpg';
 const evaGalleryDarkBgAsset = 'assets/eva/nerv-command-dark-bg.jpg';
-const evaGalleryLightHeroAsset = 'assets/eva/nerv-archive-hero-banner.jpg';
-const evaGalleryDarkHeroAsset = 'assets/eva/nerv-command-hero-banner.jpg';
+const evaGalleryLightHeroAsset = 'assets/eva/nerv-beach-light-hero-banner.jpg';
+const evaGalleryDarkHeroAsset = 'assets/eva/nerv-command-dark-bg.jpg';
 const evaSilhouetteLightHeroAsset = 'assets/eva/nerv-silhouette-hero-banner.jpg';
+const evaBeachLightHeroAsset = 'assets/eva/nerv-beach-light-hero-banner.jpg';
 const evaBeachLightBgAsset = 'assets/eva/asuka-wallpaper-light.jpg';
 const evaBeachDarkBgAsset = 'assets/eva/asuka-wallpaper-dark.jpg';
 
@@ -28,7 +29,7 @@ String evaBundledBgAsset(EvaUiState state, {required bool isDark}) => switch (st
   EvaBgPreset.beach => isDark ? evaBeachDarkBgAsset : evaBeachLightBgAsset,
 };
 
-/// Resolves the top-padded zero-clip hero banner image for Home & Welcome headers.
+/// Resolves the top-padded zero-clip hero banner image for Light Home & Welcome headers.
 (ImageProvider, Alignment) evaHeroBannerProvider(EvaUiState state, {required bool isDark, int cacheWidth = 1080}) {
   final custom = state.customBgFor(isDark: isDark);
   if (custom != null && custom.isNotEmpty) {
@@ -42,18 +43,34 @@ String evaBundledBgAsset(EvaUiState state, {required bool isDark}) => switch (st
   }
   return switch (state.bgPreset) {
     EvaBgPreset.gallery => (
-      ResizeImage(AssetImage(isDark ? evaGalleryDarkHeroAsset : evaGalleryLightHeroAsset), width: cacheWidth),
-      Alignment.bottomCenter,
+      ResizeImage(AssetImage(isDark ? evaGalleryDarkHeroAsset : evaBeachLightHeroAsset), width: cacheWidth),
+      isDark ? const Alignment(0, -0.52) : Alignment.topCenter,
     ),
     EvaBgPreset.silhouette => (
       ResizeImage(AssetImage(isDark ? evaGalleryDarkHeroAsset : evaSilhouetteLightHeroAsset), width: cacheWidth),
-      Alignment.bottomCenter,
+      isDark ? const Alignment(0, -0.52) : Alignment.bottomCenter,
     ),
     EvaBgPreset.beach => (
-      ResizeImage(AssetImage(isDark ? evaBeachDarkBgAsset : evaBeachLightBgAsset), width: cacheWidth),
-      const Alignment(0, -0.72),
+      ResizeImage(AssetImage(isDark ? evaBeachDarkBgAsset : evaBeachLightHeroAsset), width: cacheWidth),
+      isDark ? const Alignment(0, -0.52) : Alignment.topCenter,
     ),
   };
+}
+
+/// Resolves the centered portrait inside the Dark Home Cadillac 9K OLED radial tachometer dial.
+(ImageProvider, Alignment) evaCadillacDialHeroProvider(EvaUiState state, {int cacheWidth = 720}) {
+  final custom = state.customBgFor(isDark: true);
+  if (custom != null && custom.isNotEmpty) {
+    final f = File(custom);
+    if (f.existsSync()) return (ResizeImage(FileImage(f), width: cacheWidth), const Alignment(0, -0.52));
+  }
+  final packWp = state.activePack?.wallpaperFor(isDark: true);
+  if (packWp != null && packWp.isNotEmpty) {
+    final f = File(packWp);
+    if (f.existsSync()) return (ResizeImage(FileImage(f), width: cacheWidth), const Alignment(0, -0.52));
+  }
+  final asset = state.bgPreset == EvaBgPreset.beach ? evaBeachDarkBgAsset : evaGalleryDarkHeroAsset;
+  return (ResizeImage(AssetImage(asset), width: cacheWidth), const Alignment(0, -0.58));
 }
 
 /// Resolves the active background [ImageProvider] for Light or Dark mode:
@@ -328,51 +345,41 @@ class EvaRunStatusChip extends StatelessWidget {
       EvaExpressionMood.idle => (tokens.accentPrimary, Icons.bolt_outlined, '同步就绪'),
     };
 
-    final activeOscilloscope =
+    final activeWork =
         mood == EvaExpressionMood.think || mood == EvaExpressionMood.work || mood == EvaExpressionMood.compact;
 
     return Semantics(
       container: true,
       label: '${tokens.displayTitle}：$phrase',
       child: ExcludeSemantics(
-        child: activeOscilloscope
-            ? SizedBox(
-                width: 240,
-                child: EvaSyncOscilloscopeStrip(
-                  code: tokens.codeBadge,
-                  label: phrase,
-                  accent: tokens.accentSecondary,
-                  height: 30,
-                ),
-              )
-            : Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: tokens.surface.withValues(alpha: 0.94),
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border(
-                    left: BorderSide(color: accent, width: 2.2),
-                    top: BorderSide(color: tokens.hairline, width: 0.7),
-                    right: BorderSide(color: tokens.hairline, width: 0.7),
-                    bottom: BorderSide(color: tokens.hairline, width: 0.7),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 12.5, color: accent),
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: Text(
-                        '${tokens.codeBadge} · $phrase',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tokens.textPrimary),
-                      ),
-                    ),
-                  ],
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: tokens.surface.withValues(alpha: 0.96),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: activeWork ? accent.withValues(alpha: isDark ? 0.55 : 0.36) : tokens.hairline,
+              width: 0.85,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              EvaHazardStripe(width: 14, height: 8, color: accent),
+              const SizedBox(width: 6),
+              Icon(icon, size: 13, color: accent),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  '${tokens.codeBadge} · $phrase',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: tokens.textPrimary),
                 ),
               ),
+            ],
+          ),
+        ),
       ),
     );
   }

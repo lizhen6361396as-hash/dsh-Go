@@ -38,12 +38,21 @@ class EvaInboxTab extends ConsumerStatefulWidget {
     this.showHomeBack = false,
     this.onBackToHome,
     this.initialSearchOpen = false,
+    this.agentFilterId,
+    this.customHeaderTitle,
   });
 
   final VoidCallback onOpenDrawer;
   final bool showHomeBack;
   final VoidCallback? onBackToHome;
   final bool initialSearchOpen;
+
+  /// Optional dedicated-Agent filter (`null` = all unified single chats, `'dsh'` = DSH/DeepSeek only,
+  /// or an external backend id such as `'acp:agy'`).
+  final String? agentFilterId;
+
+  /// Optional EVA Traditional header override when viewing a dedicated Agent space.
+  final String? customHeaderTitle;
 
   @override
   ConsumerState<EvaInboxTab> createState() => _EvaInboxTabState();
@@ -213,87 +222,94 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
         : const <AgentLiveSession>[];
 
     // Unified 1v1 Single-Chat entries ONLY (STRICTLY ZERO Hive rooms!)
+    final filterId = widget.agentFilterId;
     final entries = <EvaInboxEntry>[];
     final liveAgentSessionKeys = <String>{};
 
     // 1) Built-in DSH / DeepSeek 1v1 sessions
-    for (final s in sessions.where((s) => s.parentSessionId == null)) {
-      final rawTitle = s.title?.trim();
-      final title = rawTitle != null && rawTitle.isNotEmpty ? chatTitleShown(rawTitle) : '未命名对话';
-      final pendingKind = pendingMap[s.sessionId];
-      final key = 'dsh:${s.sessionId}';
-      entries.add(
-        EvaInboxEntry(
-          key: key,
-          title: title,
-          subtitle: pendingKind != null
-              ? '${pendingKind.label} · 点击立即处理'
-              : s.running
-              ? 'DeepSeek · 正在执行中…'
-              : (s.cwd?.split('/').last ?? 'DeepSeek / DSH 主核心'),
-          kind: 'deepseek',
-          running: s.running,
-          pending: pendingKind != null,
-          unread: unreadSet.contains(s.sessionId),
-          pinned: eva.pinnedSessionIds.contains(key),
-          updatedMs: s.updatedAt.millisecondsSinceEpoch,
-          dshSessionId: s.sessionId,
-          coreLabel: 'DeepSeek',
-          onTap: () => _openDshChat(s.sessionId),
-          onLongPress: () => unawaited(_showRowMenu(key, deleteSessionId: s.sessionId)),
-        ),
-      );
+    if (filterId == null || filterId == 'dsh') {
+      for (final s in sessions.where((s) => s.parentSessionId == null)) {
+        final rawTitle = s.title?.trim();
+        final title = rawTitle != null && rawTitle.isNotEmpty ? chatTitleShown(rawTitle) : '未命名对话';
+        final pendingKind = pendingMap[s.sessionId];
+        final key = 'dsh:${s.sessionId}';
+        entries.add(
+          EvaInboxEntry(
+            key: key,
+            title: title,
+            subtitle: pendingKind != null
+                ? '${pendingKind.label} · 点击立即处理'
+                : s.running
+                ? 'DeepSeek · 正在执行中…'
+                : (s.cwd?.split('/').last ?? 'DeepSeek / DSH 主核心'),
+            kind: 'deepseek',
+            running: s.running,
+            pending: pendingKind != null,
+            unread: unreadSet.contains(s.sessionId),
+            pinned: eva.pinnedSessionIds.contains(key),
+            updatedMs: s.updatedAt.millisecondsSinceEpoch,
+            dshSessionId: s.sessionId,
+            coreLabel: 'DeepSeek',
+            onTap: () => _openDshChat(s.sessionId),
+            onLongPress: () => unawaited(_showRowMenu(key, deleteSessionId: s.sessionId)),
+          ),
+        );
+      }
     }
 
     // 2) Live External Combat Core 1v1 sessions
-    for (final a in liveAgents) {
-      liveAgentSessionKeys.add('${a.backendId}:${a.sessionId}');
-      final key = 'agent:${a.backendId}:${a.sessionId}';
-      final title = a.title?.trim().isNotEmpty == true ? a.title!.trim() : a.backendId;
-      entries.add(
-        EvaInboxEntry(
-          key: key,
-          title: title,
-          subtitle: a.status == 'requires-action'
-              ? '等待你审批/回复'
-              : a.status == 'running'
-              ? '${a.model ?? a.backendId} · 正在执行中…'
-              : (a.model ?? a.backendId),
-          kind: a.backendId,
-          running: a.status == 'running',
-          pending: a.status == 'requires-action',
-          unread: a.status == 'requires-action',
-          pinned: eva.pinnedSessionIds.contains(key),
-          updatedMs: (a.lastActive ?? DateTime.now()).millisecondsSinceEpoch,
-          coreLabel: a.backendId == 'acp:agy' ? 'Antigravity' : a.backendId,
-          onTap: () => _openExternalAgent(a.backendId),
-          onLongPress: () => unawaited(_showRowMenu(key)),
-        ),
-      );
-    }
+    if (filterId == null || filterId != 'dsh') {
+      for (final a in liveAgents) {
+        if (filterId != null && a.backendId != filterId) continue;
+        liveAgentSessionKeys.add('${a.backendId}:${a.sessionId}');
+        final key = 'agent:${a.backendId}:${a.sessionId}';
+        final title = a.title?.trim().isNotEmpty == true ? a.title!.trim() : a.backendId;
+        entries.add(
+          EvaInboxEntry(
+            key: key,
+            title: title,
+            subtitle: a.status == 'requires-action'
+                ? '等待你审批/回复'
+                : a.status == 'running'
+                ? '${a.model ?? a.backendId} · 正在执行中…'
+                : (a.model ?? a.backendId),
+            kind: a.backendId,
+            running: a.status == 'running',
+            pending: a.status == 'requires-action',
+            unread: a.status == 'requires-action',
+            pinned: eva.pinnedSessionIds.contains(key),
+            updatedMs: (a.lastActive ?? DateTime.now()).millisecondsSinceEpoch,
+            coreLabel: a.backendId == 'acp:agy' ? 'Antigravity' : a.backendId,
+            onTap: () => _openExternalAgent(a.backendId),
+            onLongPress: () => unawaited(_showRowMenu(key)),
+          ),
+        );
+      }
 
-    // 3) Passively Cached Dormant External Combat Core History (Antigravity / Claude / Codex / OpenCode)
-    // Never wakes `agy acp` silently.
-    for (final c in cachedAgents) {
-      if (liveAgentSessionKeys.contains('${c.backendId}:${c.session.id}')) continue;
-      final key = 'agent:${c.backendId}:${c.session.id}';
-      final title = c.session.title.trim().isNotEmpty ? c.session.title.trim() : '${c.backendLabel} 历史对话';
-      entries.add(
-        EvaInboxEntry(
-          key: key,
-          title: title,
-          subtitle: '${c.backendLabel}${c.session.model != null ? ' · ${c.session.model}' : ''}',
-          kind: c.backendId,
-          running: false,
-          pending: false,
-          unread: false,
-          pinned: eva.pinnedSessionIds.contains(key),
-          updatedMs: c.session.updatedAt?.millisecondsSinceEpoch ?? 0,
-          coreLabel: c.backendLabel,
-          onTap: () => _openExternalAgent(c.backendId, resumeSummary: c.session),
-          onLongPress: () => unawaited(_showRowMenu(key)),
-        ),
-      );
+      // 3) Passively Cached Dormant External Combat Core History (Antigravity / Claude / Codex / OpenCode)
+      // Never wakes `agy acp` silently.
+      for (final c in cachedAgents) {
+        if (filterId != null && c.backendId != filterId) continue;
+        if (liveAgentSessionKeys.contains('${c.backendId}:${c.session.id}')) continue;
+        final key = 'agent:${c.backendId}:${c.session.id}';
+        final title = c.session.title.trim().isNotEmpty ? c.session.title.trim() : '${c.backendLabel} 历史对话';
+        entries.add(
+          EvaInboxEntry(
+            key: key,
+            title: title,
+            subtitle: '${c.backendLabel}${c.session.model != null ? ' · ${c.session.model}' : ''}',
+            kind: c.backendId,
+            running: false,
+            pending: false,
+            unread: false,
+            pinned: eva.pinnedSessionIds.contains(key),
+            updatedMs: c.session.updatedAt?.millisecondsSinceEpoch ?? 0,
+            coreLabel: c.backendLabel,
+            onTap: () => _openExternalAgent(c.backendId, resumeSummary: c.session),
+            onLongPress: () => unawaited(_showRowMenu(key)),
+          ),
+        );
+      }
     }
 
     final totalPending = entries.where((e) => e.pending).length;
@@ -318,7 +334,9 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
               EvaSingleChatHeader(
                 tokens: tokens,
                 compactMode: eva.isStandard,
-                showHomeBack: widget.showHomeBack && eva.isEva,
+                showHomeBack: widget.showHomeBack && (eva.isEva || filterId != null),
+                headerTitle: widget.customHeaderTitle,
+                headerNumber: filterId != null ? '02' : '01',
                 searchOpen: _searchOpen,
                 searchController: _searchCtrl,
                 searchFocus: _searchFocus,
@@ -370,7 +388,15 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
                     }
                   });
                 },
-                onNewTap: () => unawaited(showEvaCombatCoresSheet(context, ref, tokens: tokens)),
+                onNewTap: () {
+                  if (filterId == 'dsh') {
+                    _openDshChat(null);
+                  } else if (filterId != null) {
+                    _openExternalAgent(filterId, newChat: true);
+                  } else {
+                    unawaited(showEvaCombatCoresSheet(context, ref, tokens: tokens));
+                  }
+                },
               ),
 
               Expanded(

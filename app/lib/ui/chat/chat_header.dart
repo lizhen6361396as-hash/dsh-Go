@@ -18,8 +18,10 @@ import '../../state/eva_ui_state.dart' show evaUiBuild, evaUiProvider;
 import '../../state/header_schedule_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
 import '../agents/header_agents.dart';
+import '../eva/eva_console_widgets.dart' show EvaHazardStripe;
 import '../eva/eva_liquid_glass.dart' show EvaCleanIconBtn;
 import '../eva/eva_theme.dart';
+import '../eva/eva_visuals.dart' show EvaFocusModeButton;
 import '../hive/hive_key.dart';
 import '../common/fluid_bits.dart';
 import '../common/progressive_blur.dart';
@@ -229,6 +231,10 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                         children: [
                           StatusDot(tone: widget.status.tone, size: _dot),
                           const SizedBox(width: 5),
+                          if (eva.isEva) ...[
+                            EvaHazardStripe(width: 14, height: 6.5, color: tokens.accentPrimary.withValues(alpha: 0.72)),
+                            const SizedBox(width: 5),
+                          ],
                           Expanded(
                             child: Text(
                               subText,
@@ -248,6 +254,10 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                   ),
                 ),
               ),
+              if (eva.isEva) ...[
+                const SizedBox(width: 4),
+                const EvaFocusModeButton(),
+              ],
               if (widget.trailing != null) ...[
                 const SizedBox(width: 4),
                 Flexible(flex: 0, child: widget.trailing!),
