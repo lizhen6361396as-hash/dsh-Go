@@ -199,9 +199,10 @@ class _EvaOnboardingFlowState extends ConsumerState<EvaOnboardingFlow> {
                         Text(
                           tokens.isDark ? 'NERV // COMMAND' : 'NERV // ARCHIVE',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontFamily: 'EvaMatisse',
+                            fontSize: 15,
                             fontWeight: FontWeight.w900,
-                            letterSpacing: 1.4,
+                            letterSpacing: 1.0,
                             color: tokens.textPrimary,
                           ),
                         ),
@@ -223,10 +224,11 @@ class _EvaOnboardingFlowState extends ConsumerState<EvaOnboardingFlow> {
                   Text(
                     'EVA AGENT',
                     style: TextStyle(
-                      fontSize: 28,
+                      fontFamily: 'EvaMatisse',
+                      fontSize: 34,
                       fontWeight: FontWeight.w900,
-                      letterSpacing: 1.2,
-                      height: 1.05,
+                      letterSpacing: 1.0,
+                      height: 1.04,
                       color: tokens.textPrimary,
                     ),
                   ),
@@ -274,7 +276,12 @@ class _EvaOnboardingFlowState extends ConsumerState<EvaOnboardingFlow> {
                         backgroundColor: tokens.accentPrimary,
                         foregroundColor: Colors.white,
                         shape: const RoundedRectangleBorder(),
-                        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: 0.4),
+                        textStyle: const TextStyle(
+                          fontFamily: 'EvaMatisse',
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.5,
+                        ),
                       ),
                       onPressed: () {
                         Feel.tick();
@@ -400,9 +407,10 @@ class _EvaOnboardingFlowState extends ConsumerState<EvaOnboardingFlow> {
                   Text(
                     'NERV // CORE DEPLOY',
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontFamily: 'EvaMatisse',
+                      fontSize: 14,
                       fontWeight: FontWeight.w900,
-                      letterSpacing: 1.4,
+                      letterSpacing: 1.2,
                       color: tokens.accentPrimary,
                     ),
                   ),
@@ -426,9 +434,10 @@ class _EvaOnboardingFlowState extends ConsumerState<EvaOnboardingFlow> {
                         Text(
                           done ? '100%' : '$pctInt%',
                           style: TextStyle(
-                            fontSize: 42,
+                            fontFamily: 'EvaMatisse',
+                            fontSize: 48,
                             fontWeight: FontWeight.w900,
-                            height: 1.0,
+                            height: 0.96,
                             color: failed ? tokens.semanticDanger : tokens.textPrimary,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
@@ -439,9 +448,10 @@ class _EvaOnboardingFlowState extends ConsumerState<EvaOnboardingFlow> {
                           child: Text(
                             done ? 'SYNC COMPLETE' : (failed ? 'SYNC HALTED' : 'SYNCHRONIZING'),
                             style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.4,
+                              fontFamily: 'EvaMatisse',
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.2,
                               color: failed
                                   ? tokens.semanticDanger
                                   : (done ? tokens.semanticSuccess : tokens.accentSecondary),
@@ -537,19 +547,15 @@ class _FeatureLine extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Transform.scale(
-          scaleX: 0.84,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            code,
-            style: TextStyle(
-              fontFamily: 'EvaMatisse',
-              fontSize: 20,
-              fontWeight: FontWeight.w900,
-              height: 1.0,
-              color: tokens.accentPrimary,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+        Text(
+          code,
+          style: TextStyle(
+            fontFamily: 'EvaMatisse',
+            fontSize: 24,
+            fontWeight: FontWeight.w900,
+            height: 0.96,
+            color: tokens.accentPrimary,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
         const SizedBox(width: 10),
@@ -557,7 +563,15 @@ class _FeatureLine extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: TextStyle(fontSize: 13.8, fontWeight: FontWeight.w800, color: tokens.textPrimary)),
+              Text(
+                title,
+                style: TextStyle(
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 15.8,
+                  fontWeight: FontWeight.w900,
+                  color: tokens.textPrimary,
+                ),
+              ),
               const SizedBox(height: 1.5),
               Text(desc, style: TextStyle(fontSize: 11.8, height: 1.4, color: tokens.textSecondary)),
             ],

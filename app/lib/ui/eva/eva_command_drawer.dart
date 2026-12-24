@@ -133,7 +133,8 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                         Text(
                           'EVA AGENT',
                           style: TextStyle(
-                            fontSize: 16,
+                            fontFamily: 'EvaMatisse',
+                            fontSize: 20,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 1.0,
                             color: tokens.textPrimary,
@@ -146,7 +147,12 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                     const SizedBox(height: 2),
                     Text(
                       isDark ? 'NERV // COMMAND · 02×00' : 'NERV // ARCHIVE · 02×00',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tokens.textSecondary),
+                      style: TextStyle(
+                        fontFamily: 'EvaMatisse',
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -581,7 +587,15 @@ class _DrawerTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title, style: TextStyle(fontSize: 13.2, fontWeight: FontWeight.w700, color: tokens.textPrimary)),
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontFamily: 'EvaMatisse',
+                          fontSize: 14.8,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
                       Text(
                         subtitle,
                         maxLines: 1,

@@ -120,21 +120,18 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Transform.scale(
-                                    scaleX: 0.88,
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      'NERV // ARCHIVE',
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 0.3,
-                                        color: tokens.textPrimary,
-                                      ),
+                                  Text(
+                                    'NERV // ARCHIVE',
+                                    style: TextStyle(
+                                      fontFamily: 'EvaMatisse',
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 0.4,
+                                      color: tokens.textPrimary,
                                     ),
                                   ),
-                                  const SizedBox(width: 4),
-                                  EvaHazardStripe(width: 26, height: 9.5, color: tokens.accentPrimary),
+                                  const SizedBox(width: 6),
+                                  EvaHazardStripe(width: 26, height: 10, color: tokens.accentPrimary),
                                 ],
                               ),
                             ),
@@ -198,48 +195,41 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Transform.scale(
-                                    scaleX: 0.84,
-                                    alignment: Alignment.centerLeft,
-                                    child: const Text(
-                                      '01',
-                                      style: TextStyle(
-                                        fontFamily: 'EvaMatisse',
-                                        fontSize: 66,
-                                        fontWeight: FontWeight.w900,
-                                        height: 0.96,
-                                        letterSpacing: -1.8,
-                                        color: Colors.white,
-                                        fontFeatures: [FontFeature.tabularFigures()],
-                                      ),
+                                  const Text(
+                                    '01',
+                                    style: TextStyle(
+                                      fontFamily: 'EvaMatisse',
+                                      fontSize: 70,
+                                      fontWeight: FontWeight.w900,
+                                      height: 0.94,
+                                      letterSpacing: -1.0,
+                                      color: Colors.white,
+                                      fontFeatures: [FontFeature.tabularFigures()],
                                     ),
                                   ),
-                                  const SizedBox(height: 6),
+                                  const SizedBox(height: 5),
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
-                                      Transform.scale(
-                                        scaleX: 0.94,
-                                        alignment: Alignment.centerLeft,
-                                        child: const Text(
-                                          '终端对话',
-                                          style: TextStyle(
-                                            fontSize: 28,
-                                            fontWeight: FontWeight.w900,
-                                            height: 1.06,
-                                            letterSpacing: 0.6,
-                                            color: Colors.white,
-                                          ),
+                                      const Text(
+                                        '终端对话',
+                                        style: TextStyle(
+                                          fontFamily: 'EvaMatisse',
+                                          fontSize: 33,
+                                          fontWeight: FontWeight.w900,
+                                          height: 1.04,
+                                          letterSpacing: 0.2,
+                                          color: Colors.white,
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
+                                      const SizedBox(width: 9),
                                       Padding(
                                         padding: const EdgeInsets.only(bottom: 5),
                                         child: EvaHazardStripe(
                                           width: 24,
                                           height: 8.5,
-                                          color: Colors.white.withValues(alpha: 0.34),
+                                          color: Colors.white.withValues(alpha: 0.38),
                                         ),
                                       ),
                                     ],
@@ -252,9 +242,10 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: Colors.white.withValues(alpha: 0.88),
+                                      fontFamily: 'EvaMatisse',
+                                      fontSize: 13.2,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white.withValues(alpha: 0.90),
                                     ),
                                   ),
                                 ],
@@ -360,20 +351,16 @@ class _LightArchiveCell extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Transform.scale(
-                    scaleX: 0.84,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      number,
-                      style: TextStyle(
-                        fontFamily: 'EvaMatisse',
-                        fontSize: 48,
-                        fontWeight: FontWeight.w900,
-                        height: 0.96,
-                        letterSpacing: -1.4,
-                        color: tokens.textPrimary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                  Text(
+                    number,
+                    style: TextStyle(
+                      fontFamily: 'EvaMatisse',
+                      fontSize: 52,
+                      fontWeight: FontWeight.w900,
+                      height: 0.94,
+                      letterSpacing: -0.8,
+                      color: tokens.textPrimary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                   const Spacer(),
@@ -385,33 +372,41 @@ class _LightArchiveCell extends StatelessWidget {
                       alignment: Alignment.center,
                       child: Text(
                         badge > 9 ? '9+' : '$badge',
-                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900, color: Colors.white),
+                        style: const TextStyle(
+                          fontFamily: 'EvaMatisse',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Transform.scale(
-                scaleX: 0.94,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 18.5,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.2,
-                    color: tokens.textPrimary,
-                  ),
+              const SizedBox(height: 5),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.2,
+                  color: tokens.textPrimary,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 3),
               Text(
                 subtitle,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11.5, height: 1.42, color: tokens.textSecondary),
+                style: TextStyle(
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 12.6,
+                  fontWeight: FontWeight.w700,
+                  height: 1.4,
+                  color: tokens.textSecondary,
+                ),
               ),
             ],
           ),
@@ -448,9 +443,11 @@ class EvaHomeMicroRail extends StatelessWidget {
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 12.8,
-            fontWeight: FontWeight.w800,
-            color: tokens.textPrimary.withValues(alpha: 0.88),
+            fontFamily: 'EvaMatisse',
+            fontSize: 14.8,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 0.4,
+            color: tokens.textPrimary.withValues(alpha: 0.90),
           ),
         ),
       ),

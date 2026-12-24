@@ -82,9 +82,10 @@ class EvaLaunchSplash extends StatelessWidget {
                           Text(
                             'EVA AGENT',
                             style: TextStyle(
-                              fontSize: 18,
+                              fontFamily: 'EvaMatisse',
+                              fontSize: 24,
                               fontWeight: FontWeight.w900,
-                              letterSpacing: 4.5,
+                              letterSpacing: 4.0,
                               color: ink,
                               decoration: TextDecoration.none,
                             ),
@@ -98,9 +99,10 @@ class EvaLaunchSplash extends StatelessWidget {
                               Text(
                                 dark ? 'NERV // COMMAND' : 'NERV // ARCHIVE',
                                 style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 1.8,
+                                  fontFamily: 'EvaMatisse',
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.6,
                                   color: muted,
                                   decoration: TextDecoration.none,
                                 ),

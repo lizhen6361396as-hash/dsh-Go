@@ -217,8 +217,9 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
+                          fontFamily: 'EvaMatisse',
+                          fontSize: 17.5,
+                          fontWeight: FontWeight.w900,
                           color: tokens.textPrimary,
                           height: 1.15,
                         ),

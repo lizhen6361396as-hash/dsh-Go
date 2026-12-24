@@ -117,25 +117,24 @@ class _SlantedDockTab extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Transform.scale(
-                scaleX: 0.90,
-                child: Text(
-                  number,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.3,
-                    color: fg,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+              Text(
+                number,
+                style: TextStyle(
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 17.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.2,
+                  color: fg,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 5),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: active ? FontWeight.w800 : FontWeight.w700,
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w900,
                   color: fg,
                 ),
               ),

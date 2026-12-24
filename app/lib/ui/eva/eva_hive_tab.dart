@@ -87,7 +87,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                   '02',
                   style: TextStyle(
                     fontFamily: 'EvaMatisse',
-                    fontSize: 34,
+                    fontSize: 38,
                     fontWeight: FontWeight.w900,
                     height: 0.90,
                     letterSpacing: -0.8,
@@ -109,7 +109,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontFamily: 'EvaMatisse',
-                                fontSize: 20,
+                                fontSize: 24,
                                 fontWeight: FontWeight.w900,
                                 color: pal.textPrimary,
                                 letterSpacing: 0.3,
@@ -149,7 +149,15 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                       children: [
                         Icon(Icons.add_rounded, size: 16, color: Colors.white),
                         SizedBox(width: 3),
-                        Text('新建群', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
+                        Text(
+                          '新建群',
+                          style: TextStyle(
+                            fontFamily: 'EvaMatisse',
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -178,7 +186,8 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                           child: Text(
                             'ALERT // 待你拍板 (${pendingRooms.length})',
                             style: TextStyle(
-                              fontSize: 12.6,
+                              fontFamily: 'EvaMatisse',
+                              fontSize: 14.5,
                               fontWeight: FontWeight.w900,
                               letterSpacing: 0.6,
                               color: pal.nervRed,
@@ -269,9 +278,10 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                       Text(
                         'MAGI SYSTEM // 01·02·03',
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontFamily: 'EvaMatisse',
+                          fontSize: 12.2,
                           fontWeight: FontWeight.w900,
-                          letterSpacing: 1.1,
+                          letterSpacing: 1.0,
                           color: isDark ? pal.amber : tokens.accentPrimary,
                         ),
                       ),

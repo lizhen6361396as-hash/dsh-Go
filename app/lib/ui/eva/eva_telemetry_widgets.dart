@@ -209,9 +209,10 @@ class EvaAnimatedTerrainPanel extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 11.8,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.6,
+                            fontFamily: 'EvaMatisse',
+                            fontSize: 13.8,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.5,
                             color: Color(0xFFF6EFE0),
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
@@ -271,8 +272,9 @@ class EvaAnimatedEnergyPanel extends StatelessWidget {
               Text(
                 title,
                 style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
                   letterSpacing: 0.5,
                   color: Color(0xFFF6EFE0),
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -282,9 +284,10 @@ class EvaAnimatedEnergyPanel extends StatelessWidget {
               Text(
                 tag,
                 style: TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.0,
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.8,
                   color: borderColor,
                 ),
               ),
@@ -408,8 +411,9 @@ class EvaAnimatedTriadPanel extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11.8,
-                          fontWeight: FontWeight.w800,
+                          fontFamily: 'EvaMatisse',
+                          fontSize: 13.8,
+                          fontWeight: FontWeight.w900,
                           letterSpacing: 0.4,
                           color: alert ? const Color(0xFFFF7A6B) : const Color(0xFFF6EFE0),
                         ),
@@ -573,8 +577,9 @@ class EvaSyncOscilloscopeStrip extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
+                        fontFamily: 'EvaMatisse',
+                        fontSize: 12.2,
+                        fontWeight: FontWeight.w900,
                         letterSpacing: 0.5,
                         color: Color(0xFFF6E7C8),
                       ),
@@ -698,7 +703,8 @@ class EvaProcessStepStrip extends StatelessWidget {
                     child: Text(
                       '0${i + 1}',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontFamily: 'EvaMatisse',
+                        fontSize: 11.5,
                         fontWeight: FontWeight.w900,
                         color: i <= activeStep ? Colors.white : tokens.textMuted,
                         fontFeatures: const [FontFeature.tabularFigures()],
@@ -711,8 +717,9 @@ class EvaProcessStepStrip extends StatelessWidget {
               Text(
                 labels[i],
                 style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: i <= activeStep ? FontWeight.w800 : FontWeight.w500,
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 11.8,
+                  fontWeight: i <= activeStep ? FontWeight.w900 : FontWeight.w700,
                   color: i <= activeStep ? tokens.textPrimary : tokens.textMuted,
                 ),
               ),

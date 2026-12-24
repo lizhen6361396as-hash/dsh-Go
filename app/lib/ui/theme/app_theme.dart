@@ -156,7 +156,26 @@ ThemeData _build(
     AppType.tracked(AppType.textTheme),
     glyphLocale,
   ).apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
-  final textTheme = applyThemePackTypography(baseTextTheme, themePack, loadedFonts);
+  final packTextTheme = applyThemePackTypography(baseTextTheme, themePack, loadedFonts);
+  // EVA Agent build: apply authentic condensed Matisse-EB (`EvaMatisse`) to all UI chrome
+  // (display, headlines, titles, tabs, buttons, labels) while preserving clean system sans-serif
+  // on bodyLarge/bodyMedium/bodySmall for comfortable long-form AI reading & coding.
+  final textTheme = evaTokens == null
+      ? packTextTheme
+      : packTextTheme.copyWith(
+          displayLarge: packTextTheme.displayLarge?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
+          displayMedium: packTextTheme.displayMedium?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
+          displaySmall: packTextTheme.displaySmall?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
+          headlineLarge: packTextTheme.headlineLarge?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
+          headlineMedium: packTextTheme.headlineMedium?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
+          headlineSmall: packTextTheme.headlineSmall?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
+          titleLarge: packTextTheme.titleLarge?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
+          titleMedium: packTextTheme.titleMedium?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
+          titleSmall: packTextTheme.titleSmall?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w700),
+          labelLarge: packTextTheme.labelLarge?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w700),
+          labelMedium: packTextTheme.labelMedium?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w700),
+          labelSmall: packTextTheme.labelSmall?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w700),
+        );
   final themeStyle = buildDshThemeStyle(themePack, scheme.brightness, loadedFonts);
   final rSm = themePack == null ? AppShape.sm : themeStyle.scaleRadius(AppShape.sm);
   final rMd = themePack == null ? AppShape.md : themeStyle.scaleRadius(AppShape.md);

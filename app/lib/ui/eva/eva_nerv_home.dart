@@ -204,9 +204,10 @@ class _NervCommandDarkHome extends StatelessWidget {
                                 Text(
                                   themeMode == ThemeMode.system ? 'NERV // 02×00 · AUTO' : 'NERV // 02×00',
                                   style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 1.2,
+                                    fontFamily: 'EvaMatisse',
+                                    fontSize: 12.8,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.8,
                                     color: Color(0xFFD9DCE4),
                                   ),
                                 ),
@@ -218,10 +219,10 @@ class _NervCommandDarkHome extends StatelessWidget {
                                       '指令终端',
                                       style: TextStyle(
                                         fontFamily: 'EvaMatisse',
-                                        fontSize: 30,
+                                        fontSize: 36,
                                         fontWeight: FontWeight.w900,
-                                        height: 1.05,
-                                        letterSpacing: 0.4,
+                                        height: 1.02,
+                                        letterSpacing: 0.3,
                                         color: tokens.textPrimary,
                                       ),
                                     ),
@@ -365,20 +366,16 @@ class _DarkCommandEntryTile extends StatelessWidget {
       onTap: onTap,
       child: Row(
         children: [
-          Transform.scale(
-            scaleX: 0.84,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              number,
-              style: TextStyle(
-                fontFamily: 'EvaMatisse',
-                fontSize: 42,
-                fontWeight: FontWeight.w900,
-                height: 0.92,
-                letterSpacing: -1.0,
-                color: numberColor,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+          Text(
+            number,
+            style: TextStyle(
+              fontFamily: 'EvaMatisse',
+              fontSize: 46,
+              fontWeight: FontWeight.w900,
+              height: 0.90,
+              letterSpacing: -0.8,
+              color: numberColor,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(width: 12),
@@ -389,7 +386,8 @@ class _DarkCommandEntryTile extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 18,
+                    fontFamily: 'EvaMatisse',
+                    fontSize: 22,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 0.3,
                     color: tokens.textPrimary,
@@ -400,7 +398,12 @@ class _DarkCommandEntryTile extends StatelessWidget {
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: tokens.textSecondary),
+                  style: TextStyle(
+                    fontFamily: 'EvaMatisse',
+                    fontSize: 12.6,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textSecondary,
+                  ),
                 ),
               ],
             ),
