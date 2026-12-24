@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../state/antigravity_policy_state.dart';
 import '../../state/app_lock_state.dart';
 import '../../state/appearance_state.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
 import '../../state/wallpaper_state.dart';
+import '../eva/eva_chat_bg_page.dart';
 import '../remote/agents_page.dart';
 import '../shell/page_frame.dart';
 import 'antigravity_archive_page.dart';
@@ -101,109 +103,115 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
 
     return AppPage.list(
       title: 'Antigravity 控制中心',
-      subtitle: Text('仅 Antigravity：外观、应用锁、审批、风控、归档与更新', style: theme.textTheme.bodySmall),
+      subtitle: Text(
+        evaUiBuild ? '应用锁 · 免审批策略 · 风控守护 · 归档 · 配额与更新' : '仅 Antigravity：外观、应用锁、审批、风控、归档与更新',
+        style: theme.textTheme.bodySmall,
+      ),
       children: [
-        SettingsSection(
-          title: '强调色',
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-              child: Wrap(
-                spacing: 16,
-                runSpacing: 12,
-                children: [
-                  for (final a in _accentChoices)
-                    _AccentDot(
-                      choice: a,
-                      selected: appearance.source == AccentSource.custom && appearance.customColor == a.color.toARGB32(),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        unawaited(ref.read(appearanceProvider.notifier).selectCustom(a.color.toARGB32()));
-                      },
-                    ),
-                ],
+        if (!evaUiBuild) ...[
+          SettingsSection(
+            title: '强调色',
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: Wrap(
+                  spacing: 16,
+                  runSpacing: 12,
+                  children: [
+                    for (final a in _accentChoices)
+                      _AccentDot(
+                        choice: a,
+                        selected:
+                            appearance.source == AccentSource.custom && appearance.customColor == a.color.toARGB32(),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          unawaited(ref.read(appearanceProvider.notifier).selectCustom(a.color.toARGB32()));
+                        },
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
-        SettingsSection(
-          title: '聊天壁纸',
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _WallpaperThumb(
-                      label: '晨光白',
-                      asset: _wallpaperLight,
-                      busy: _wallpaperBusy,
-                      onTap: () => _applyAsset(_wallpaperLight),
+            ],
+          ),
+          SettingsSection(
+            title: '聊天壁纸',
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _WallpaperThumb(
+                        label: '晨光白',
+                        asset: _wallpaperLight,
+                        busy: _wallpaperBusy,
+                        onTap: () => _applyAsset(_wallpaperLight),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _WallpaperThumb(
-                      label: '月夜蓝',
-                      asset: _wallpaperDark,
-                      busy: _wallpaperBusy,
-                      onTap: () => _applyAsset(_wallpaperDark),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _WallpaperThumb(
+                        label: '月夜蓝',
+                        asset: _wallpaperDark,
+                        busy: _wallpaperBusy,
+                        onTap: () => _applyAsset(_wallpaperDark),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _SimpleWallpaperButton(
-                      label: '纯色',
-                      icon: Icons.palette_outlined,
-                      selected: !selectedVisible,
-                      onTap: () => unawaited(ref.read(customWallpaperProvider.notifier).use(false)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _SimpleWallpaperButton(
+                        label: '纯色',
+                        icon: Icons.palette_outlined,
+                        selected: !selectedVisible,
+                        onTap: () => unawaited(ref.read(customWallpaperProvider.notifier).use(false)),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _SimpleWallpaperButton(
-                      label: '相册选图',
-                      icon: Icons.add_photo_alternate_outlined,
-                      onTap: _chooseWallpaper,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _SimpleWallpaperButton(
+                        label: '相册选图',
+                        icon: Icons.add_photo_alternate_outlined,
+                        onTap: _chooseWallpaper,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: Row(
-                children: [
-                  Text('壁纸可见度', style: theme.textTheme.bodyMedium),
-                  const Spacer(),
-                  Text('$visible%', style: theme.textTheme.labelMedium),
-                ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Row(
+                  children: [
+                    Text('壁纸可见度', style: theme.textTheme.bodyMedium),
+                    const Spacer(),
+                    Text('$visible%', style: theme.textTheme.labelMedium),
+                  ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-              child: Slider(
-                value: visible.toDouble(),
-                min: 0,
-                max: 100,
-                divisions: 20,
-                label: '$visible%',
-                onChanged: selectedVisible
-                    ? (v) => unawaited(
-                        ref.read(customWallpaperProvider.notifier).setTone(brightness, 1 - v / 100),
-                      )
-                    : null,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                child: Slider(
+                  value: visible.toDouble(),
+                  min: 0,
+                  max: 100,
+                  divisions: 20,
+                  label: '$visible%',
+                  onChanged: selectedVisible
+                      ? (v) => unawaited(
+                          ref.read(customWallpaperProvider.notifier).setTone(brightness, 1 - v / 100),
+                        )
+                      : null,
+                ),
               ),
-            ),
-            SettingsTile(
-              title: '跟随昼夜',
-              subtitle: '按当前深浅主题一键应用晨光白或月夜蓝',
-              onTap: _wallpaperBusy
-                  ? null
-                  : () => _applyAsset(brightness == Brightness.dark ? _wallpaperDark : _wallpaperLight),
-            ),
-          ],
-        ),
+              SettingsTile(
+                title: '跟随昼夜',
+                subtitle: '按当前深浅主题一键应用晨光白或月夜蓝',
+                onTap: _wallpaperBusy
+                    ? null
+                    : () => _applyAsset(brightness == Brightness.dark ? _wallpaperDark : _wallpaperLight),
+              ),
+            ],
+          ),
+        ],
         SettingsSection(
           title: '应用锁',
           children: [
@@ -266,7 +274,7 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
             ),
             SettingsTile(
               title: '检查更新',
-              subtitle: 'DSH Go 安装包、Antigravity / agy 与插件自检',
+              subtitle: evaUiBuild ? '核心版本、Antigravity / agy 与插件自检' : 'DSH Go 安装包、Antigravity / agy 与插件自检',
               onTap: () => _push(const AntigravityUpdatePage()),
             ),
             SettingsTile(
@@ -274,11 +282,18 @@ class _ErhaojiPageState extends ConsumerState<ErhaojiPage> {
               subtitle: '手机访问、权限、无障碍与 Agent 登录',
               onTap: () => _push(const _NativeSystemPage()),
             ),
-            SettingsTile(
-              title: '切回原版 DSH Go 界面',
-              subtitle: '回到普通对话页，贰号机控制中心仍可从 Antigravity 设置再进',
-              onTap: () => Navigator.of(context).popUntil((route) => route.isFirst),
-            ),
+            if (evaUiBuild)
+              SettingsTile(
+                title: '对话背景设置',
+                subtitle: '自定义对话室壁纸、预设图集、可见度与气泡透明度',
+                onTap: () => _push(const EvaChatBgPage()),
+              )
+            else
+              SettingsTile(
+                title: '切回原版 DSH Go 界面',
+                subtitle: '回到普通对话页，贰号机控制中心仍可从 Antigravity 设置再进',
+                onTap: () => Navigator.of(context).popUntil((route) => route.isFirst),
+              ),
           ],
         ),
         const SizedBox(height: 24),

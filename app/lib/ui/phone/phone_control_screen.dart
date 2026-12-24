@@ -96,6 +96,8 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
   /// Came back from there still off: point at the restricted-settings guide.
   bool _a11yAttemptFailed = false;
   bool _testing = false;
+  bool _testingOverlay = false;
+  String? _overlayDiag;
   bool _ocrSaving = false;
   bool _dismissSaving = false;
   bool _interruptionBusy = false;
@@ -895,8 +897,51 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
             trailing: Switch.adaptive(value: returnAfterDone, onChanged: feelToggle((v) => unawaited(_setReturn(v)))),
           ),
         ),
+        ListPageRow(
+          icon: AppIcons.overlayBall,
+          title: '测试悬浮条（显示 5 秒）',
+          subtitle: _overlayDiag ?? '点此立即测试悬浮条能否弹出并查看挂载状态',
+          subtitleMaxLines: 4,
+          onTap: _testingOverlay ? null : () => unawaited(_runOverlayTest()),
+          chevron: true,
+        ),
+        ListPageRow(
+          icon: Icons.layers_outlined,
+          title: '悬浮窗权限（显示在其他应用上层）',
+          subtitle: '荣耀 MagicOS 建议保持开启，确保悬浮条与确认卡正常显示',
+          subtitleMaxLines: 2,
+          onTap: () => unawaited(ref.read(phoneChannelProvider).openOverlaySettings()),
+          chevron: true,
+        ),
       ],
     );
+  }
+
+  Future<void> _runOverlayTest() async {
+    setState(() {
+      _testingOverlay = true;
+      _overlayDiag = '正在测试悬浮条挂载…';
+    });
+    final res = await ref.read(phoneChannelProvider).testOverlay();
+    if (!mounted) return;
+    final ok = res['ok'] == true;
+    final mode = res['mode'] ?? '-';
+    final canDraw = res['canDrawOverlays'];
+    final a11y = res['a11yConnected'];
+    final attached = res['attached'];
+    final vis = res['visibility'];
+    final w = res['width'];
+    final h = res['height'];
+    final x = res['x'];
+    final y = res['y'];
+    final err = res['error'];
+    final summary = ok
+        ? '已弹出（mode=$mode · 悬浮窗权限=$canDraw · ${w}x$h@($x,$y) · $vis）'
+        : '未成功（a11y=$a11y · 悬浮窗权限=$canDraw · mode=$mode · attached=$attached · err=$err）';
+    setState(() {
+      _testingOverlay = false;
+      _overlayDiag = summary;
+    });
   }
 
   Widget _localOcr(PhoneState state) {

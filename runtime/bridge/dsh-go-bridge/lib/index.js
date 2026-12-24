@@ -16,6 +16,7 @@
 //
 // Zero dependencies: the dsh-app runtime loads this file by absolute path, where no
 // @deepseek-ai package resolves.
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -645,5 +646,37 @@ export function apply(ctx, config) {
     };
 
     webCtx.effect(() => webCtx.webServer.register({ kind: "prefix", path: PREFIX, handler }), "dsh-go-bridge: /dsh-go routes");
+  });
+
+  // Built-in /continue slash command (ported from Unit-02 dsh-continue-command).
+  ctx.inject(["commands"], (cmdCtx) => {
+    try {
+      cmdCtx.commands.register({
+        name: "continue",
+        description: "继续上一轮（无参数发「继续」，带文字则把文字发出去）",
+        input: { hint: "[可选：这次要说的话]" },
+        handler: (invocation) => {
+          const agent = invocation?.agent;
+          if (!agent || typeof agent.followup !== "function") {
+            return { kind: "error", text: "当前对话还没准备好，先打开一个对话再输入 /continue。" };
+          }
+          const raw = typeof invocation.rawInput === "string" ? invocation.rawInput.trim() : "";
+          const text = raw.length > 0 ? raw : "继续";
+          try {
+            agent.followup({
+              id: randomUUID(),
+              role: "user",
+              content: [{ type: "text", text }],
+              source: { kind: "user" },
+            });
+          } catch (error) {
+            return { kind: "error", text: `没能继续：${error instanceof Error ? error.message : String(error)}` };
+          }
+          return { kind: "success", text: `已发送「${text}」` };
+        },
+      });
+    } catch {
+      // If a user plugin already registered /continue or commands API differs, fail quietly.
+    }
   });
 }

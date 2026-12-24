@@ -13,6 +13,7 @@ import '../../state/settings_state.dart';
 import '../common/brief_notice.dart';
 import '../engine/engine_screen.dart';
 import '../settings/antigravity_risk_guard_page.dart';
+import '../settings/erhaoji_page.dart';
 import '../settings/settings_screen.dart';
 import 'eva_chat_bg_page.dart';
 import 'eva_console_widgets.dart';
@@ -433,6 +434,13 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
             clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
+                _DrawerTile(
+                  icon: Icons.admin_panel_settings_outlined,
+                  title: 'Antigravity 控制中心',
+                  subtitle: '应用锁 · 免审批策略 · 已归档对话 · 自检更新',
+                  tokens: tokens,
+                  onTap: () => _push(context, const ErhaojiPage()),
+                ),
                 _DrawerTile(
                   icon: Icons.psychology_alt_outlined,
                   title: '透明记忆与知识库',

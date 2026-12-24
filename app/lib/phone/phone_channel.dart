@@ -776,11 +776,11 @@ class PhoneOverlayPrefs {
   /// Off: the island stays as the person left it and folds into the ball only by hand.
   static const defaultAutoCollapse = false;
 
-  /// On: the screen's edge glows while DSH operates the phone.
-  static const defaultEdgeGlow = true;
+  /// Off by default: keep the screen clean and avoid full-screen overlay interference.
+  static const defaultEdgeGlow = false;
 
-  /// On: where the phone has its own island (HyperOS, ColorOS, MagicOS), the task shows there.
-  static const defaultSystemIsland = true;
+  /// Off by default: keep the floating bar visible instead of deferring to system island.
+  static const defaultSystemIsland = false;
 
   /// 70 %: the line reads over light and dark pages alike (see OverlayPrefs.kt).
   static const defaultOpacity = 0.7;
@@ -1752,6 +1752,22 @@ class PhoneChannel {
       return const {};
     }
   }
+
+  /// Manually show the phone-control floating bar for 5s and return live mount diagnostics.
+  Future<Map<String, Object?>> testOverlay() async {
+    try {
+      final map = await _methods.invokeMapMethod<Object?, Object?>('testOverlay');
+      if (map == null) return const {'ok': false, 'error': 'empty response'};
+      return {for (final e in map.entries) '${e.key}': e.value};
+    } on MissingPluginException {
+      return const {'ok': false, 'error': 'plugin unavailable'};
+    } on PlatformException catch (e) {
+      return {'ok': false, 'error': e.message ?? e.code};
+    }
+  }
+
+  /// Open Android's SYSTEM_ALERT_WINDOW ("Display over other apps") page for this app.
+  Future<bool> openOverlaySettings() => _bool('openOverlaySettings');
 
   Future<({bool vendor, bool shows})> systemIsland() async {
     try {

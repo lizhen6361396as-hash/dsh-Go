@@ -70,6 +70,7 @@ import 'appearance/appearance_page.dart';
 import 'background_guide_page.dart';
 import 'chat_text_size_tile.dart';
 import 'diagnostics_page.dart';
+import 'erhaoji_page.dart';
 import 'interface_page.dart';
 import 'language_tile.dart';
 import 'linux_environment_page.dart';
@@ -209,6 +210,14 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: evaUiBuild ? '多模型协同评审、编码审查与拍板管理' : l10n.hiveSubtitle,
               onTap: () => Navigator.of(context).push(HivePage.route()),
             ),
+            if (evaUiBuild)
+              SettingsTile(
+                icon: Icons.admin_panel_settings_outlined,
+                tint: SettingsHues.ai,
+                title: 'Antigravity 控制中心',
+                subtitle: '应用锁 · 免审批策略 · 已归档对话 · 配额与自检更新',
+                onTap: () => _push(context, const ErhaojiPage()),
+              ),
             SettingsTile(
               icon: Icons.verified_user_rounded,
               tint: SettingsHues.ai,

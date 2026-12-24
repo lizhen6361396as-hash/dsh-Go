@@ -38,6 +38,15 @@ class _QuestionCardState extends State<QuestionCard> {
   late final List<bool> _customOpen = [for (final q in widget.request.questions) q.options.isEmpty];
   bool _sending = false;
 
+  /// 每题自填框的焦点:键盘弹起时要让卡片自己把底部顶上去。
+  late final List<FocusNode> _customFocus = [for (final _ in widget.request.questions) FocusNode()];
+
+  /// 卡片底部(「提交」/「不回答」那一行)的锚点。
+  final GlobalKey _bottomKey = GlobalKey();
+
+  /// 上一次看到的键盘高度,用来判断键盘是刚弹起还是刚收起。
+  double _keyboardInset = 0;
+
   /// The in-flight action is the decline (its button shows the spinner).
   bool _declining = false;
 
@@ -58,6 +67,52 @@ class _QuestionCardState extends State<QuestionCard> {
         _customOpen[i] = open[i];
       }
     }
+    for (final node in _customFocus) {
+      node.addListener(_onCustomFocus);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    final opening = inset > _keyboardInset + 1;
+    _keyboardInset = inset;
+    // 键盘有展开动画:先跟一帧,动画过半和结束后各补一次,免得只滚了半程。
+    if (opening && _customFocused) {
+      _revealBottom();
+      _revealBottom(delay: const Duration(milliseconds: 320));
+      _revealBottom(delay: const Duration(milliseconds: 600));
+    }
+  }
+
+  bool get _customFocused => _customFocus.any((node) => node.hasFocus);
+
+  void _onCustomFocus() {
+    if (_customFocused) _revealBottom();
+  }
+
+  /// 把卡片底部滚进可视区:列表只保证光标可见,卡片底部的「提交」和输入框
+  /// 会压在输入条下面,所以这里以底部为锚点再滚一次。
+  void _revealBottom({Duration delay = Duration.zero}) {
+    if (!mounted) return;
+    void reveal() {
+      if (!mounted) return;
+      final anchor = _bottomKey.currentContext;
+      if (anchor == null) return;
+      Scrollable.ensureVisible(
+        anchor,
+        alignment: 1,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
+    }
+
+    if (delay == Duration.zero) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => reveal());
+    } else {
+      Future<void>.delayed(delay, reveal);
+    }
   }
 
   void _saveDraft() {
@@ -72,6 +127,10 @@ class _QuestionCardState extends State<QuestionCard> {
 
   @override
   void dispose() {
+    for (final node in _customFocus) {
+      node.removeListener(_onCustomFocus);
+      node.dispose();
+    }
     for (final c in _custom) {
       c.dispose();
     }
@@ -187,12 +246,20 @@ class _QuestionCardState extends State<QuestionCard> {
                   index: questions.length > 1 ? i + 1 : null,
                   picked: _picked[i],
                   controller: _custom[i],
+                  focusNode: _customFocus[i],
                   customOpen: _customActive(i),
                   enabled: !_sending,
                   onToggle: (option) => _toggle(i, option, questions[i].multiSelect),
                   onToggleCustom: () {
                     setState(() => _customOpen[i] = !_customOpen[i]);
                     _saveDraft();
+                    // 打开自填就聚焦:键盘弹起后 [didChangeDependencies] 会把
+                    // 卡片底部一起滚上来。
+                    if (_customActive(i)) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted && _customActive(i)) _customFocus[i].requestFocus();
+                      });
+                    }
                   },
                   onTextChanged: () {
                     if (complete != _complete) setState(() {});
@@ -202,31 +269,33 @@ class _QuestionCardState extends State<QuestionCard> {
               ],
               const SizedBox(height: 16),
               // With a decline: the approval card's pair, mirrored halves.
-              if (widget.onReject == null)
-                submit
-              else
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _sending ? null : _reject,
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: button,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          side: BorderSide(color: theme.colorScheme.outline.withValues(alpha: 0.5)),
-                        ),
-                        child: AnimatedSwitcher(
-                          duration: AppMotion.of(context, AppMotion.quick),
-                          child: _declining
-                              ? spinner(theme.colorScheme.onSurfaceVariant)
-                              : Text(l10n.chatDeclineQuestion, key: const ValueKey('decline')),
-                        ),
+              KeyedSubtree(
+                key: _bottomKey,
+                child: widget.onReject == null
+                    ? submit
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _sending ? null : _reject,
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: button,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                side: BorderSide(color: theme.colorScheme.outline.withValues(alpha: 0.5)),
+                              ),
+                              child: AnimatedSwitcher(
+                                duration: AppMotion.of(context, AppMotion.quick),
+                                child: _declining
+                                    ? spinner(theme.colorScheme.onSurfaceVariant)
+                                    : Text(l10n.chatDeclineQuestion, key: const ValueKey('decline')),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(child: submit),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(child: submit),
-                  ],
-                ),
+              ),
             ],
           ),
         ),
@@ -242,6 +311,7 @@ class _QuestionBlock extends StatelessWidget {
     required this.index,
     required this.picked,
     required this.controller,
+    required this.focusNode,
     required this.customOpen,
     required this.enabled,
     required this.onToggle,
@@ -254,6 +324,7 @@ class _QuestionBlock extends StatelessWidget {
   final int? index;
   final Set<int> picked;
   final TextEditingController controller;
+  final FocusNode focusNode;
   final bool customOpen;
   final bool enabled;
   final ValueChanged<int> onToggle;
@@ -367,6 +438,7 @@ class _QuestionBlock extends StatelessWidget {
                 }
                 return TextField(
                   controller: controller,
+                  focusNode: focusNode,
                   enabled: enabled,
                   minLines: 1,
                   maxLines: 4,

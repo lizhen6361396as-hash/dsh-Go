@@ -7,10 +7,14 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
+import io.github.ccch1mneyyy.dsh_app.phone.a11y.PhoneA11yService
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillDrafts
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillReplaySelections
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillReplayApps
@@ -622,6 +626,40 @@ class PhonePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
             // 设置 → 手机操控 → 悬浮条: {idleOpacity 0.3–1, autoCollapse, edgeGlow, systemIsland}; a showing overlay follows at once.
             "overlayPrefs" -> result.success(OverlayPrefs.read(appContext).toMap())
             "setOverlayPrefs" -> result.success(OverlayPrefs.write(appContext, call.arguments as? Map<*, *>).toMap())
+            "testOverlay" -> async(result) {
+                val svc = PhoneA11yService.instance
+                if (svc != null) {
+                    svc.testOverlay()
+                } else {
+                    val canDraw = Build.VERSION.SDK_INT >= 26 && runCatching { Settings.canDrawOverlays(appContext) }.getOrDefault(false)
+                    linkedMapOf(
+                        "ok" to false,
+                        "a11yConnected" to false,
+                        "a11yEnabled" to PhoneA11yService.isEnabled(appContext),
+                        "canDrawOverlays" to canDraw,
+                        "error" to "无障碍服务未连接，请先在系统设置开启 EVA Agent 无障碍",
+                    )
+                }
+            }
+            "openOverlaySettings" -> {
+                val opened = runCatching {
+                    val pkgUri = Uri.parse("package:${appContext.packageName}")
+                    val intent = if (Build.VERSION.SDK_INT >= 23) {
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri)
+                    } else {
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
+                    }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try {
+                        appContext.startActivity(intent)
+                    } catch (_: Exception) {
+                        appContext.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                    true
+                }.getOrDefault(false)
+                result.success(opened)
+            }
             // Whether the phone has its own island for the task (「用系统灵动岛显示」 shows only then). Off the main thread: a binder call on HyperOS.
             "systemIsland" -> async(result) { LiveActivity.islandSupport(appContext) }
             // {packages}: each installed app's name and icon (PNG, 96 px, unmasked) for the skills page; missing apps are left out.

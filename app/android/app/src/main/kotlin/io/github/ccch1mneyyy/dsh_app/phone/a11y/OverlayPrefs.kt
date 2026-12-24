@@ -47,10 +47,10 @@ data class OverlayPrefs(
          */
         const val DEFAULT_AUTO_FOLD = false
 
-        /** On: while DSH works the screen's edge glows; off leaves the screen as it is. */
-        const val DEFAULT_EDGE_GLOW = true
+        /** Off by default: keep the screen clean and avoid extra full-screen overlay interference. */
+        const val DEFAULT_EDGE_GLOW = false
 
-        /** Off by default on 贰号机: keep the floating bar visible instead of deferring to system island. */
+        /** Off by default: keep the floating bar visible instead of deferring to system island. */
         const val DEFAULT_SYSTEM_ISLAND = false
 
         /** Within 30–100 %, on whole percents (the slider's steps are 5). */

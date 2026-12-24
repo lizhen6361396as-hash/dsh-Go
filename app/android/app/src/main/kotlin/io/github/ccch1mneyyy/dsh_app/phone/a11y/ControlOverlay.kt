@@ -252,6 +252,65 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     // ---- UserGate --------------------------------------------------------------------------------
 
+    private var testPillToken = 0L
+
+    /**
+     * Manual 5-second diagnostic test triggered from 设置 → 手机操控 → 悬浮条.
+     * Exercises the exact same [showPill] window path and returns live attachment/geometry diagnostics.
+     */
+    internal fun showTestPill(): Map<String, Any?> {
+        val res = onMain(3_000L) {
+            if (destroying) {
+                return@onMain linkedMapOf<String, Any?>(
+                    "ok" to false,
+                    "a11yConnected" to false,
+                    "error" to "overlay destroying",
+                )
+            }
+            val alreadyRunning = statusText != null && pill != null
+            if (!alreadyRunning) {
+                line = StatusLine("悬浮条测试中 · 5秒后自动收起", waived = false, acting = false)
+                showPill()
+                val token = ++testPillToken
+                main.postDelayed({
+                    if (testPillToken == token && statusText == null && !destroying) {
+                        line = null
+                        removePill(animated = false, preservePrompts = true)
+                    }
+                }, 5_000L)
+            }
+            val p = pill
+            val visName = when (p?.root?.visibility) {
+                View.VISIBLE -> "VISIBLE"
+                View.INVISIBLE -> "INVISIBLE"
+                View.GONE -> "GONE"
+                else -> "NULL"
+            }
+            val diag = host.diagnostics().toMutableMap()
+            val added = (p != null && host.isAdded(p.root))
+            diag["ok"] = (added && p!!.root.visibility == View.VISIBLE)
+            diag["a11yConnected"] = true
+            diag["added"] = added
+            diag["attached"] = (p?.root?.isAttachedToWindow == true)
+            diag["visibility"] = visName
+            diag["alpha"] = p?.root?.alpha?.toDouble()
+            diag["width"] = p?.params?.width
+            diag["height"] = p?.params?.height
+            diag["x"] = p?.params?.x
+            diag["y"] = p?.params?.y
+            diag["islandMode"] = islandMode()
+            diag["edgeGlow"] = edgeGlow
+            diag["screenMode"] = (screen != null)
+            diag["ballShown"] = ballShown
+            diag
+        }
+        return res ?: linkedMapOf(
+            "ok" to false,
+            "a11yConnected" to true,
+            "error" to "主线程超时",
+        )
+    }
+
     override fun status(text: String?) = status(text) { update -> update(); true }
 
     override fun status(text: String?, ifCurrent: (() -> Unit) -> Boolean) {
@@ -671,7 +730,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             view = s(R.string.overlay_screen_view), separator = s(R.string.overlay_meta_separator),
             minimize = s(R.string.overlay_screen_minimize), restore = s(R.string.overlay_screen_restore),
         )
-        return OverlayScreen(service, host, islandColors(), strings, ::safeArea, object : OverlayScreen.Actions {
+        return OverlayScreen(host.uiContext(), host, islandColors(), strings, ::safeArea, object : OverlayScreen.Actions {
             override fun touched() = onPillTouched()
             override fun pause() = togglePause()
             override fun stop() = stopFromPill()
@@ -697,18 +756,25 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
 
     private fun showPill() {
         if (pill == null) {
+            host.refreshAppOverlay()
             darkBuilt = isDark()
             imeTop = imeWindowTop()
             val p = buildPill()
-            // The beam's window first, so the control's windows come over it.
-            beam.attach(s(R.string.overlay_window_title), isDark(), ThemeAccent.notificationColor(service), captureHidden || passThrough)
+            // Only attach full-screen EdgeBeam when edgeGlow is explicitly enabled.
+            if (edgeGlow) {
+                beam.attach(s(R.string.overlay_window_title), isDark(), ThemeAccent.notificationColor(service), captureHidden || passThrough)
+            }
             if (!add(p.root, p.params)) { beam.detach(animated = false); return }
             pill = p
             ballShown = false
             fold.start(now())
             syncWindows()
             renderPill(animated = false)
-            enter(p.root)
+            // Keep alpha=1 immediately (avoid animator stalls leaving the capsule invisible on OEM ROMs).
+            p.root.alpha = 1f
+            p.root.translationY = 0f
+            p.root.scaleX = 1f
+            p.root.scaleY = 1f
             scheduleFold()
             return
         }
@@ -817,7 +883,15 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
      * stroke.
      */
     private fun syncBeam() {
-        beam.set(on = edgeGlow && pill != null && !stoppedNote && handoffCard == null && !onBackground(), paused = paused)
+        val want = edgeGlow && pill != null && !stoppedNote && handoffCard == null && !onBackground()
+        if (!want) {
+            if (beam.attached) beam.detach(animated = false)
+            return
+        }
+        if (!beam.attached) {
+            beam.attach(s(R.string.overlay_window_title), isDark(), ThemeAccent.notificationColor(service), captureHidden || passThrough)
+        }
+        beam.set(on = true, paused = paused)
         beam.setHidden(captureHidden || passThrough)
     }
 
@@ -912,7 +986,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
             override fun inputDone() = endEditing()
         }
         // A new size (a longer line, the card) keeps the capsule on its anchor, or under the finger.
-        capsule = OverlayCapsule(service, c, strings, actions) { capsule.params.x = capsuleX(capsule); update(capsule.root, capsule.params) }
+        capsule = OverlayCapsule(host.uiContext(), c, strings, actions) { capsule.params.x = capsuleX(capsule); update(capsule.root, capsule.params) }
         capsule.root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) = Unit
             override fun onViewDetachedFromWindow(view: View) {
@@ -1279,9 +1353,11 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     override fun showPrompt(presentation: PromptPresentation): (() -> Unit)? {
         val p = presentation
         if (Looper.myLooper() != Looper.getMainLooper() || !p.live || confirmCard != null || handoffCard != null) return null
-        val root = FrameLayout(service).apply {
+        host.refreshAppOverlay()
+        val uiCtx = host.uiContext()
+        val root = FrameLayout(uiCtx).apply {
             setPadding(dp(6), dp(6), dp(6), dp(6))
-            addView(PhonePromptUi.card(service, p), FrameLayout.LayoutParams(
+            addView(PhonePromptUi.card(uiCtx, p), FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
         showWindow(root)
@@ -1310,7 +1386,9 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         val c = colors()
         darkBuilt = isDark()
         val deadline = SystemClock.uptimeMillis() + request.timeoutMs
-        val root = FrameLayout(service).apply { setPadding(dp(6), dp(8), dp(6), dp(6)); clipToPadding = false }
+        host.refreshAppOverlay()
+        val uiCtx = host.uiContext()
+        val root = FrameLayout(uiCtx).apply { setPadding(dp(6), dp(8), dp(6), dp(6)); clipToPadding = false }
         val card = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
             background = surface(c, dp(24).toFloat())
@@ -1426,7 +1504,9 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         val c = colors()
         darkBuilt = isDark()
         val deadline = SystemClock.uptimeMillis() + timeoutMs
-        val root = FrameLayout(service).apply { setPadding(dp(6), dp(4), dp(6), dp(8)); clipToPadding = false }
+        host.refreshAppOverlay()
+        val uiCtx = host.uiContext()
+        val root = FrameLayout(uiCtx).apply { setPadding(dp(6), dp(4), dp(6), dp(8)); clipToPadding = false }
         val card = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
             background = surface(c, dp(22).toFloat())
@@ -1714,7 +1794,7 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
     private fun ensureBall(): OverlayBall? {
         ball?.let { return it }
         val b = OverlayBall(
-            service, host, ::safeArea, islandColors(), ::onBallTapped, ::stopFromPill, ::onBallTouched,
+            host.uiContext(), host, ::safeArea, islandColors(), ::onBallTapped, ::stopFromPill, ::onBallTouched,
             capsuleCentre = { capsuleCentre() },
             bottomLimit = { obstacleTop()?.minus(dp(CapsulePlacement.GAP_DP)) },
             islandAtTop = { pill?.down == true },
@@ -1889,7 +1969,12 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         if (Build.VERSION.SDK_INT >= 30) {
             val m = wm.currentWindowMetrics
             val i = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            return SafeArea(m.bounds.width(), m.bounds.height(), i.left, i.top, i.right, i.bottom)
+            // Same stale natural bounds as metrics(): take the side the orientation asks for, or a
+            // ball docked on the right lands past the real edge after a cold start.
+            val landscape = service.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val sw = if (landscape) maxOf(m.bounds.width(), m.bounds.height()) else minOf(m.bounds.width(), m.bounds.height())
+            val sh = if (landscape) minOf(m.bounds.width(), m.bounds.height()) else maxOf(m.bounds.width(), m.bounds.height())
+            return SafeArea(sw, sh, i.left, i.top, i.right, i.bottom)
         }
         val dm = DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -2025,7 +2110,14 @@ internal class ControlOverlay(private val service: AccessibilityService) : UserG
         if (Build.VERSION.SDK_INT >= 30) {
             val m = wm.currentWindowMetrics
             val insets = m.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            return Triple(m.bounds.width(), insets.top, insets.bottom)
+            // A freshly (re)started accessibility service can report the display's natural bounds
+            // before its configuration lands: bounds come back 2207x1080 in portrait, the card is
+            // sized from the long side and the right edge is clipped. Take the side that matches
+            // the current orientation instead of trusting bounds.width() blindly.
+            val landscape = service.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val w = if (landscape) maxOf(m.bounds.width(), m.bounds.height())
+            else minOf(m.bounds.width(), m.bounds.height())
+            return Triple(w, insets.top, insets.bottom)
         }
         val res = Resources.getSystem()
         fun dimen(name: String) = res.getIdentifier(name, "dimen", "android").takeIf { it != 0 }?.let(res::getDimensionPixelSize) ?: 0
