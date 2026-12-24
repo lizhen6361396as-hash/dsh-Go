@@ -7,10 +7,8 @@ import '../../state/hive_state.dart';
 import '../../state/session_attention_state.dart';
 import 'eva_theme.dart';
 
-/// Compact 3-Tab liquid-glass bottom bar (会话 / 蜂巢 / 能力) for EVA mode.
-/// Sits cleanly beneath the page body so it NEVER overlaps the chat composer,
-/// hides automatically while the keyboard is open, and vanishes completely in
-/// Standard UI mode.
+/// Compact 2-Tab bottom bar (`01 对话` / `02 指挥部`) for EVA mode fallback shells.
+/// Strictly removes the 3rd `能力` tab and hides automatically when soft keyboard opens.
 class EvaShellBar extends ConsumerWidget {
   const EvaShellBar({super.key});
 
@@ -19,7 +17,6 @@ class EvaShellBar extends ConsumerWidget {
     if (!evaUiBuild) return const SizedBox.shrink();
     final state = ref.watch(evaUiProvider);
     if (!state.isEva) return const SizedBox.shrink();
-    // Never fight the soft keyboard or landscape typing mode.
     if (MediaQuery.viewInsetsOf(context).bottom > 0) return const SizedBox.shrink();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark, pack: state.activePack);
@@ -30,7 +27,7 @@ class EvaShellBar extends ConsumerWidget {
     return RepaintBoundary(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: tokens.glassFill,
+          color: tokens.canvasBg,
           border: Border(top: BorderSide(color: tokens.hairline, width: 0.75)),
         ),
         child: Padding(
@@ -41,9 +38,9 @@ class EvaShellBar extends ConsumerWidget {
                 tokens: tokens,
                 icon: Icons.chat_bubble_outline_rounded,
                 activeIcon: Icons.chat_bubble_rounded,
-                label: '会话',
+                label: '01 对话',
                 badgeCount: chatPending,
-                selected: state.activeTab == EvaShellTab.chat,
+                selected: state.activeTab != EvaShellTab.hive,
                 onTap: () {
                   Feel.tick();
                   ref.read(evaUiProvider.notifier).setActiveTab(EvaShellTab.chat);
@@ -51,25 +48,14 @@ class EvaShellBar extends ConsumerWidget {
               ),
               _TabItem(
                 tokens: tokens,
-                icon: Icons.hive_outlined,
-                activeIcon: Icons.hive_rounded,
-                label: '蜂巢',
+                icon: Icons.hexagon_outlined,
+                activeIcon: Icons.hexagon_rounded,
+                label: '02 指挥部',
                 badgeCount: hiveAsks,
                 selected: state.activeTab == EvaShellTab.hive,
                 onTap: () {
                   Feel.tick();
                   ref.read(evaUiProvider.notifier).setActiveTab(EvaShellTab.hive);
-                },
-              ),
-              _TabItem(
-                tokens: tokens,
-                icon: Icons.grid_view_outlined,
-                activeIcon: Icons.grid_view_rounded,
-                label: '能力',
-                selected: state.activeTab == EvaShellTab.capabilities,
-                onTap: () {
-                  Feel.tick();
-                  ref.read(evaUiProvider.notifier).setActiveTab(EvaShellTab.capabilities);
                 },
               ),
             ],
@@ -111,52 +97,40 @@ class _TabItem extends StatelessWidget {
           type: MaterialType.transparency,
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(14),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
               curve: Curves.easeOutCubic,
               padding: const EdgeInsets.symmetric(vertical: 6),
               decoration: BoxDecoration(
                 color: selected ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.16 : 0.10) : Colors.transparent,
-                borderRadius: BorderRadius.circular(14),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Icon(selected ? activeIcon : icon, size: 20, color: color),
-                      if (badgeCount > 0)
-                        Positioned(
-                          right: -8,
-                          top: -4,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: tokens.semanticWarning,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              badgeCount > 9 ? '9+' : '$badgeCount',
-                              textScaler: TextScaler.noScaling,
-                              style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Colors.black),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
+                  Icon(selected ? activeIcon : icon, size: 18, color: color),
+                  const SizedBox(width: 6),
                   Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      fontSize: 12,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                       color: color,
                     ),
                   ),
+                  if (badgeCount > 0) ...[
+                    const SizedBox(width: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+                      color: tokens.accentPrimary,
+                      child: Text(
+                        badgeCount > 9 ? '9+' : '$badgeCount',
+                        textScaler: TextScaler.noScaling,
+                        style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Colors.white),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

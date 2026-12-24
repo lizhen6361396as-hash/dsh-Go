@@ -1,29 +1,44 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../eva/eva_memory_store.dart';
 import '../../feel/feel.dart';
+import '../../launch/launch_import.dart';
 import '../../state/eva_ui_state.dart';
 import '../../state/settings_state.dart';
 import '../common/brief_notice.dart';
 import '../engine/engine_screen.dart';
 import '../settings/antigravity_risk_guard_page.dart';
 import '../settings/settings_screen.dart';
-import '../workspace/workspaces_page.dart';
-import 'eva_liquid_glass.dart';
+import 'eva_console_widgets.dart';
 import 'eva_memory_page.dart';
 import 'eva_router_page.dart';
 import 'eva_theme.dart';
 import 'eva_visuals.dart';
 
-/// Unit-03 unified left Liquid-Glass Command Drawer opened from the top-left
-/// character avatar or a left-edge swipe. Keeps every visual control, risk guard,
-/// memory center, and engine setting within 1–2 taps.
-class EvaCommandDrawer extends ConsumerWidget {
+Future<Directory> _evaCustomMediaDir() async {
+  final base = await getApplicationSupportDirectory();
+  return Directory('${base.path}/eva_custom_media').create(recursive: true);
+}
+
+/// Clean NERV Command Drawer opened from the Home/List settings button or left-edge swipe.
+/// Provides system-following Light/Dark mode (`跟随系统` / `浅色` / `深色`),
+/// paired Light & Dark background customization, compact wallpaper-free toggle,
+/// Antigravity risk guard, memory center, T0 router, engine governance, and full settings.
+class EvaCommandDrawer extends ConsumerStatefulWidget {
   const EvaCommandDrawer({super.key});
+
+  @override
+  ConsumerState<EvaCommandDrawer> createState() => _EvaCommandDrawerState();
+}
+
+class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
+  bool _picking = false;
 
   void _push(BuildContext context, Widget page) {
     Feel.tick();
@@ -32,8 +47,45 @@ class EvaCommandDrawer extends ConsumerWidget {
     unawaited(nav.push(CupertinoPageRoute<void>(builder: (_) => page)));
   }
 
+  Future<void> _pickImage({
+    required String action,
+    required String? previousPath,
+    required Future<void> Function(String?) save,
+    required String successNotice,
+  }) async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      const limit = 20 * 1024 * 1024;
+      final importer = LaunchImport(
+        directory: _evaCustomMediaDir,
+        maxBytes: limit,
+        pictureLimit: limit,
+        videos: false,
+        action: action,
+      );
+      final (picked, problem) = await importer.pick();
+      if (!mounted) return;
+      if (picked != null) {
+        await save(picked.path);
+        if (previousPath != null && previousPath != picked.path) {
+          try {
+            final old = File(previousPath);
+            if (old.existsSync()) await old.delete();
+          } catch (_) {}
+        }
+        messenger?.showBriefNotice(successNotice);
+      } else if (problem != null && problem != LaunchImportProblem.cancelled) {
+        messenger?.showBriefNotice('图片导入失败，请更换 JPG/PNG/WebP 图片重试');
+      }
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final eva = ref.watch(evaUiProvider);
     final ctrl = ref.read(evaUiProvider.notifier);
     final settings = ref.watch(settingsProvider);
@@ -45,196 +97,267 @@ class EvaCommandDrawer extends ConsumerWidget {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
 
     return Drawer(
-      width: (MediaQuery.sizeOf(context).width * 0.84).clamp(290.0, 348.0),
-      backgroundColor: eva.isStandard ? (isDark ? const Color(0xFF0E1420) : const Color(0xFFF8FAFC)) : tokens.canvasBg,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.horizontal(right: Radius.circular(28)),
-      ),
+      width: (MediaQuery.sizeOf(context).width * 0.84).clamp(292.0, 352.0),
+      backgroundColor: tokens.canvasBg,
+      shape: const RoundedRectangleBorder(),
       child: ListView(
         padding: EdgeInsets.fromLTRB(16, topPad + 14, 16, bottomPad + 20),
         children: [
-          // 1) Top Character Identity Card (Unit-03 style)
-          if (eva.isEva)
-            EvaCharacterPreviewCard(
-              character: eva.character,
-              selected: true,
-              isDark: isDark,
-              onTap: () {},
-            )
-          else
-            EvaLiquidGlass(
-              isDark: isDark,
-              tint: tokens.glassFill,
-              borderRadius: BorderRadius.circular(20),
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      gradient: tokens.userBubbleGradient,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 22),
+          // 1) Crisp NERV 02x00 Identity Header (zero cropped portrait card!)
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: tokens.accentPrimary, width: 1.4),
+                ),
+                child: ClipOval(
+                  child: Image(
+                    image: evaAvatarImageProvider(eva),
+                    fit: BoxFit.cover,
+                    alignment: Alignment.topCenter,
+                    gaplessPlayback: true,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Text('EVA Agent · 标准模式', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tokens.textPrimary)),
-                        const SizedBox(height: 2),
-                        Text('纯净液态玻璃 · 零动漫干扰', style: TextStyle(fontSize: 12, color: tokens.textSecondary)),
+                        Text(
+                          'EVA AGENT',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.0,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        EvaHazardStripe(width: 24, height: 8, color: tokens.accentPrimary),
                       ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      isDark ? 'NERV // COMMAND · 02×00' : 'NERV // ARCHIVE · 02×00',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tokens.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(height: 1.5, color: tokens.accentPrimary),
+          const SizedBox(height: 14),
+
+          // 2) System-Following Light / Dark Theme Selector
+          _SectionTitle(label: '昼夜外观（自动联动背景图）', tokens: tokens),
+          const SizedBox(height: 8),
+          SegmentedButton<ThemeMode>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: ThemeMode.system, label: Text('跟随系统')),
+              ButtonSegment(value: ThemeMode.light, label: Text('浅色')),
+              ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
+            ],
+            selected: {settings.themeMode},
+            onSelectionChanged: (s) {
+              Feel.tick();
+              unawaited(settingsCtrl.setThemeMode(s.first));
+            },
+          ),
+          const SizedBox(height: 12),
+
+          // 3) UI Layout Mode: Full NERV Home vs Compact Wallpaper-Free Direct List
+          _SectionTitle(label: '界面形态', tokens: tokens),
+          const SizedBox(height: 8),
+          SegmentedButton<EvaUiMode>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: EvaUiMode.eva, label: Text('NERV 指挥台')),
+              ButtonSegment(value: EvaUiMode.standard, label: Text('简洁无图版')),
+            ],
+            selected: {eva.mode},
+            onSelectionChanged: (s) {
+              Feel.tick();
+              unawaited(ctrl.setMode(s.first));
+            },
+          ),
+
+          if (eva.isEva) ...[
+            const SizedBox(height: 14),
+            _SectionTitle(label: '昼夜双版背景图片', tokens: tokens),
+            const SizedBox(height: 8),
+            // Preset switcher: Gallery White/Obsidian (default) vs Beach Day/Night
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: _BgPresetChip(
+                    label: '画廊白/黑日蚀',
+                    selected: eva.bgPreset == EvaBgPreset.gallery && !eva.hasCustomLightBg && !eva.hasCustomDarkBg,
+                    tokens: tokens,
+                    onTap: () {
+                      Feel.tick();
+                      unawaited(ctrl.setBgPreset(EvaBgPreset.gallery));
+                    },
+                  ),
+                ),
+                Expanded(
+                  child: _BgPresetChip(
+                    label: '双人海滩昼夜',
+                    selected: eva.bgPreset == EvaBgPreset.beach && !eva.hasCustomLightBg && !eva.hasCustomDarkBg,
+                    tokens: tokens,
+                    onTap: () {
+                      Feel.tick();
+                      unawaited(ctrl.setBgPreset(EvaBgPreset.beach));
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // Independent Light & Dark background pickers + custom avatar
+            Container(
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                border: Border.all(color: tokens.hairline, width: 0.8),
+              ),
+              child: Column(
+                children: [
+                  _DrawerTile(
+                    icon: Icons.light_mode_outlined,
+                    title: '替换浅色模式背景图',
+                    subtitle: eva.hasCustomLightBg ? '已使用自定义浅色图（点右侧恢复）' : '默认：纯白金箔双人画廊图',
+                    tokens: tokens,
+                    trailing: eva.hasCustomLightBg
+                        ? IconButton(
+                            tooltip: '恢复默认浅色图',
+                            icon: Icon(Icons.restore_rounded, size: 18, color: tokens.textSecondary),
+                            onPressed: () => unawaited(ctrl.setCustomLightBgPath(null)),
+                          )
+                        : null,
+                    onTap: () => unawaited(
+                      _pickImage(
+                        action: 'eva_light_bg',
+                        previousPath: eva.customLightBgPath,
+                        save: ctrl.setCustomLightBgPath,
+                        successNotice: '已更新浅色模式背景图',
+                      ),
+                    ),
+                  ),
+                  _DrawerTile(
+                    icon: Icons.dark_mode_outlined,
+                    title: '替换深色模式背景图',
+                    subtitle: eva.hasCustomDarkBg ? '已使用自定义深色图（点右侧恢复）' : '默认：暗曜石金蚀双人图',
+                    tokens: tokens,
+                    trailing: eva.hasCustomDarkBg
+                        ? IconButton(
+                            tooltip: '恢复默认深色图',
+                            icon: Icon(Icons.restore_rounded, size: 18, color: tokens.textSecondary),
+                            onPressed: () => unawaited(ctrl.setCustomDarkBgPath(null)),
+                          )
+                        : null,
+                    onTap: () => unawaited(
+                      _pickImage(
+                        action: 'eva_dark_bg',
+                        previousPath: eva.customDarkBgPath,
+                        save: ctrl.setCustomDarkBgPath,
+                        successNotice: '已更新深色模式背景图',
+                      ),
+                    ),
+                  ),
+                  _DrawerTile(
+                    icon: Icons.account_circle_outlined,
+                    title: '替换主头像',
+                    subtitle: eva.hasCustomPortrait ? '已使用自定义头像' : '默认：02×00 头像',
+                    tokens: tokens,
+                    showDivider: false,
+                    trailing: eva.hasCustomPortrait
+                        ? IconButton(
+                            tooltip: '恢复默认头像',
+                            icon: Icon(Icons.restore_rounded, size: 18, color: tokens.textSecondary),
+                            onPressed: () => unawaited(ctrl.setCustomPortraitPath(null)),
+                          )
+                        : null,
+                    onTap: () => unawaited(
+                      _pickImage(
+                        action: 'eva_avatar',
+                        previousPath: eva.customPortraitPath,
+                        save: ctrl.setCustomPortraitPath,
+                        successNotice: '已更新自定义头像',
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
+            const SizedBox(height: 10),
+
+            _SliderRow(
+              label: '背景可见度',
+              valueText: '${(eva.wallpaperOpacity * 100).round()}%',
+              value: eva.wallpaperOpacity,
+              min: 0.25,
+              max: 1.0,
+              accent: tokens.accentPrimary,
+              textColor: tokens.textSecondary,
+              onChanged: (v) => unawaited(ctrl.setWallpaperOpacity(v)),
+            ),
+            _SliderRow(
+              label: '对话字号缩放',
+              valueText: '${(settings.chatTextScale * 100).round()}%',
+              value: settings.chatTextScale.clamp(0.85, 1.30),
+              min: 0.85,
+              max: 1.30,
+              accent: tokens.accentPrimary,
+              textColor: tokens.textSecondary,
+              onChanged: (v) => unawaited(settingsCtrl.setChatTextScale((v * 20).round() / 20.0)),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                FilterChip(
+                  label: const Text('专注阅读'),
+                  selected: eva.focusReading,
+                  onSelected: (_) => ctrl.toggleFocusReading(),
+                ),
+                FilterChip(
+                  label: const Text('显示背景图'),
+                  selected: eva.showScene,
+                  onSelected: (v) => unawaited(ctrl.setShowScene(v)),
+                ),
+              ],
+            ),
+          ],
 
           const SizedBox(height: 14),
 
-          // 2) Instant Mode & Theme Switchers
-          EvaLiquidGlass(
-            isDark: isDark,
-            tint: tokens.glassFill,
-            borderRadius: BorderRadius.circular(20),
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: SegmentedButton<EvaUiMode>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(value: EvaUiMode.eva, label: Text('EVA 动漫')),
-                          ButtonSegment(value: EvaUiMode.standard, label: Text('极简标准')),
-                        ],
-                        selected: {eva.mode},
-                        onSelectionChanged: (s) {
-                          Feel.tick();
-                          unawaited(ctrl.setMode(s.first));
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    EvaCleanIconBtn(
-                      icon: isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-                      color: tokens.accentPrimary,
-                      tooltip: '切换深浅色',
-                      onTap: () {
-                        Feel.tick();
-                        unawaited(
-                          settingsCtrl.setThemeMode(
-                            settings.themeMode == ThemeMode.dark || (settings.themeMode == ThemeMode.system && isDark)
-                                ? ThemeMode.light
-                                : ThemeMode.dark,
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                if (eva.isEva) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    spacing: 8,
-                    children: [
-                      for (final c in EvaCharacter.values)
-                        Expanded(
-                          child: _PersonaChip(
-                            character: c,
-                            selected: eva.character == c && eva.activePackId == null,
-                            tokens: tokens,
-                            onTap: () {
-                              Feel.tick();
-                              unawaited(ctrl.setCharacter(c));
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _SliderRow(
-                    label: '壁纸可见度',
-                    valueText: '${(eva.wallpaperOpacity * 100).round()}%',
-                    value: eva.wallpaperOpacity,
-                    min: 0.25,
-                    max: 1.0,
-                    accent: tokens.accentPrimary,
-                    textColor: tokens.textSecondary,
-                    onChanged: (v) => unawaited(ctrl.setWallpaperOpacity(v)),
-                  ),
-                  _SliderRow(
-                    label: '气泡通透度',
-                    valueText: '${(eva.bubbleOpacity * 100).round()}%',
-                    value: eva.bubbleOpacity,
-                    min: 0.65,
-                    max: 0.96,
-                    accent: tokens.accentPrimary,
-                    textColor: tokens.textSecondary,
-                    onChanged: (v) => unawaited(ctrl.setBubbleOpacity(v)),
-                  ),
-                  _SliderRow(
-                    label: '对话字号缩放',
-                    valueText: '${(settings.chatTextScale * 100).round()}%',
-                    value: settings.chatTextScale.clamp(0.85, 1.30),
-                    min: 0.85,
-                    max: 1.30,
-                    accent: tokens.accentPrimary,
-                    textColor: tokens.textSecondary,
-                    onChanged: (v) => unawaited(settingsCtrl.setChatTextScale((v * 20).round() / 20.0)),
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      FilterChip(
-                        label: const Text('专注阅读'),
-                        selected: eva.focusReading,
-                        onSelected: (_) => ctrl.toggleFocusReading(),
-                      ),
-                      FilterChip(
-                        label: const Text('场景壁纸'),
-                        selected: eva.showScene,
-                        onSelected: (v) => unawaited(ctrl.setShowScene(v)),
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.folder_zip_outlined, size: 16),
-                        label: const Text('导入 .evapack'),
-                        onPressed: () async {
-                          final res = await ctrl.importEvaPack();
-                          if (context.mounted) {
-                            ScaffoldMessenger.maybeOf(context)?.showBriefNotice(
-                              res.ok ? '已导入主题包：${res.pack!.manifest.name}' : (res.error ?? '已取消导入'),
-                            );
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // 3) Antigravity Risk Guard Status Card
-          GestureDetector(
+          // 4) Antigravity Risk Guard Highlight
+          InkWell(
             onTap: () => _push(context, const AntigravityRiskGuardPage()),
-            child: EvaLiquidGlass(
-              isDark: isDark,
-              tint: tokens.semanticSuccess.withValues(alpha: isDark ? 0.14 : 0.08),
-              borderRadius: BorderRadius.circular(18),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              decoration: BoxDecoration(
+                color: tokens.semanticSuccess.withValues(alpha: isDark ? 0.14 : 0.08),
+                border: Border(
+                  left: BorderSide(color: tokens.semanticSuccess, width: 2.5),
+                  top: BorderSide(color: tokens.semanticSuccess.withValues(alpha: 0.30), width: 0.7),
+                  right: BorderSide(color: tokens.semanticSuccess.withValues(alpha: 0.30), width: 0.7),
+                  bottom: BorderSide(color: tokens.semanticSuccess.withValues(alpha: 0.30), width: 0.7),
+                ),
+              ),
               child: Row(
                 children: [
-                  Icon(Icons.shield_outlined, size: 22, color: tokens.semanticSuccess),
+                  Icon(Icons.shield_outlined, size: 20, color: tokens.semanticSuccess),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -242,12 +365,11 @@ class EvaCommandDrawer extends ConsumerWidget {
                       children: [
                         Text(
                           'Antigravity 风控红线守护',
-                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+                          style: TextStyle(fontSize: 13.2, fontWeight: FontWeight.w800, color: tokens.textPrimary),
                         ),
-                        const SizedBox(height: 2),
                         Text(
-                          '蜂巢硬锁 1 路 · 手动单聊默认 1 可调 2 · Clash 门禁',
-                          style: TextStyle(fontSize: 11.2, color: tokens.textSecondary),
+                          '指挥部硬锁 1 路 · 单聊默认 1 可调 2 · Clash 门禁',
+                          style: TextStyle(fontSize: 11, color: tokens.textSecondary),
                         ),
                       ],
                     ),
@@ -260,12 +382,12 @@ class EvaCommandDrawer extends ConsumerWidget {
 
           const SizedBox(height: 12),
 
-          // 4) Core Navigation Tiles
-          EvaLiquidGlass(
-            isDark: isDark,
-            tint: tokens.glassFill,
-            borderRadius: BorderRadius.circular(20),
-            padding: const EdgeInsets.symmetric(vertical: 4),
+          // 5) Core Functional Entries
+          Container(
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              border: Border.all(color: tokens.hairline, width: 0.8),
+            ),
             child: Column(
               children: [
                 _DrawerTile(
@@ -278,16 +400,9 @@ class EvaCommandDrawer extends ConsumerWidget {
                 _DrawerTile(
                   icon: Icons.route_outlined,
                   title: '成本感知 T0 路由与压缩',
-                  subtitle: '廉价模型分担摘要与 /compact',
+                  subtitle: '轻量模型分担摘要与 /compact',
                   tokens: tokens,
                   onTap: () => _push(context, const EvaRouterPage()),
-                ),
-                _DrawerTile(
-                  icon: Icons.folder_open_rounded,
-                  title: '工作区管理',
-                  subtitle: '切换本地代码目录与项目空间',
-                  tokens: tokens,
-                  onTap: () => _push(context, const WorkspacesPage()),
                 ),
                 _DrawerTile(
                   icon: Icons.memory_rounded,
@@ -299,7 +414,7 @@ class EvaCommandDrawer extends ConsumerWidget {
                 _DrawerTile(
                   icon: Icons.settings_outlined,
                   title: '全部高级设置',
-                  subtitle: '模型渠道、语音、快捷键、备份与隐私',
+                  subtitle: '模型渠道、语音、快捷键、备份与权限',
                   tokens: tokens,
                   onTap: () => _push(context, const SettingsScreen()),
                   showDivider: false,
@@ -313,52 +428,60 @@ class EvaCommandDrawer extends ConsumerWidget {
   }
 }
 
-class _PersonaChip extends StatelessWidget {
-  const _PersonaChip({
-    required this.character,
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.label, required this.tokens});
+
+  final String label;
+  final EvaThemeTokens tokens;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    label,
+    style: TextStyle(
+      fontSize: 11.2,
+      fontWeight: FontWeight.w800,
+      letterSpacing: 0.6,
+      color: tokens.textSecondary,
+    ),
+  );
+}
+
+class _BgPresetChip extends StatelessWidget {
+  const _BgPresetChip({
+    required this.label,
     required this.selected,
     required this.tokens,
     required this.onTap,
   });
 
-  final EvaCharacter character;
+  final String label;
   final bool selected;
   final EvaThemeTokens tokens;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final swatch = EvaThemeTokens.characterSwatch(character, isDark: tokens.isDark);
     return GestureDetector(
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8.5, horizontal: 8),
         decoration: BoxDecoration(
-          color: selected ? swatch.withValues(alpha: tokens.isDark ? 0.26 : 0.15) : tokens.surfaceSoft,
-          borderRadius: BorderRadius.circular(14),
+          color: selected ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.22 : 0.10) : tokens.surface,
           border: Border.all(
-            color: selected ? swatch : tokens.hairline,
-            width: selected ? 1.4 : 0.8,
+            color: selected ? tokens.accentPrimary : tokens.hairline,
+            width: selected ? 1.2 : 0.8,
           ),
         ),
-        child: Column(
-          children: [
-            Container(
-              width: 14,
-              height: 14,
-              decoration: BoxDecoration(color: swatch, shape: BoxShape.circle),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              EvaThemeTokens.characterShortLabel(character),
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? swatch : tokens.textPrimary,
-              ),
-            ),
-          ],
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.8,
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            color: selected ? tokens.accentPrimary : tokens.textPrimary,
+          ),
         ),
       ),
     );
@@ -394,14 +517,14 @@ class _SliderRow extends StatelessWidget {
           children: [
             Text(label, style: TextStyle(fontSize: 12, color: textColor)),
             const Spacer(),
-            Text(valueText, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: accent)),
+            Text(valueText, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: accent)),
           ],
         ),
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
-            trackHeight: 3,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+            trackHeight: 2.8,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 13),
             activeTrackColor: accent,
             thumbColor: accent,
           ),
@@ -419,6 +542,7 @@ class _DrawerTile extends StatelessWidget {
     required this.subtitle,
     required this.tokens,
     required this.onTap,
+    this.trailing,
     this.showDivider = true,
   });
 
@@ -427,6 +551,7 @@ class _DrawerTile extends StatelessWidget {
   final String subtitle;
   final EvaThemeTokens tokens;
   final VoidCallback onTap;
+  final Widget? trailing;
   final bool showDivider;
 
   @override
@@ -436,26 +561,31 @@ class _DrawerTile extends StatelessWidget {
         InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               children: [
-                Icon(icon, size: 20, color: tokens.accentPrimary),
-                const SizedBox(width: 12),
+                Icon(icon, size: 19, color: tokens.accentPrimary),
+                const SizedBox(width: 11),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tokens.textPrimary)),
-                      Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.2, color: tokens.textMuted)),
+                      Text(title, style: TextStyle(fontSize: 13.2, fontWeight: FontWeight.w700, color: tokens.textPrimary)),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: tokens.textMuted),
+                      ),
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right_rounded, size: 18, color: tokens.textMuted),
+                trailing ?? Icon(Icons.chevron_right_rounded, size: 17, color: tokens.textMuted),
               ],
             ),
           ),
         ),
-        if (showDivider) Divider(height: 1, indent: 46, color: tokens.hairline),
+        if (showDivider) Divider(height: 1, indent: 42, color: tokens.hairline),
       ],
     );
   }

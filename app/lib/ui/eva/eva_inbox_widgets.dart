@@ -1,181 +1,16 @@
 import 'package:flutter/material.dart';
 
-import '../../state/eva_ui_state.dart';
+import 'eva_console_widgets.dart';
 import 'eva_liquid_glass.dart';
 import 'eva_theme.dart';
-import 'eva_visuals.dart' show evaAvatarImageProvider;
 
-/// Tactical Command Deck top bar (switches cleanly to multi-select manage header).
-class EvaCommandDeckHeader extends StatelessWidget {
-  const EvaCommandDeckHeader({
-    super.key,
-    required this.eva,
-    required this.tokens,
-    required this.bgTop,
-    required this.connected,
-    required this.totalRunning,
-    required this.hasEntries,
-    required this.manageMode,
-    required this.selectedCount,
-    required this.allSelected,
-    required this.onOpenDrawer,
-    required this.onEnterManage,
-    required this.onCancelManage,
-    required this.onToggleSelectAll,
-    required this.onNewTap,
-  });
-
-  final EvaUiState eva;
-  final EvaThemeTokens tokens;
-  final Color bgTop;
-  final bool connected;
-  final int totalRunning;
-  final bool hasEntries;
-  final bool manageMode;
-  final int selectedCount;
-  final bool allSelected;
-  final VoidCallback onOpenDrawer;
-  final VoidCallback onEnterManage;
-  final VoidCallback onCancelManage;
-  final VoidCallback onToggleSelectAll;
-  final VoidCallback onNewTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final topPad = MediaQuery.paddingOf(context).top;
-    return Container(
-      padding: EdgeInsets.fromLTRB(18, topPad + 12, 12, 8),
-      child: manageMode
-          ? Row(
-              children: [
-                TextButton(onPressed: onCancelManage, child: const Text('取消')),
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      '已选 $selectedCount 项',
-                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: tokens.textPrimary),
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: onToggleSelectAll,
-                  child: Text(allSelected ? '全不选' : '全选'),
-                ),
-              ],
-            )
-          : Row(
-              children: [
-                GestureDetector(
-                  onTap: onOpenDrawer,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: totalRunning > 0
-                                ? tokens.accentPrimary
-                                : tokens.hairline,
-                            width: totalRunning > 0 ? 1.8 : 1.0,
-                          ),
-                        ),
-                        child: eva.isEva
-                            ? ClipOval(
-                                child: Image(
-                                  image: evaAvatarImageProvider(eva),
-                                  fit: BoxFit.cover,
-                                  alignment: Alignment.center,
-                                  gaplessPlayback: true,
-                                ),
-                              )
-                            : CircleAvatar(
-                                backgroundColor: tokens.accentPrimary.withValues(alpha: 0.14),
-                                child: Icon(Icons.auto_awesome_rounded, color: tokens.accentPrimary, size: 20),
-                              ),
-                      ),
-                      Positioned(
-                        right: -1,
-                        bottom: -1,
-                        child: Container(
-                          width: 11,
-                          height: 11,
-                          decoration: BoxDecoration(
-                            color: connected ? tokens.semanticSuccess : tokens.semanticWarning,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: bgTop, width: 2),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onOpenDrawer,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          eva.isEva ? 'EVA Agent' : '工作台',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                            color: tokens.textPrimary,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                        const SizedBox(height: 1.5),
-                        Text(
-                          connected
-                              ? (eva.isEva
-                                  ? '${EvaThemeTokens.characterShortLabel(eva.character)} · ${totalRunning > 0 ? '$totalRunning 路运行中' : '在线就绪'}'
-                                  : '核心服务已连接')
-                              : '等待本机引擎上线…',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: connected ? tokens.textSecondary : tokens.semanticWarning,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (hasEntries)
-                  EvaCleanIconBtn(
-                    icon: Icons.checklist_rounded,
-                    color: tokens.textMuted,
-                    size: 20,
-                    tooltip: '批量管理',
-                    onTap: onEnterManage,
-                  ),
-                EvaCleanIconBtn(
-                  icon: Icons.add_rounded,
-                  color: tokens.textPrimary,
-                  size: 26,
-                  tooltip: '新建对话 / 蜂巢群',
-                  onTap: onNewTap,
-                ),
-              ],
-            ),
-    );
-  }
-}
-
-/// Unified conversation entry shown in the EVA Tactical Command Deck Home.
+/// Unified 1v1 single-chat entry (STRICTLY excludes all `NERV 指挥部` Hive rooms).
 class EvaInboxEntry {
   const EvaInboxEntry({
     required this.key,
     required this.title,
     required this.subtitle,
     required this.kind,
-    required this.isHive,
     required this.running,
     required this.pending,
     required this.unread,
@@ -184,14 +19,13 @@ class EvaInboxEntry {
     required this.onTap,
     required this.onLongPress,
     this.dshSessionId,
-    this.badgeTag,
+    this.coreLabel,
   });
 
   final String key;
   final String title;
   final String subtitle;
   final String kind;
-  final bool isHive;
   final bool running;
   final bool pending;
   final bool unread;
@@ -200,119 +34,224 @@ class EvaInboxEntry {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final String? dshSessionId;
-  final String? badgeTag;
+  final String? coreLabel;
 }
 
-/// Command Deck Quick Launch Composer: type an instruction directly on the home screen,
-/// pick target engine (DSH / Antigravity / Claude / Codex / OpenCode), and launch straight into chat!
-class EvaQuickCommandBar extends StatelessWidget {
-  const EvaQuickCommandBar({
+/// Stark editorial `01 终端对话` header matching Phone 3 of `eva-true-nerv-design-system.jpg`.
+/// Includes clean borderless inline search (fixes DSH Go global InputDecorationTheme dark border),
+/// zero hardcoded unconfigured agent filter row, and 1.5px NERV vermilion bottom rule.
+class EvaSingleChatHeader extends StatelessWidget {
+  const EvaSingleChatHeader({
     super.key,
-    required this.controller,
     required this.tokens,
-    required this.targetKind,
-    required this.targetLabel,
-    required this.hint,
-    required this.onCycleTarget,
-    required this.onLaunch,
+    required this.compactMode,
+    required this.showHomeBack,
+    required this.searchOpen,
+    required this.searchController,
+    required this.searchFocus,
+    required this.manageMode,
+    required this.hasEntries,
+    required this.selectedCount,
+    required this.allSelected,
+    required this.onBackToHome,
+    required this.onOpenDrawer,
+    required this.onToggleSearch,
+    required this.onEnterManage,
+    required this.onCancelManage,
+    required this.onToggleSelectAll,
+    required this.onNewTap,
   });
 
-  final TextEditingController controller;
   final EvaThemeTokens tokens;
-  final String targetKind;
-  final String targetLabel;
-  final String hint;
-  final VoidCallback onCycleTarget;
-  final VoidCallback onLaunch;
+  final bool compactMode;
+  final bool showHomeBack;
+  final bool searchOpen;
+  final TextEditingController searchController;
+  final FocusNode searchFocus;
+  final bool manageMode;
+  final bool hasEntries;
+  final int selectedCount;
+  final bool allSelected;
+  final VoidCallback onBackToHome;
+  final VoidCallback onOpenDrawer;
+  final VoidCallback onToggleSearch;
+  final VoidCallback onEnterManage;
+  final VoidCallback onCancelManage;
+  final VoidCallback onToggleSelectAll;
+  final VoidCallback onNewTap;
 
   @override
   Widget build(BuildContext context) {
-    return EvaLiquidGlass(
-      isDark: tokens.isDark,
-      tint: tokens.isDark ? tokens.surface.withValues(alpha: 0.90) : Colors.white.withValues(alpha: 0.96),
-      borderRadius: BorderRadius.circular(24),
-      padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
-      child: Row(
+    final topPad = MediaQuery.paddingOf(context).top;
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(16, topPad + 10, 10, 0),
+      color: tokens.canvasBg,
+      child: Column(
         children: [
-          GestureDetector(
-            onTap: onCycleTarget,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(6, 5, 8, 5),
-              decoration: BoxDecoration(
-                color: tokens.isDark ? Colors.white.withValues(alpha: 0.07) : tokens.surfaceSoft,
-                borderRadius: BorderRadius.circular(18),
-              ),
+          if (manageMode)
+            SizedBox(
+              height: 44,
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  EvaModelBrandIcon(kind: targetKind, size: 17, showBg: false, isDark: tokens.isDark),
-                  const SizedBox(width: 4),
-                  Text(
-                    targetLabel,
-                    style: TextStyle(fontSize: 11.2, fontWeight: FontWeight.w600, color: tokens.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              textInputAction: TextInputAction.send,
-              onSubmitted: (_) => onLaunch(),
-              style: TextStyle(fontSize: 13.8, color: tokens.textPrimary),
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                hintText: hint,
-                hintStyle: TextStyle(fontSize: 13.2, color: tokens.textMuted),
-              ),
-            ),
-          ),
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: controller,
-            builder: (_, val, _) => val.text.isEmpty
-                ? const SizedBox.shrink()
-                : GestureDetector(
-                    onTap: controller.clear,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      child: Icon(Icons.close_rounded, size: 16, color: tokens.textMuted),
+                  TextButton(onPressed: onCancelManage, child: const Text('取消')),
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        '已选 $selectedCount 项',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tokens.textPrimary),
+                      ),
                     ),
                   ),
-          ),
-          const SizedBox(width: 4),
-          GestureDetector(
-            onTap: onLaunch,
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                gradient: tokens.userBubbleGradient,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: tokens.accentPrimary.withValues(alpha: 0.24),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
+                  TextButton(
+                    onPressed: onToggleSelectAll,
+                    child: Text(allSelected ? '全不选' : '全选'),
                   ),
                 ],
               ),
-              child: const Icon(Icons.arrow_upward_rounded, size: 18, color: Colors.white),
+            )
+          else
+            SizedBox(
+              height: 46,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (showHomeBack)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: EvaHexIconButton(
+                        icon: Icons.home_outlined,
+                        color: tokens.textPrimary,
+                        borderColor: tokens.hairline,
+                        fillColor: tokens.surface,
+                        size: 32,
+                        tooltip: '返回 NERV 首页',
+                        onTap: onBackToHome,
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: EvaHexIconButton(
+                        icon: Icons.tune_rounded,
+                        color: tokens.textPrimary,
+                        borderColor: tokens.hairline,
+                        fillColor: tokens.surface,
+                        size: 32,
+                        tooltip: '指挥抽屉与设置',
+                        onTap: onOpenDrawer,
+                      ),
+                    ),
+                  Text(
+                    '01',
+                    style: TextStyle(
+                      fontSize: compactMode ? 24 : 28,
+                      fontWeight: FontWeight.w900,
+                      height: 1.0,
+                      color: tokens.accentPrimary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      '终端对话',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: compactMode ? 18 : 20.5,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.2,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                  EvaCleanIconBtn(
+                    icon: searchOpen ? Icons.close_rounded : Icons.search_rounded,
+                    color: searchOpen ? tokens.accentPrimary : tokens.textPrimary,
+                    size: 21,
+                    tooltip: searchOpen ? '关闭搜索' : '搜索单聊',
+                    onTap: onToggleSearch,
+                  ),
+                  if (hasEntries)
+                    EvaCleanIconBtn(
+                      icon: Icons.checklist_rounded,
+                      color: tokens.textSecondary,
+                      size: 19.5,
+                      tooltip: '批量管理',
+                      onTap: onEnterManage,
+                    ),
+                  EvaCleanIconBtn(
+                    icon: Icons.add_rounded,
+                    color: tokens.textPrimary,
+                    size: 24,
+                    tooltip: '新建单聊 / 选择作战核心',
+                    onTap: onNewTap,
+                  ),
+                ],
+              ),
             ),
-          ),
+
+          // Borderless inline search field (explicitly overrides DSH Go global OutlineInputBorder!)
+          if (searchOpen && !manageMode)
+            Container(
+              margin: const EdgeInsets.only(top: 6, bottom: 8, right: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                border: Border.all(color: tokens.hairline, width: 0.9),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.search_rounded, size: 17, color: tokens.textMuted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: searchController,
+                      focusNode: searchFocus,
+                      style: TextStyle(fontSize: 13.5, color: tokens.textPrimary),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: EdgeInsets.zero,
+                        hintText: '搜索单聊标题或作战核心…',
+                        hintStyle: TextStyle(fontSize: 13, color: tokens.textMuted),
+                      ),
+                    ),
+                  ),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: searchController,
+                    builder: (_, val, _) => val.text.isEmpty
+                        ? const SizedBox.shrink()
+                        : GestureDetector(
+                            onTap: searchController.clear,
+                            child: Icon(Icons.close_rounded, size: 16, color: tokens.textMuted),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+
+          const SizedBox(height: 6),
+          // Crisp 1.5px NERV vermilion divider matching Phone 3
+          Container(height: 1.5, color: tokens.accentPrimary),
         ],
       ),
     );
   }
 }
 
+/// Refined Phone 3 single-chat row with small 26dp official Combat Core icon,
+/// crisp editorial typography, and hairline separators.
 class EvaInboxRowCard extends StatelessWidget {
   const EvaInboxRowCard({
     super.key,
     required this.entry,
     required this.tokens,
+    this.compact = false,
     this.manageMode = false,
     this.selected = false,
     this.onToggleSelect,
@@ -320,6 +259,7 @@ class EvaInboxRowCard extends StatelessWidget {
 
   final EvaInboxEntry entry;
   final EvaThemeTokens tokens;
+  final bool compact;
   final bool manageMode;
   final bool selected;
   final VoidCallback? onToggleSelect;
@@ -329,60 +269,64 @@ class EvaInboxRowCard extends StatelessWidget {
     final dt = DateTime.fromMillisecondsSinceEpoch(ms);
     final diff = DateTime.now().difference(dt);
     if (diff.inMinutes < 1) return '刚刚';
-    if (diff.inHours < 1) return '${diff.inMinutes}分钟前';
+    if (diff.inHours < 1) return '${diff.inMinutes}m';
     if (diff.inDays < 1) return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
     return '${dt.month}/${dt.day}';
   }
 
   @override
   Widget build(BuildContext context) {
-    final rowTint = selected
-        ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.18 : 0.09)
+    final rowBg = selected
+        ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.16 : 0.08)
         : entry.pinned
-        ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.07 : 0.035)
+        ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.06 : 0.03)
         : Colors.transparent;
 
     return RepaintBoundary(
       child: Material(
-        color: rowTint,
-        borderRadius: BorderRadius.circular(14),
+        color: rowBg,
         child: InkWell(
           onTap: manageMode ? onToggleSelect : entry.onTap,
           onLongPress: manageMode ? onToggleSelect : entry.onLongPress,
-          borderRadius: BorderRadius.circular(14),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 11),
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: compact ? 10 : 12),
             child: Row(
               children: [
                 if (manageMode) ...[
                   Icon(
-                    selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                    size: 21,
+                    selected ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                    size: 19,
                     color: selected ? tokens.accentPrimary : tokens.textMuted,
                   ),
                   const SizedBox(width: 10),
                 ],
+                // Small refined 26dp official Combat Core icon (never oversized 44dp!)
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    EvaModelBrandIcon(kind: entry.kind, size: 42, isDark: tokens.isDark),
+                    EvaModelBrandIcon(
+                      kind: entry.kind,
+                      size: compact ? 24 : 26,
+                      showBg: false,
+                      isDark: tokens.isDark,
+                    ),
                     if (entry.running || entry.pending)
                       Positioned(
-                        right: -1,
-                        bottom: -1,
+                        right: -2,
+                        bottom: -2,
                         child: Container(
-                          width: 11,
-                          height: 11,
+                          width: 8,
+                          height: 8,
                           decoration: BoxDecoration(
                             color: entry.pending ? tokens.semanticDanger : tokens.semanticSuccess,
                             shape: BoxShape.circle,
-                            border: Border.all(color: tokens.canvasBg, width: 2),
+                            border: Border.all(color: tokens.canvasBg, width: 1.5),
                           ),
                         ),
                       ),
                   ],
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 13),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -392,48 +336,41 @@ class EvaInboxRowCard extends StatelessWidget {
                           if (entry.pinned)
                             Padding(
                               padding: const EdgeInsets.only(right: 4),
-                              child: Icon(Icons.push_pin_rounded, size: 12.5, color: tokens.accentPrimary),
+                              child: Icon(Icons.push_pin_rounded, size: 11.5, color: tokens.accentPrimary),
                             ),
                           Expanded(
                             child: Text(
                               entry.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+                              style: TextStyle(
+                                fontSize: compact ? 13.8 : 14.6,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textPrimary,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Text(_formatTime(entry.updatedMs), style: TextStyle(fontSize: 11.2, color: tokens.textMuted)),
+                          Text(
+                            _formatTime(entry.updatedMs),
+                            style: TextStyle(
+                              fontSize: 11.2,
+                              color: tokens.textMuted,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 3.5),
+                      const SizedBox(height: 2.5),
                       Row(
                         children: [
-                          if (entry.badgeTag != null)
-                            Container(
-                              margin: const EdgeInsets.only(right: 6),
-                              padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.2),
-                              decoration: BoxDecoration(
-                                color: (entry.isHive ? tokens.accentPrimary : tokens.textSecondary)
-                                    .withValues(alpha: tokens.isDark ? 0.18 : 0.10),
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                              child: Text(
-                                entry.badgeTag!,
-                                style: TextStyle(
-                                  fontSize: 9.8,
-                                  fontWeight: FontWeight.w700,
-                                  color: entry.isHive ? tokens.accentPrimary : tokens.textSecondary,
-                                ),
-                              ),
-                            ),
                           Expanded(
                             child: Text(
                               entry.subtitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: compact ? 11.6 : 12.2,
                                 color: entry.pending ? tokens.semanticDanger : tokens.textSecondary,
                                 fontWeight: entry.pending ? FontWeight.w600 : FontWeight.w400,
                               ),
@@ -441,8 +378,8 @@ class EvaInboxRowCard extends StatelessWidget {
                           ),
                           if (entry.unread)
                             Container(
-                              width: 7.5,
-                              height: 7.5,
+                              width: 6.5,
+                              height: 6.5,
                               margin: const EdgeInsets.only(left: 6),
                               decoration: BoxDecoration(color: tokens.accentPrimary, shape: BoxShape.circle),
                             ),
@@ -454,105 +391,6 @@ class EvaInboxRowCard extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class EvaInboxFilterPill extends StatelessWidget {
-  const EvaInboxFilterPill({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.tokens,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final EvaThemeTokens tokens;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? tokens.textPrimary : tokens.textMuted,
-              ),
-            ),
-            const SizedBox(height: 5),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              height: 2.2,
-              width: selected ? 20 : 0,
-              decoration: BoxDecoration(
-                color: tokens.accentPrimary,
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class EvaSheetActionRow extends StatelessWidget {
-  const EvaSheetActionRow({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.tokens,
-    required this.onTap,
-  });
-
-  final Widget icon;
-  final String title;
-  final String subtitle;
-  final EvaThemeTokens tokens;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
-        child: Row(
-          children: [
-            icon,
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: TextStyle(fontSize: 13.8, fontWeight: FontWeight.w600, color: tokens.textPrimary)),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right_rounded, size: 18, color: tokens.textMuted),
-          ],
         ),
       ),
     );

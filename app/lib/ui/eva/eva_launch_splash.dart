@@ -3,11 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../launch/launch_state.dart';
+import 'eva_console_widgets.dart';
 
 /// Snappy, zero-DSH-Go cold launch screen for the EVA Agent standalone build.
-/// Displays EVA Agent's archival light / midnight obsidian canvas, delicate concentric
-/// technical sync rings, the active EVA Unit-02 emblem, and clean EVA AGENT wordmark.
-/// Completes in under 1 second and yields immediately on tap.
+/// Matches `NERV ARCHIVE` (`#F6F5F0` light) & `NERV COMMAND` (`#0B0D12` dark) palettes,
+/// displays Unit-02 launcher icon + NERV hazard stripe + clean EVA AGENT wordmark,
+/// completes in under 1 second, and yields immediately on tap.
 class EvaLaunchSplash extends StatelessWidget {
   const EvaLaunchSplash({
     super.key,
@@ -23,20 +24,13 @@ class EvaLaunchSplash extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = snapshot.dark;
-    final bgTop = dark ? const Color(0xFF0B101D) : const Color(0xFFF8F6F1);
-    final bgBottom = dark ? const Color(0xFF080C17) : const Color(0xFFF2EDE4);
-    final ink = dark ? const Color(0xFFF3F5FA) : const Color(0xFF151821);
-    final muted = dark ? const Color(0xFF8C9AB4) : const Color(0xFF6B7280);
-    const accent = Color(0xFFD94230);
+    final bg = dark ? const Color(0xFF0B0D12) : const Color(0xFFF6F5F0);
+    final ink = dark ? const Color(0xFFF4F5F7) : const Color(0xFF121419);
+    final muted = dark ? const Color(0xFF8C94A4) : const Color(0xFF6B7280);
+    final accent = dark ? const Color(0xFFE22B23) : const Color(0xFFC91E1A);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [bgTop, bgBottom],
-        ),
-      ),
+    return ColoredBox(
+      color: bg,
       child: AnimatedBuilder(
         animation: progress,
         builder: (context, _) {
@@ -56,19 +50,12 @@ class EvaLaunchSplash extends StatelessWidget {
                     Transform.scale(
                       scale: scale,
                       child: Container(
-                        width: 94,
-                        height: 94,
+                        width: 92,
+                        height: 92,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: dark ? const Color(0xFF131B2E) : Colors.white,
-                          border: Border.all(color: accent.withValues(alpha: dark ? 0.55 : 0.42), width: 1.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color: accent.withValues(alpha: dark ? 0.22 : 0.14),
-                              blurRadius: 28,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
+                          color: dark ? const Color(0xFF13161E) : Colors.white,
+                          border: Border.all(color: accent.withValues(alpha: dark ? 0.65 : 0.45), width: 1.5),
                         ),
                         padding: const EdgeInsets.all(5),
                         child: ClipOval(
@@ -79,7 +66,7 @@ class EvaLaunchSplash extends StatelessWidget {
                                   fit: BoxFit.cover,
                                   alignment: Alignment.topCenter,
                                   cacheWidth: 256,
-                                  errorBuilder: (_, _, _) => const Center(
+                                  errorBuilder: (_, _, _) => Center(
                                     child: Icon(Icons.hexagon_outlined, size: 42, color: accent),
                                   ),
                                 ),
@@ -96,27 +83,23 @@ class EvaLaunchSplash extends StatelessWidget {
                             'EVA AGENT',
                             style: TextStyle(
                               fontSize: 18,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w900,
                               letterSpacing: 4.5,
                               color: ink,
                               decoration: TextDecoration.none,
                             ),
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 8),
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: const BoxDecoration(color: accent, shape: BoxShape.circle),
-                              ),
-                              const SizedBox(width: 7),
+                              EvaHazardStripe(width: 24, height: 8, color: accent),
+                              const SizedBox(width: 8),
                               Text(
-                                'UNIT-02 · SYNC INITIALIZING',
+                                dark ? 'NERV // COMMAND' : 'NERV // ARCHIVE',
                                 style: TextStyle(
                                   fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w700,
                                   letterSpacing: 1.8,
                                   color: muted,
                                   decoration: TextDecoration.none,
@@ -148,7 +131,7 @@ class _EvaSyncRingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2 - 22);
-    final ringColor = dark ? Colors.white.withValues(alpha: 0.06) : const Color(0xFF151821).withValues(alpha: 0.06);
+    final ringColor = dark ? Colors.white.withValues(alpha: 0.06) : const Color(0xFF121419).withValues(alpha: 0.06);
     final ringPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.85
@@ -158,12 +141,11 @@ class _EvaSyncRingPainter extends CustomPainter {
       canvas.drawCircle(center, r * (0.94 + 0.06 * progress), ringPaint);
     }
 
-    // Fine rotating vermilion calibration arc
     final arcPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6
-      ..strokeCap = StrokeCap.round
-      ..color = accent.withValues(alpha: (0.65 * progress).clamp(0.0, 0.7));
+      ..strokeCap = StrokeCap.square
+      ..color = accent.withValues(alpha: (0.72 * progress).clamp(0.0, 0.72));
     final sweep = math.pi * 0.45 * progress;
     canvas.drawArc(
       Rect.fromCircle(center: center, radius: 76.0),

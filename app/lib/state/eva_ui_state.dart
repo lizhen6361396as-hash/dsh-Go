@@ -5,30 +5,42 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../eva/eva_pack.dart';
 
-export '../eva/eva_pack.dart' show EvaCharacter, EvaExpressionMood, EvaPackImportResult, EvaPackManifest, EvaPackRepository, InstalledEvaPack;
+export '../eva/eva_pack.dart'
+    show EvaCharacter, EvaExpressionMood, EvaPackImportResult, EvaPackManifest, EvaPackRepository, InstalledEvaPack;
 
 /// Compile-time switch for the standalone EVA Agent build. Standard DSH builds
 /// never read or expose any EVA UI state.
 const bool evaUiBuild = String.fromEnvironment('DSH_EVA_BUILD') == '1';
 
+/// `eva`: Full NERV Command / Archive dual-mode UI with paired Light/Dark artwork.
+/// `standard`: Compact wallpaper-free direct chat list mode with refined small typography.
 enum EvaUiMode { eva, standard }
 
-/// Top-level 3-Tab shell destinations active in EVA mode (Chat / Hive / Capabilities).
+/// Built-in paired Light/Dark dual-pilot artwork presets.
+/// - [gallery]: Luminous gallery-white gold-foil (Light) + obsidian amber-eclipse (Dark).
+/// - [beach]: Sunlit ocean duo (Light) + moonlit ocean duo (Dark).
+enum EvaBgPreset { gallery, beach }
+
+/// Top-level shell destinations (strictly 2 visible tabs: `01 对话` & `02 指挥部`;
+/// `capabilities` kept in enum only for backward compatibility with legacy callsites).
 enum EvaShellTab { chat, hive, capabilities }
 
 class EvaUiState {
   const EvaUiState({
     this.mode = EvaUiMode.eva,
     this.character = EvaCharacter.asuka,
+    this.bgPreset = EvaBgPreset.gallery,
     this.showPortrait = true,
     this.showScene = true,
     this.enableMotion = true,
     this.focusReading = false,
     this.activeTab = EvaShellTab.chat,
-    this.wallpaperOpacity = 0.78,
-    this.bubbleOpacity = 0.86,
+    this.wallpaperOpacity = 0.80,
+    this.bubbleOpacity = 0.88,
     this.pinnedSessionIds = const {},
     this.customPortraitPath,
+    this.customLightBgPath,
+    this.customDarkBgPath,
     this.activePackId,
     this.installedPacks = const [],
     this.loaded = false,
@@ -36,29 +48,36 @@ class EvaUiState {
 
   final EvaUiMode mode;
   final EvaCharacter character;
+  final EvaBgPreset bgPreset;
   final bool showPortrait;
   final bool showScene;
   final bool enableMotion;
 
-  /// One-tap focus reading mode: temporarily hides scene wallpaper & motion for pure long-form reading.
+  /// One-tap focus reading mode: temporarily hides scene wallpaper & motion for pure reading.
   final bool focusReading;
 
-  /// Active tab in the 3-Tab EVA liquid-glass navigation shell.
+  /// Active tab in the 2-Tab NERV bottom dock (`chat` = 01 对话, `hive` = 02 指挥部).
   final EvaShellTab activeTab;
 
-  /// Wallpaper visibility (0.25..1.0), adapted from Unit-03 liquid-glass controls.
+  /// Wallpaper visibility (0.25..1.0).
   final double wallpaperOpacity;
 
   /// AI bubble surface opacity (0.65..0.96), guaranteeing >= 65% floor for eye-care reading.
   final double bubbleOpacity;
 
-  /// Pinned conversation keys (`dsh:<id>`, `room:<id>`, `agent:<backend>`) in the QQ9 inbox home.
+  /// Pinned 1v1 conversation keys (`dsh:<id>`, `agent:<backend>:<id>`).
   final Set<String> pinnedSessionIds;
 
-  /// Optional single-image local portrait override from gallery.
+  /// Optional custom avatar image path from device storage.
   final String? customPortraitPath;
 
-  /// Optional active `.evapack` ID (null = built-in mature Rebuild themes).
+  /// Optional custom Light-mode background image path.
+  final String? customLightBgPath;
+
+  /// Optional custom Dark-mode background image path.
+  final String? customDarkBgPath;
+
+  /// Optional active `.evapack` ID (null = built-in NERV 02x00 dual-mode theme).
   final String? activePackId;
 
   /// All installed `.evapack` archives discovered on disk.
@@ -71,6 +90,10 @@ class EvaUiState {
   bool get effectiveShowScene => isEva && showScene && !focusReading;
   bool get effectiveEnableMotion => isEva && enableMotion && !focusReading;
   bool get hasCustomPortrait => customPortraitPath != null && customPortraitPath!.trim().isNotEmpty;
+  bool get hasCustomLightBg => customLightBgPath != null && customLightBgPath!.trim().isNotEmpty;
+  bool get hasCustomDarkBg => customDarkBgPath != null && customDarkBgPath!.trim().isNotEmpty;
+
+  String? customBgFor({required bool isDark}) => isDark ? customDarkBgPath : customLightBgPath;
 
   InstalledEvaPack? get activePack {
     final id = activePackId;
@@ -84,6 +107,7 @@ class EvaUiState {
   EvaUiState copyWith({
     EvaUiMode? mode,
     EvaCharacter? character,
+    EvaBgPreset? bgPreset,
     bool? showPortrait,
     bool? showScene,
     bool? enableMotion,
@@ -94,6 +118,10 @@ class EvaUiState {
     Set<String>? pinnedSessionIds,
     String? customPortraitPath,
     bool clearCustomPortrait = false,
+    String? customLightBgPath,
+    bool clearCustomLightBg = false,
+    String? customDarkBgPath,
+    bool clearCustomDarkBg = false,
     String? activePackId,
     bool clearActivePack = false,
     List<InstalledEvaPack>? installedPacks,
@@ -101,6 +129,7 @@ class EvaUiState {
   }) => EvaUiState(
     mode: mode ?? this.mode,
     character: character ?? this.character,
+    bgPreset: bgPreset ?? this.bgPreset,
     showPortrait: showPortrait ?? this.showPortrait,
     showScene: showScene ?? this.showScene,
     enableMotion: enableMotion ?? this.enableMotion,
@@ -110,6 +139,8 @@ class EvaUiState {
     bubbleOpacity: (bubbleOpacity ?? this.bubbleOpacity).clamp(0.65, 0.96),
     pinnedSessionIds: pinnedSessionIds ?? this.pinnedSessionIds,
     customPortraitPath: clearCustomPortrait ? null : (customPortraitPath ?? this.customPortraitPath),
+    customLightBgPath: clearCustomLightBg ? null : (customLightBgPath ?? this.customLightBgPath),
+    customDarkBgPath: clearCustomDarkBg ? null : (customDarkBgPath ?? this.customDarkBgPath),
     activePackId: clearActivePack ? null : (activePackId ?? this.activePackId),
     installedPacks: installedPacks ?? this.installedPacks,
     loaded: loaded ?? this.loaded,
@@ -119,6 +150,7 @@ class EvaUiState {
 class EvaUiController extends Notifier<EvaUiState> {
   static const _modeKey = 'eva_ui.mode';
   static const _characterKey = 'eva_ui.character';
+  static const _bgPresetKey = 'eva_ui.bg_preset';
   static const _portraitKey = 'eva_ui.portrait';
   static const _sceneKey = 'eva_ui.scene';
   static const _motionKey = 'eva_ui.motion';
@@ -126,6 +158,8 @@ class EvaUiController extends Notifier<EvaUiState> {
   static const _bubbleOpacityKey = 'eva_ui.bubble_opacity';
   static const _pinnedKey = 'eva_ui.pinned_keys';
   static const _customPortraitKey = 'eva_ui.custom_portrait_path';
+  static const _customLightBgKey = 'eva_ui.custom_light_bg_path';
+  static const _customDarkBgKey = 'eva_ui.custom_dark_bg_path';
   static const _activePackKey = 'eva_ui.active_pack_id';
 
   late Future<void> _loaded;
@@ -143,24 +177,30 @@ class EvaUiController extends Notifier<EvaUiState> {
       final packs = await EvaPackRepository.listInstalled();
       final mode = prefs.getString(_modeKey) == EvaUiMode.standard.name ? EvaUiMode.standard : EvaUiMode.eva;
       final character = EvaCharacter.values.asNameMap()[prefs.getString(_characterKey)] ?? EvaCharacter.asuka;
+      final bgPreset = EvaBgPreset.values.asNameMap()[prefs.getString(_bgPresetKey)] ?? EvaBgPreset.gallery;
       final customPath = prefs.getString(_customPortraitKey)?.trim();
+      final customLight = prefs.getString(_customLightBgKey)?.trim();
+      final customDark = prefs.getString(_customDarkBgKey)?.trim();
       final savedPackId = prefs.getString(_activePackKey)?.trim();
       final validPackId = savedPackId != null && packs.any((p) => p.id == savedPackId) ? savedPackId : null;
-      final wpOpacity = (prefs.getDouble(_wpOpacityKey) ?? 0.78).clamp(0.25, 1.0);
-      final bubbleOpacity = (prefs.getDouble(_bubbleOpacityKey) ?? 0.86).clamp(0.65, 0.96);
+      final wpOpacity = (prefs.getDouble(_wpOpacityKey) ?? 0.80).clamp(0.25, 1.0);
+      final bubbleOpacity = (prefs.getDouble(_bubbleOpacityKey) ?? 0.88).clamp(0.65, 0.96);
       final pinned = (prefs.getStringList(_pinnedKey) ?? const <String>[]).toSet();
       state = EvaUiState(
         mode: mode,
         character: character,
+        bgPreset: bgPreset,
         showPortrait: prefs.getBool(_portraitKey) ?? true,
         showScene: prefs.getBool(_sceneKey) ?? true,
         enableMotion: prefs.getBool(_motionKey) ?? true,
         focusReading: state.focusReading,
-        activeTab: state.activeTab,
+        activeTab: state.activeTab == EvaShellTab.capabilities ? EvaShellTab.chat : state.activeTab,
         wallpaperOpacity: wpOpacity,
         bubbleOpacity: bubbleOpacity,
         pinnedSessionIds: pinned,
         customPortraitPath: customPath != null && customPath.isNotEmpty ? customPath : null,
+        customLightBgPath: customLight != null && customLight.isNotEmpty ? customLight : null,
+        customDarkBgPath: customDark != null && customDark.isNotEmpty ? customDark : null,
         activePackId: validPackId,
         installedPacks: packs,
         loaded: true,
@@ -188,6 +228,15 @@ class EvaUiController extends Notifier<EvaUiState> {
   Future<void> setMode(EvaUiMode mode) => _set(
     (s) => s.copyWith(mode: mode),
     (p) => p.setString(_modeKey, mode.name),
+  );
+
+  Future<void> setBgPreset(EvaBgPreset preset) => _set(
+    (s) => s.copyWith(bgPreset: preset, clearCustomLightBg: true, clearCustomDarkBg: true),
+    (p) async {
+      await p.setString(_bgPresetKey, preset.name);
+      await p.remove(_customLightBgKey);
+      await p.remove(_customDarkBgKey);
+    },
   );
 
   Future<void> setWallpaperOpacity(double value) {
@@ -229,7 +278,7 @@ class EvaUiController extends Notifier<EvaUiState> {
   Future<void> setEnableMotion(bool value) =>
       _set((s) => s.copyWith(enableMotion: value), (p) => p.setBool(_motionKey, value));
 
-  /// Ephemeral one-tap focus reading switch (does not overwrite user's saved theme prefs).
+  /// Ephemeral one-tap focus reading switch (does not overwrite saved theme prefs).
   void toggleFocusReading() {
     if (!evaUiBuild || !state.isEva) return;
     state = state.copyWith(focusReading: !state.focusReading);
@@ -241,8 +290,9 @@ class EvaUiController extends Notifier<EvaUiState> {
   }
 
   void setActiveTab(EvaShellTab tab) {
-    if (!evaUiBuild || state.activeTab == tab) return;
-    state = state.copyWith(activeTab: tab);
+    final normalized = tab == EvaShellTab.capabilities ? EvaShellTab.chat : tab;
+    if (!evaUiBuild || state.activeTab == normalized) return;
+    state = state.copyWith(activeTab: normalized);
   }
 
   Future<void> setCustomPortraitPath(String? path) {
@@ -250,7 +300,32 @@ class EvaUiController extends Notifier<EvaUiState> {
     if (normalized == null || normalized.isEmpty) {
       return _set((s) => s.copyWith(clearCustomPortrait: true), (p) => p.remove(_customPortraitKey));
     }
-    return _set((s) => s.copyWith(customPortraitPath: normalized), (p) => p.setString(_customPortraitKey, normalized));
+    return _set(
+      (s) => s.copyWith(customPortraitPath: normalized),
+      (p) => p.setString(_customPortraitKey, normalized),
+    );
+  }
+
+  Future<void> setCustomLightBgPath(String? path) {
+    final normalized = path?.trim();
+    if (normalized == null || normalized.isEmpty) {
+      return _set((s) => s.copyWith(clearCustomLightBg: true), (p) => p.remove(_customLightBgKey));
+    }
+    return _set(
+      (s) => s.copyWith(customLightBgPath: normalized),
+      (p) => p.setString(_customLightBgKey, normalized),
+    );
+  }
+
+  Future<void> setCustomDarkBgPath(String? path) {
+    final normalized = path?.trim();
+    if (normalized == null || normalized.isEmpty) {
+      return _set((s) => s.copyWith(clearCustomDarkBg: true), (p) => p.remove(_customDarkBgKey));
+    }
+    return _set(
+      (s) => s.copyWith(customDarkBgPath: normalized),
+      (p) => p.setString(_customDarkBgKey, normalized),
+    );
   }
 
   Future<void> setActivePack(String? packId) {

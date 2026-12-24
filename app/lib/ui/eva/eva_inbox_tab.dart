@@ -10,96 +10,104 @@ import '../../feel/feel.dart';
 import '../../runtime/runtime_bridge.dart' show RuntimePhase;
 import '../../runtime/runtime_state.dart' show localRuntimeProvider;
 import '../../state/agent_backend_state.dart';
-import '../../state/agent_known_state.dart';
 import '../../state/agent_live_state.dart';
-import '../../state/composer_insert.dart';
 import '../../state/connection_state.dart';
 import '../../state/engine_control.dart';
 import '../../state/eva_ui_state.dart';
-import '../../state/hive_state.dart';
 import '../../state/session_attention_state.dart';
 import '../../state/session_deletion_state.dart';
 import '../../state/sessions_state.dart';
 import '../chat/agent_chat_screen.dart';
 import '../chat/chat_screen.dart';
 import '../chat/media/media_format.dart' show chatTitleShown;
-import '../hive/new_room_sheet.dart';
-import '../hive/room_page.dart';
-import '../remote/agent_sign_in_page.dart';
 import '../shell/drawer/session_deletion.dart';
+import 'eva_combat_cores_sheet.dart';
 import 'eva_inbox_widgets.dart';
-import 'eva_liquid_glass.dart';
 import 'eva_theme.dart';
-import 'eva_visuals.dart';
 
-enum _DeckFilter { all, direct, external, hive, running, pending }
-
-/// Tab 1: Rebuild-EVA Tactical Command Deck Home.
-/// Goes beyond a static chat list: top telemetry pulse + direct Quick Launch Composer
-/// + unified DSH / cached & live external Agent / Hive conversation stream + batch manage mode.
+/// Unified All-Combat-Core 1v1 Single-Chat List (`01 终端对话`) matching Phone 3 of
+/// `eva-true-nerv-design-system.jpg`.
+/// - Strictly isolates 1v1 chats from `NERV 指挥部` (ZERO Hive rooms ever appear here).
+/// - Merges DSH/DeepSeek + live external Combat Cores + passively cached dormant agent history
+///   chronologically with small 26dp official Combat Core icons.
+/// - ZERO hardcoded top row of unconfigured agents.
 class EvaInboxTab extends ConsumerStatefulWidget {
-  const EvaInboxTab({super.key, required this.onOpenDrawer});
+  const EvaInboxTab({
+    super.key,
+    required this.onOpenDrawer,
+    this.showHomeBack = false,
+    this.onBackToHome,
+    this.initialSearchOpen = false,
+  });
 
   final VoidCallback onOpenDrawer;
+  final bool showHomeBack;
+  final VoidCallback? onBackToHome;
+  final bool initialSearchOpen;
 
   @override
   ConsumerState<EvaInboxTab> createState() => _EvaInboxTabState();
 }
 
 class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
-  final _quickCmdCtrl = TextEditingController();
+  final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
+  bool _searchOpen = false;
   String _query = '';
-  _DeckFilter _filter = _DeckFilter.all;
-  String? _quickTargetBackend; // null = DSH main chat
   bool _manageMode = false;
   final Set<String> _selectedKeys = {};
 
   @override
   void initState() {
     super.initState();
-    _quickCmdCtrl.addListener(() {
-      final next = _quickCmdCtrl.text.trim().toLowerCase();
+    _searchOpen = widget.initialSearchOpen;
+    _searchCtrl.addListener(() {
+      final next = _searchCtrl.text.trim().toLowerCase();
       if (next != _query) setState(() => _query = next);
     });
+    if (_searchOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant EvaInboxTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.initialSearchOpen && widget.initialSearchOpen && !_searchOpen) {
+      setState(() => _searchOpen = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
+      });
+    }
   }
 
   @override
   void dispose() {
-    _quickCmdCtrl.dispose();
+    _searchCtrl.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
-  void _openDshChat(String? sessionId, {String? prefillPrompt}) {
+  void _openDshChat(String? sessionId) {
     Feel.tick();
     unawaited(ref.read(agentBackendChoiceProvider.notifier).select(null));
     ref.read(currentSessionProvider.notifier).select(sessionId);
-    if (prefillPrompt != null && prefillPrompt.trim().isNotEmpty) {
-      ref.read(composerInsertProvider.notifier).request(
-            ComposerInsert(token: prefillPrompt.trim(), sessionId: sessionId),
-          );
-    }
     unawaited(
       Navigator.of(context).push(
         CupertinoPageRoute<void>(
           builder: (ctx) => ChatScreen(
-            back: (label: '指挥台', onTap: () => Navigator.of(ctx).maybePop()),
+            back: (label: '终端对话', onTap: () => Navigator.of(ctx).maybePop()),
           ),
         ),
       ),
     );
   }
 
-  void _openExternalAgent(
-    String backendId, {
-    bool newChat = false,
-    AgentSessionSummary? resumeSummary,
-    String? prefillPrompt,
-  }) {
+  void _openExternalAgent(String backendId, {bool newChat = false, AgentSessionSummary? resumeSummary}) {
     Feel.tick();
     unawaited(ref.read(agentBackendChoiceProvider.notifier).select(backendId));
-    if (prefillPrompt != null && prefillPrompt.trim().isNotEmpty) {
-      ref.read(agentDraftProvider.notifier).put(prefillPrompt.trim());
-    }
     if (resumeSummary != null) {
       unawaited(ref.read(agentChatProvider.notifier).resume(resumeSummary));
     } else if (newChat) {
@@ -109,40 +117,11 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
       Navigator.of(context).push(
         CupertinoPageRoute<void>(
           builder: (ctx) => AgentChatScreen(
-            back: (label: '指挥台', onTap: () => Navigator.of(ctx).maybePop()),
+            back: (label: '终端对话', onTap: () => Navigator.of(ctx).maybePop()),
           ),
         ),
       ),
     );
-  }
-
-  void _openHiveRoom(String roomId) {
-    Feel.tick();
-    unawaited(Navigator.of(context).push(RoomPage.route(roomId)));
-  }
-
-  void _launchQuickCommand(List<KnownAgent> agents) {
-    final text = _quickCmdCtrl.text.trim();
-    _quickCmdCtrl.clear();
-    FocusManager.instance.primaryFocus?.unfocus();
-    final target = _quickTargetBackend;
-    if (target == null) {
-      _openDshChat(null, prefillPrompt: text);
-      return;
-    }
-    final found = agents.where((a) => a.id == target).firstOrNull;
-    if (found != null && found.signInMissing) {
-      unawaited(Navigator.of(context).push(AgentSignInPage.route(found.id, choose: true)));
-      return;
-    }
-    _openExternalAgent(target, newChat: true, prefillPrompt: text);
-  }
-
-  void _cycleQuickTarget(List<KnownAgent> agents) {
-    Feel.tick();
-    final targets = <String?>[null, ...agents.map((a) => a.id)];
-    final idx = targets.indexOf(_quickTargetBackend);
-    setState(() => _quickTargetBackend = targets[(idx + 1) % targets.length]);
   }
 
   Future<void> _batchDelete(List<EvaInboxEntry> entries) async {
@@ -180,78 +159,6 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
         _selectedKeys.clear();
       });
     }
-  }
-
-  Future<void> _showNewMenu(EvaThemeTokens tokens) async {
-    Feel.tick();
-    final agents = ref.read(knownAgentsProvider);
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-          child: EvaLiquidGlass(
-            isDark: tokens.isDark,
-            tint: tokens.glassFill,
-            borderRadius: BorderRadius.circular(24),
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('发起新任务', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: tokens.textPrimary)),
-                const SizedBox(height: 10),
-                EvaSheetActionRow(
-                  icon: EvaModelBrandIcon(kind: 'deepseek', size: 32, isDark: tokens.isDark),
-                  title: '新建主对话（DSH 多模型 / 手机技能）',
-                  subtitle: '支持 DeepSeek、多渠道模型、透明记忆与手机操控',
-                  tokens: tokens,
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    _openDshChat(null);
-                  },
-                ),
-                for (final a in agents.take(4))
-                  EvaSheetActionRow(
-                    icon: EvaModelBrandIcon(kind: a.id, size: 32, isDark: tokens.isDark),
-                    title: '新建 ${a.label} 对话',
-                    subtitle: a.signInMissing ? '需要先登录账号' : '直连本机 ${a.label} 引擎',
-                    tokens: tokens,
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      if (a.signInMissing) {
-                        unawaited(Navigator.of(context).push(AgentSignInPage.route(a.id, choose: true)));
-                      } else {
-                        _openExternalAgent(a.id, newChat: true);
-                      }
-                    },
-                  ),
-                EvaSheetActionRow(
-                  icon: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: tokens.accentSecondary.withValues(alpha: tokens.isDark ? 0.22 : 0.14),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(Icons.hexagon_outlined, size: 18, color: tokens.accentSecondary),
-                  ),
-                  title: '新建蜂巢协作群',
-                  subtitle: '多模型并行评审方案、编码复核、独答对比',
-                  tokens: tokens,
-                  onTap: () async {
-                    Navigator.of(ctx).pop();
-                    final id = await showNewRoomSheet(context);
-                    if (mounted && id != null) _openHiveRoom(id);
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _showRowMenu(String pinKey, {String? deleteSessionId}) async {
@@ -300,129 +207,101 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
     final sessions = ref.watch(sessionsProvider).value ?? const <SessionSummary>[];
     final pendingMap = ref.watch(pendingInteractionsProvider);
     final unreadSet = ref.watch(unreadSessionIdsProvider);
-    final hiveModel = ref.watch(hiveProvider);
-    final knownAgents = ref.watch(knownAgentsProvider);
     final cachedAgents = ref.watch(evaCachedAgentSessionsProvider).value ?? const <EvaCachedAgentSession>[];
     final liveAgents = TickerMode.valuesOf(context).enabled
         ? ref.watch(agentLiveProvider).value ?? const <AgentLiveSession>[]
         : const <AgentLiveSession>[];
 
+    // Unified 1v1 Single-Chat entries ONLY (STRICTLY ZERO Hive rooms!)
     final entries = <EvaInboxEntry>[];
     final liveAgentSessionKeys = <String>{};
 
-    // 1) DSH Sessions
+    // 1) Built-in DSH / DeepSeek 1v1 sessions
     for (final s in sessions.where((s) => s.parentSessionId == null)) {
       final rawTitle = s.title?.trim();
       final title = rawTitle != null && rawTitle.isNotEmpty ? chatTitleShown(rawTitle) : '未命名对话';
       final pendingKind = pendingMap[s.sessionId];
       final key = 'dsh:${s.sessionId}';
-      entries.add(EvaInboxEntry(
-        key: key,
-        title: title,
-        subtitle: pendingKind != null
-            ? '${pendingKind.label} · 点击立即处理'
-            : s.running
-            ? '正在思考与执行中…'
-            : (s.cwd?.split('/').last ?? 'DSH 主对话'),
-        kind: 'deepseek',
-        isHive: false,
-        running: s.running,
-        pending: pendingKind != null,
-        unread: unreadSet.contains(s.sessionId),
-        pinned: eva.pinnedSessionIds.contains(key),
-        updatedMs: s.updatedAt.millisecondsSinceEpoch,
-        dshSessionId: s.sessionId,
-        onTap: () => _openDshChat(s.sessionId),
-        onLongPress: () => unawaited(_showRowMenu(key, deleteSessionId: s.sessionId)),
-      ));
+      entries.add(
+        EvaInboxEntry(
+          key: key,
+          title: title,
+          subtitle: pendingKind != null
+              ? '${pendingKind.label} · 点击立即处理'
+              : s.running
+              ? 'DeepSeek · 正在执行中…'
+              : (s.cwd?.split('/').last ?? 'DeepSeek / DSH 主核心'),
+          kind: 'deepseek',
+          running: s.running,
+          pending: pendingKind != null,
+          unread: unreadSet.contains(s.sessionId),
+          pinned: eva.pinnedSessionIds.contains(key),
+          updatedMs: s.updatedAt.millisecondsSinceEpoch,
+          dshSessionId: s.sessionId,
+          coreLabel: 'DeepSeek',
+          onTap: () => _openDshChat(s.sessionId),
+          onLongPress: () => unawaited(_showRowMenu(key, deleteSessionId: s.sessionId)),
+        ),
+      );
     }
 
-    // 2) Live External Agent Sessions
+    // 2) Live External Combat Core 1v1 sessions
     for (final a in liveAgents) {
       liveAgentSessionKeys.add('${a.backendId}:${a.sessionId}');
       final key = 'agent:${a.backendId}:${a.sessionId}';
       final title = a.title?.trim().isNotEmpty == true ? a.title!.trim() : a.backendId;
-      entries.add(EvaInboxEntry(
-        key: key,
-        title: title,
-        subtitle: a.status == 'requires-action'
-            ? '等待你审批/回复'
-            : a.status == 'running'
-            ? '${a.model ?? a.backendId} · 运行中'
-            : (a.model ?? a.backendId),
-        kind: a.backendId,
-        isHive: false,
-        running: a.status == 'running',
-        pending: a.status == 'requires-action',
-        unread: a.status == 'requires-action',
-        pinned: eva.pinnedSessionIds.contains(key),
-        updatedMs: (a.lastActive ?? DateTime.now()).millisecondsSinceEpoch,
-        badgeTag: a.backendId == 'acp:agy' ? 'AGY' : '外接',
-        onTap: () => _openExternalAgent(a.backendId),
-        onLongPress: () => unawaited(_showRowMenu(key)),
-      ));
+      entries.add(
+        EvaInboxEntry(
+          key: key,
+          title: title,
+          subtitle: a.status == 'requires-action'
+              ? '等待你审批/回复'
+              : a.status == 'running'
+              ? '${a.model ?? a.backendId} · 正在执行中…'
+              : (a.model ?? a.backendId),
+          kind: a.backendId,
+          running: a.status == 'running',
+          pending: a.status == 'requires-action',
+          unread: a.status == 'requires-action',
+          pinned: eva.pinnedSessionIds.contains(key),
+          updatedMs: (a.lastActive ?? DateTime.now()).millisecondsSinceEpoch,
+          coreLabel: a.backendId == 'acp:agy' ? 'Antigravity' : a.backendId,
+          onTap: () => _openExternalAgent(a.backendId),
+          onLongPress: () => unawaited(_showRowMenu(key)),
+        ),
+      );
     }
 
-    // 3) Passively Cached Dormant External Agent History (Antigravity / Claude / Codex / OpenCode)
+    // 3) Passively Cached Dormant External Combat Core History (Antigravity / Claude / Codex / OpenCode)
+    // Never wakes `agy acp` silently.
     for (final c in cachedAgents) {
       if (liveAgentSessionKeys.contains('${c.backendId}:${c.session.id}')) continue;
       final key = 'agent:${c.backendId}:${c.session.id}';
       final title = c.session.title.trim().isNotEmpty ? c.session.title.trim() : '${c.backendLabel} 历史对话';
-      entries.add(EvaInboxEntry(
-        key: key,
-        title: title,
-        subtitle: '${c.backendLabel}${c.session.model != null ? ' · ${c.session.model}' : ''} · 点击唤醒续聊',
-        kind: c.backendId,
-        isHive: false,
-        running: false,
-        pending: false,
-        unread: false,
-        pinned: eva.pinnedSessionIds.contains(key),
-        updatedMs: c.session.updatedAt?.millisecondsSinceEpoch ?? 0,
-        badgeTag: c.backendId == 'acp:agy' ? 'AGY' : c.backendLabel,
-        onTap: () => _openExternalAgent(c.backendId, resumeSummary: c.session),
-        onLongPress: () => unawaited(_showRowMenu(key)),
-      ));
+      entries.add(
+        EvaInboxEntry(
+          key: key,
+          title: title,
+          subtitle: '${c.backendLabel}${c.session.model != null ? ' · ${c.session.model}' : ''}',
+          kind: c.backendId,
+          running: false,
+          pending: false,
+          unread: false,
+          pinned: eva.pinnedSessionIds.contains(key),
+          updatedMs: c.session.updatedAt?.millisecondsSinceEpoch ?? 0,
+          coreLabel: c.backendLabel,
+          onTap: () => _openExternalAgent(c.backendId, resumeSummary: c.session),
+          onLongPress: () => unawaited(_showRowMenu(key)),
+        ),
+      );
     }
 
-    // 4) Hive Collaboration Rooms
-    for (final r in hiveModel.rooms) {
-      final key = 'room:${r.id}';
-      final title = r.view.title.isNotEmpty ? r.view.title : '蜂巢协作群';
-      final firstAgent = r.view.seats.values.firstOrNull?.agent ?? 'antigravity';
-      final lastSay = r.view.records.reversed.where((x) => (x.say ?? '').trim().isNotEmpty).firstOrNull?.say?.trim();
-      final busy = r.view.tasks.values.any((t) => t.state == RoomTaskState.doing);
-      entries.add(EvaInboxEntry(
-        key: key,
-        title: title,
-        subtitle: r.question != null ? '待你拍板 · ${r.question!.title}' : (lastSay ?? '${r.view.seats.length} 个模型协作群'),
-        kind: firstAgent,
-        isHive: true,
-        running: busy,
-        pending: r.question != null,
-        unread: r.question != null,
-        pinned: eva.pinnedSessionIds.contains(key),
-        updatedMs: r.last,
-        badgeTag: '蜂巢',
-        onTap: () => _openHiveRoom(r.id),
-        onLongPress: () => unawaited(_showRowMenu(key)),
-      ));
-    }
-
-    final totalRunning = entries.where((e) => e.running).length;
     final totalPending = entries.where((e) => e.pending).length;
     final filtered = entries.where((e) {
-      if (_query.isNotEmpty && !e.title.toLowerCase().contains(_query) && !e.subtitle.toLowerCase().contains(_query)) {
-        return false;
-      }
-      return switch (_filter) {
-        _DeckFilter.all => true,
-        _DeckFilter.direct => !e.isHive && e.dshSessionId != null,
-        _DeckFilter.external => !e.isHive && e.dshSessionId == null,
-        _DeckFilter.hive => e.isHive,
-        _DeckFilter.running => e.running,
-        _DeckFilter.pending => e.pending,
-      };
+      if (_query.isEmpty) return true;
+      return e.title.toLowerCase().contains(_query) ||
+          e.subtitle.toLowerCase().contains(_query) ||
+          (e.coreLabel?.toLowerCase().contains(_query) ?? false);
     }).toList()
       ..sort((a, b) {
         if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
@@ -430,36 +309,44 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
         return b.updatedMs.compareTo(a.updatedMs);
       });
 
-    final activeQuickAgent = _quickTargetBackend == null
-        ? null
-        : knownAgents.where((a) => a.id == _quickTargetBackend).firstOrNull;
-    final quickKind = activeQuickAgent?.id ?? 'deepseek';
-    final quickLabel = activeQuickAgent?.label ?? '主对话';
-    final bottomPad = MediaQuery.paddingOf(context).bottom;
-    final bgTop = eva.isStandard ? (isDark ? const Color(0xFF0B0F17) : const Color(0xFFF6F8FC)) : tokens.sceneTop;
-    final bgBottom = eva.isStandard ? (isDark ? const Color(0xFF0B0F17) : const Color(0xFFF2F5FA)) : tokens.sceneBottom;
-
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [bgTop, bgBottom]),
-      ),
+    return ColoredBox(
+      color: tokens.canvasBg,
       child: Stack(
         children: [
           Column(
             children: [
-              EvaCommandDeckHeader(
-                eva: eva,
+              EvaSingleChatHeader(
                 tokens: tokens,
-                bgTop: bgTop,
-                connected: connected,
-                totalRunning: totalRunning,
-                hasEntries: entries.isNotEmpty,
+                compactMode: eva.isStandard,
+                showHomeBack: widget.showHomeBack && eva.isEva,
+                searchOpen: _searchOpen,
+                searchController: _searchCtrl,
+                searchFocus: _searchFocus,
                 manageMode: _manageMode,
+                hasEntries: entries.isNotEmpty,
                 selectedCount: _selectedKeys.length,
                 allSelected: _selectedKeys.length == filtered.length && filtered.isNotEmpty,
+                onBackToHome: () {
+                  Feel.tick();
+                  widget.onBackToHome?.call();
+                },
                 onOpenDrawer: () {
                   Feel.tick();
                   widget.onOpenDrawer();
+                },
+                onToggleSearch: () {
+                  Feel.tick();
+                  setState(() {
+                    _searchOpen = !_searchOpen;
+                    if (!_searchOpen) {
+                      _searchCtrl.clear();
+                      _searchFocus.unfocus();
+                    } else {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) _searchFocus.requestFocus();
+                      });
+                    }
+                  });
                 },
                 onEnterManage: () {
                   Feel.tick();
@@ -483,7 +370,7 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
                     }
                   });
                 },
-                onNewTap: () => unawaited(_showNewMenu(tokens)),
+                onNewTap: () => unawaited(showEvaCombatCoresSheet(context, ref, tokens: tokens)),
               ),
 
               Expanded(
@@ -496,25 +383,27 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
                   },
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                    padding: EdgeInsets.fromLTRB(14, 10, 14, (bottomPad > 0 ? bottomPad : 12) + 96),
+                    padding: const EdgeInsets.only(bottom: 24),
                     children: [
-                      if (!connected && runtimePhase == RuntimePhase.installed) ...[
-                        EvaLiquidGlass(
-                          isDark: isDark,
-                          tint: tokens.semanticWarning.withValues(alpha: isDark ? 0.16 : 0.10),
-                          borderRadius: BorderRadius.circular(18),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      if (!connected && runtimePhase == RuntimePhase.installed)
+                        Container(
+                          margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                          decoration: BoxDecoration(
+                            color: tokens.semanticWarning.withValues(alpha: isDark ? 0.14 : 0.09),
+                            border: Border.all(color: tokens.semanticWarning.withValues(alpha: 0.42), width: 0.8),
+                          ),
                           child: Row(
                             children: [
-                              Icon(Icons.power_settings_new_rounded, size: 19, color: tokens.semanticWarning),
+                              Icon(Icons.power_settings_new_rounded, size: 17, color: tokens.semanticWarning),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   '本机核心引擎未启动',
-                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tokens.textPrimary),
+                                  style: TextStyle(fontSize: 12.8, fontWeight: FontWeight.w700, color: tokens.textPrimary),
                                 ),
                               ),
-                              FilledButton(
+                              TextButton(
                                 onPressed: () => unawaited(
                                   EngineControl.ensureStarted(ProviderScope.containerOf(context, listen: false)),
                                 ),
@@ -523,144 +412,93 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 10),
-                      ],
 
-                      // 1) Unified Quick Launch Command & Live Filter Bar
-                      EvaQuickCommandBar(
-                        controller: _quickCmdCtrl,
-                        tokens: tokens,
-                        targetKind: quickKind,
-                        targetLabel: quickLabel,
-                        hint: eva.isEva
-                            ? '直接给${EvaThemeTokens.characterShortLabel(eva.character)}发指令，或搜索…'
-                            : '输入指令立即开始，或搜索会话…',
-                        onCycleTarget: () => _cycleQuickTarget(knownAgents),
-                        onLaunch: () => _launchQuickCommand(knownAgents),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // 2) Slim Single-Row Pending Approval Bar
-                      if (totalPending > 0) ...[
+                      if (totalPending > 0)
                         Builder(
                           builder: (_) {
                             final firstPending = entries.firstWhere((x) => x.pending);
-                            return GestureDetector(
+                            return InkWell(
                               onTap: firstPending.onTap,
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                                margin: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                                 decoration: BoxDecoration(
                                   color: tokens.semanticDanger.withValues(alpha: isDark ? 0.16 : 0.08),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: tokens.semanticDanger.withValues(alpha: isDark ? 0.28 : 0.18),
-                                    width: 0.75,
+                                  border: Border(
+                                    left: BorderSide(color: tokens.semanticDanger, width: 3),
+                                    top: BorderSide(color: tokens.semanticDanger.withValues(alpha: 0.28), width: 0.6),
+                                    right: BorderSide(color: tokens.semanticDanger.withValues(alpha: 0.28), width: 0.6),
+                                    bottom: BorderSide(color: tokens.semanticDanger.withValues(alpha: 0.28), width: 0.6),
                                   ),
                                 ),
                                 child: Row(
                                   children: [
-                                    Container(
-                                      width: 7,
-                                      height: 7,
-                                      decoration: BoxDecoration(
-                                        color: tokens.semanticDanger,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
+                                    Icon(Icons.priority_high_rounded, size: 15, color: tokens.semanticDanger),
+                                    const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
-                                        '$totalPending 项待你拍板 · ${firstPending.title}',
+                                        '$totalPending 项单聊待你处理 · ${firstPending.title}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 12.6,
-                                          fontWeight: FontWeight.w600,
+                                          fontSize: 12.4,
+                                          fontWeight: FontWeight.w700,
                                           color: tokens.semanticDanger,
                                         ),
                                       ),
                                     ),
-                                    Icon(Icons.chevron_right_rounded, size: 17, color: tokens.semanticDanger),
+                                    Icon(Icons.chevron_right_rounded, size: 16, color: tokens.semanticDanger),
                                   ],
                                 ),
                               ),
                             );
                           },
                         ),
-                        const SizedBox(height: 10),
-                      ],
-
-                      // 3) Minimalist Underline Filter Bar (v2 Airy Glass Style)
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          spacing: 14,
-                          children: [
-                            for (final (f, label) in [
-                              (_DeckFilter.all, '全部'),
-                              (_DeckFilter.direct, '主对话'),
-                              (_DeckFilter.external, '外接模型'),
-                              (_DeckFilter.hive, '蜂巢'),
-                              if (totalRunning > 0 || _filter == _DeckFilter.running)
-                                (_DeckFilter.running, '运行中 $totalRunning'),
-                              if (totalPending > 0 || _filter == _DeckFilter.pending)
-                                (_DeckFilter.pending, '待拍板 $totalPending'),
-                            ])
-                              EvaInboxFilterPill(
-                                label: label,
-                                selected: _filter == f,
-                                tokens: tokens,
-                                onTap: () {
-                                  Feel.tick();
-                                  setState(() => _filter = f);
-                                },
-                              ),
-                          ],
-                        ),
-                      ),
-                      Divider(height: 1, thickness: 0.6, color: tokens.hairline),
-                      const SizedBox(height: 4),
 
                       if (filtered.isEmpty)
                         Padding(
-                          padding: const EdgeInsets.only(top: 18),
-                          child: EvaLiquidGlass(
-                            isDark: isDark,
-                            tint: tokens.glassFill,
-                            borderRadius: BorderRadius.circular(22),
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-                            child: Column(
-                              children: [
-                                if (eva.effectiveShowPortrait)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 10),
-                                    child: EvaWelcomeHero(state: eva),
+                          padding: const EdgeInsets.fromLTRB(28, 64, 28, 32),
+                          child: Column(
+                            children: [
+                              Text(
+                                _query.isNotEmpty ? '没有匹配的单聊记录' : '暂无终端对话',
+                                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: tokens.textPrimary),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                _query.isNotEmpty
+                                    ? '可换个关键词搜索，或点击右上角 + 发起新会话'
+                                    : '点击下方 + 或右上角选择作战核心，所有单聊将按时间统一汇合于此',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 12.2, height: 1.5, color: tokens.textSecondary),
+                              ),
+                              if (_query.isEmpty) ...[
+                                const SizedBox(height: 18),
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: tokens.accentPrimary,
+                                    side: BorderSide(color: tokens.accentPrimary, width: 1.1),
+                                    shape: const RoundedRectangleBorder(),
                                   ),
-                                Text(
-                                  _query.isNotEmpty ? '没有匹配的会话记录' : tokens.emptyGreeting,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tokens.textPrimary),
-                                ),
-                                const SizedBox(height: 5),
-                                Text(
-                                  tokens.emptySubtitle,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+                                  onPressed: () => unawaited(showEvaCombatCoresSheet(context, ref, tokens: tokens)),
+                                  icon: const Icon(Icons.add_rounded, size: 17),
+                                  label: const Text('选择作战核心并开始对话'),
                                 ),
                               ],
-                            ),
+                            ],
                           ),
                         )
                       else
                         for (int i = 0; i < filtered.length; i++) ...[
                           if (i > 0)
                             Padding(
-                              padding: const EdgeInsets.only(left: 60),
+                              padding: const EdgeInsets.only(left: 55, right: 16),
                               child: Divider(height: 1, thickness: 0.55, color: tokens.hairline),
                             ),
                           EvaInboxRowCard(
                             entry: filtered[i],
                             tokens: tokens,
+                            compact: eva.isStandard,
                             manageMode: _manageMode,
                             selected: _selectedKeys.contains(filtered[i].key),
                             onToggleSelect: () {
@@ -678,24 +516,25 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
             ],
           ),
 
-          // Batch Action Bar floating above the bottom island when in manage mode
+          // Batch Action Bar in manage mode
           if (_manageMode && _selectedKeys.isNotEmpty)
             Positioned(
-              left: 20,
-              right: 20,
-              bottom: (bottomPad > 0 ? bottomPad : 10) + 74,
-              child: EvaLiquidGlass(
-                isDark: isDark,
-                tint: tokens.glassFill,
-                borderRadius: BorderRadius.circular(24),
+              left: 16,
+              right: 16,
+              bottom: 14,
+              child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  border: Border.all(color: tokens.accentPrimary, width: 1.0),
+                ),
                 child: Row(
                   children: [
                     Expanded(
-                      child: FilledButton.tonalIcon(
+                      child: OutlinedButton.icon(
                         onPressed: () => unawaited(_batchPin()),
-                        icon: const Icon(Icons.push_pin_outlined, size: 17),
-                        label: Text('置顶/取消 (${_selectedKeys.length})'),
+                        icon: const Icon(Icons.push_pin_outlined, size: 16),
+                        label: Text('置顶 (${_selectedKeys.length})'),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -703,7 +542,7 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
                       child: FilledButton.icon(
                         style: FilledButton.styleFrom(backgroundColor: tokens.semanticDanger),
                         onPressed: () => unawaited(_batchDelete(entries)),
-                        icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 16),
                         label: const Text('删除选中'),
                       ),
                     ),

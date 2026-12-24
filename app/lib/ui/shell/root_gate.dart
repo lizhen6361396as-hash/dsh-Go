@@ -73,6 +73,9 @@ OnboardingStep? initialOnboardingStep({
     _ => false,
   };
   if (evaUiBuild) {
+    if (!prefs.localDeclined && prefs.setupStep == SetupStep.access) {
+      return OnboardingStep.access;
+    }
     if (needsRuntime && !prefs.localDeclined) {
       if (status.phase == RuntimePhase.installing) return OnboardingStep.runtime;
       if (!prefs.welcomeSeen && runtimeStepAsks(status)) return OnboardingStep.welcome;
@@ -219,11 +222,25 @@ class _RootGateState extends ConsumerState<RootGate> {
   }
 
   void _startEvaLocal() {
+    _beside = true;
     unawaited(_prefs.markWelcomeSeen());
     unawaited(_prefs.markOfficialChannelsSeen());
     unawaited(_prefs.setKeySkipped(true));
     unawaited(_prefs.setLocalDeclined(false));
+    unawaited(_prefs.setSetupStep(SetupStep.access));
     _startUnpack();
+    _goTo(OnboardingStep.access);
+  }
+
+  void _afterEvaAccess() {
+    unawaited(_prefs.setSetupStep(null));
+    if (ref.read(setupRuntimeProvider) == SetupRuntime.ready) {
+      _startEngineBeside();
+      _leaveBeside();
+      _goTo(null);
+      return;
+    }
+    _beside = false;
     _goTo(OnboardingStep.runtime);
   }
 
@@ -489,6 +506,7 @@ class _RootGateState extends ConsumerState<RootGate> {
             ? EvaOnboardingFlow(
                 step: step,
                 onStartLocal: _startEvaLocal,
+                onAccessDone: _afterEvaAccess,
                 onRemote: _useRemote,
                 onRuntimeReady: _afterRuntime,
               )
@@ -598,7 +616,7 @@ class _SplashState extends State<_Splash> {
       return AnnotatedRegion<SystemUiOverlayStyle>(
         value: dshSystemOverlay(dark ? Brightness.dark : Brightness.light),
         child: ColoredBox(
-          color: dark ? const Color(0xFF0B101D) : const Color(0xFFF8F6F1),
+          color: dark ? const Color(0xFF0B0D12) : const Color(0xFFF6F5F0),
           child: Center(
             child: AnimatedOpacity(
               opacity: _visible ? 1 : 0,

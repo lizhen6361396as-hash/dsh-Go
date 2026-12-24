@@ -9,6 +9,7 @@ import '../../state/hive_state.dart';
 import '../hive/hive_front.dart';
 import '../hive/new_room_sheet.dart';
 import '../hive/room_page.dart';
+import 'eva_console_widgets.dart';
 import 'eva_hive_canvas.dart';
 import 'eva_liquid_glass.dart';
 import 'eva_theme.dart';
@@ -57,7 +58,6 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
     final pal = EvaHivePalette(tokens: tokens, standard: eva.isStandard);
     final model = ref.watch(hiveProvider);
     final topPad = MediaQuery.paddingOf(context).top;
-    final bottomPad = MediaQuery.paddingOf(context).bottom;
 
     final agentCells = model.cells.values.where((c) => !c.isYou).toList();
     final busyCount = agentCells.where((c) => c.busy).length;
@@ -76,12 +76,23 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
         ),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-          padding: EdgeInsets.fromLTRB(16, topPad + 12, 16, (bottomPad > 0 ? bottomPad : 12) + 92),
+          padding: EdgeInsets.fromLTRB(16, topPad + 10, 16, 28),
           children: [
-            // Full-bleed Unit-03 NERV Header
+            // Crisp NERV Editorial Header matching `01 终端对话`
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                Text(
+                  '02',
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w900,
+                    height: 1.0,
+                    color: tokens.accentPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -94,69 +105,55 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 21,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 19.5,
+                                fontWeight: FontWeight.w900,
                                 color: pal.textPrimary,
-                                letterSpacing: 0.2,
+                                letterSpacing: -0.2,
                               ),
                             ),
                           ),
-                          if (eva.isEva) ...[
-                            const SizedBox(width: 8),
-                            EvaCodeBadge(tokens: tokens),
-                          ],
+                          const SizedBox(width: 7),
+                          EvaHazardStripe(width: 24, height: 8, color: tokens.accentPrimary),
                         ],
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 2),
                       Text(
-                        '${agentCells.length} 个在线节点 · $busyCount 个协作中 · AGY 硬锁 1 路',
-                        style: TextStyle(fontSize: 12, color: pal.textSecondary),
+                        '${agentCells.length} 节点 · $busyCount 协作中 · AGY 指挥部硬锁 1 路',
+                        style: TextStyle(fontSize: 11.2, color: pal.textSecondary),
                       ),
                     ],
                   ),
                 ),
-                GestureDetector(
+                EvaHexIconButton(
+                  icon: Icons.tune_rounded,
+                  color: pal.textPrimary,
+                  borderColor: pal.cardBorder,
+                  fillColor: tokens.surface,
+                  size: 34,
+                  tooltip: '指挥抽屉与设置',
                   onTap: widget.onOpenDrawer,
-                  child: Container(
-                    width: 38,
-                    height: 38,
-                    margin: const EdgeInsets.only(right: 8),
-                    decoration: BoxDecoration(
-                      color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.white,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: pal.cardBorder, width: 0.85),
-                    ),
-                    child: Icon(Icons.tune_rounded, size: 18.5, color: pal.textPrimary),
-                  ),
                 ),
-                GestureDetector(
+                const SizedBox(width: 8),
+                InkWell(
                   onTap: () => unawaited(_createRoom()),
                   child: Container(
-                    height: 38,
-                    padding: const EdgeInsets.symmetric(horizontal: 13),
-                    decoration: BoxDecoration(
-                      gradient: tokens.userBubbleGradient,
-                      borderRadius: BorderRadius.circular(999),
-                      boxShadow: [
-                        BoxShadow(
-                          color: tokens.accentPrimary.withValues(alpha: 0.28),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 11),
+                    color: tokens.accentPrimary,
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.add_rounded, size: 17, color: Colors.white),
-                        SizedBox(width: 4),
-                        Text('新建群', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                        Icon(Icons.add_rounded, size: 16, color: Colors.white),
+                        SizedBox(width: 3),
+                        Text('新建群', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
                       ],
                     ),
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            Container(height: 1.5, color: tokens.accentPrimary),
 
             // 1) First-screen Priority: Pending Decisions
             if (pendingRooms.isNotEmpty) ...[
