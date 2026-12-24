@@ -257,10 +257,11 @@ class _NervCommandDarkHome extends StatelessWidget {
                                           Text(
                                             '指令终端',
                                             style: TextStyle(
-                                              fontSize: 22,
+                                              fontFamily: 'EvaMatisse',
+                                              fontSize: 24,
                                               fontWeight: FontWeight.w900,
-                                              letterSpacing: -0.4,
-                                              height: 1.1,
+                                              letterSpacing: 0.4,
+                                              height: 1.08,
                                               color: tokens.textPrimary,
                                             ),
                                           ),
@@ -498,10 +499,10 @@ class _DarkCommandEntryTile extends StatelessWidget {
               Text(
                 number,
                 style: TextStyle(
-                  fontFamily: 'serif',
-                  fontSize: 32,
-                  fontWeight: FontWeight.w700,
-                  height: 0.95,
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 34,
+                  fontWeight: FontWeight.w900,
+                  height: 0.92,
                   color: numberColor,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -513,7 +514,12 @@ class _DarkCommandEntryTile extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tokens.textPrimary),
+                      style: TextStyle(
+                        fontFamily: 'EvaMatisse',
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w900,
+                        color: tokens.textPrimary,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(

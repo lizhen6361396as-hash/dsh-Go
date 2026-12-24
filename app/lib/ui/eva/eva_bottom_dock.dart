@@ -124,9 +124,10 @@ class _ChamferDockTab extends StatelessWidget {
               Text(
                 number,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w900,
-                  letterSpacing: 0.4,
+                  letterSpacing: 0.2,
                   color: active ? Colors.white : tokens.accentPrimary,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -135,8 +136,9 @@ class _ChamferDockTab extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
                   color: fg,
                 ),
               ),
@@ -174,16 +176,14 @@ class _ChamferTabPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const c = 7.0;
+    const slant = 11.0;
     final w = size.width;
     final h = size.height;
     final path = Path()
-      ..moveTo(c, 0.5)
+      ..moveTo(slant, 0.5)
       ..lineTo(w - 0.5, 0.5)
-      ..lineTo(w - 0.5, h - c)
-      ..lineTo(w - c, h - 0.5)
+      ..lineTo(w - slant, h - 0.5)
       ..lineTo(0.5, h - 0.5)
-      ..lineTo(0.5, c)
       ..close();
     canvas.drawPath(path, Paint()..color = fill);
     canvas.drawPath(

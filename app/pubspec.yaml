@@ -163,6 +163,13 @@ flutter:
           weight: 500
         - asset: assets/fonts/JetBrainsMono-Bold.ttf
           weight: 700
+    # EVA Matisse-style heavy CJK Serif (SIL OFL 1.1 Noto Serif SC subset) for NERV editorial headings.
+    - family: EvaMatisse
+      fonts:
+        - asset: assets/fonts/EvaMatisse-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/EvaMatisse-Black.ttf
+          weight: 900
     # The Whale Island card's serif and italic: subsets made by
     # tool/make_whale_island_fonts.py (lib/ui/whale_island/whale_island_poster.dart).
 

@@ -145,10 +145,10 @@ class EvaSingleChatHeader extends StatelessWidget {
                   Text(
                     '01',
                     style: TextStyle(
-                      fontFamily: 'serif',
+                      fontFamily: 'EvaMatisse',
                       fontSize: compactMode ? 28 : 34,
-                      fontWeight: FontWeight.w700,
-                      height: 0.92,
+                      fontWeight: FontWeight.w900,
+                      height: 0.90,
                       letterSpacing: -0.8,
                       color: tokens.accentPrimary,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -161,9 +161,10 @@ class EvaSingleChatHeader extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: compactMode ? 18 : 20.5,
+                        fontFamily: 'EvaMatisse',
+                        fontSize: compactMode ? 18.5 : 21,
                         fontWeight: FontWeight.w900,
-                        letterSpacing: -0.2,
+                        letterSpacing: 0.4,
                         color: tokens.textPrimary,
                       ),
                     ),

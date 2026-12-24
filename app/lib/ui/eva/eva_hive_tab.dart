@@ -85,10 +85,10 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                 Text(
                   '02',
                   style: TextStyle(
-                    fontFamily: 'serif',
+                    fontFamily: 'EvaMatisse',
                     fontSize: 34,
-                    fontWeight: FontWeight.w700,
-                    height: 0.92,
+                    fontWeight: FontWeight.w900,
+                    height: 0.90,
                     letterSpacing: -0.8,
                     color: tokens.accentPrimary,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -107,10 +107,11 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 19.5,
+                                fontFamily: 'EvaMatisse',
+                                fontSize: 20,
                                 fontWeight: FontWeight.w900,
                                 color: pal.textPrimary,
-                                letterSpacing: -0.2,
+                                letterSpacing: 0.3,
                               ),
                             ),
                           ),
