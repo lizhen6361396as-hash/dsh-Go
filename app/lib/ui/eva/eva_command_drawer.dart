@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
@@ -15,6 +14,7 @@ import '../common/brief_notice.dart';
 import '../engine/engine_screen.dart';
 import '../settings/antigravity_risk_guard_page.dart';
 import '../settings/settings_screen.dart';
+import 'eva_chat_bg_page.dart';
 import 'eva_console_widgets.dart';
 import 'eva_memory_page.dart';
 import 'eva_router_page.dart';
@@ -44,7 +44,7 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
     Feel.tick();
     final nav = Navigator.of(context);
     nav.pop();
-    unawaited(nav.push(CupertinoPageRoute<void>(builder: (_) => page)));
+    unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => page)));
   }
 
   Future<void> _pickImage({
@@ -164,20 +164,19 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
           Container(height: 1.5, color: tokens.accentPrimary),
           const SizedBox(height: 14),
 
-          // 2) System-Following Light / Dark Theme Selector
-          _SectionTitle(label: '昼夜外观（自动联动背景图）', tokens: tokens),
+          // 2) Dual-State Instant Switcher (White Gallery ⇄ Dark Cockpit — no system-mode middle step!)
+          _SectionTitle(label: '主界面视觉状态（左上角亦可一键切换）', tokens: tokens),
           const SizedBox(height: 8),
-          SegmentedButton<ThemeMode>(
+          SegmentedButton<bool>(
             showSelectedIcon: false,
             segments: const [
-              ButtonSegment(value: ThemeMode.system, label: Text('跟随系统')),
-              ButtonSegment(value: ThemeMode.light, label: Text('浅色')),
-              ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
+              ButtonSegment(value: false, label: Text('白屏画廊态')),
+              ButtonSegment(value: true, label: Text('黑屏座舱态')),
             ],
-            selected: {settings.themeMode},
+            selected: {isDark},
             onSelectionChanged: (s) {
               Feel.tick();
-              unawaited(settingsCtrl.setThemeMode(s.first));
+              unawaited(settingsCtrl.setThemeMode(s.first ? ThemeMode.dark : ThemeMode.light));
             },
           ),
           const SizedBox(height: 12),
@@ -200,15 +199,15 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
 
           if (eva.isEva) ...[
             const SizedBox(height: 14),
-            _SectionTitle(label: '昼夜视觉图集（点击实时切换）', tokens: tokens),
+            _SectionTitle(label: '内置主页背景图集（点击实时切换）', tokens: tokens),
             const SizedBox(height: 8),
-            // 3 Visual Thumbnail Preset Cards matching approved Board 3 Screen 09!
+            // 4 Curated Visual Thumbnail Preset Cards (2x2 clean grid)
             Row(
               spacing: 8,
               children: [
                 Expanded(
                   child: _BgPresetThumbCard(
-                    label: '沙滩×仪表',
+                    label: '沙滩 × 仪表',
                     assetPath: evaBeachLightHeroAsset,
                     selected: eva.bgPreset == EvaBgPreset.gallery && !eva.hasCustomLightBg && !eva.hasCustomDarkBg,
                     tokens: tokens,
@@ -230,6 +229,24 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                     },
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: _BgPresetThumbCard(
+                    label: '纯白原版',
+                    assetPath: evaClassicLightHeroAsset,
+                    selected: eva.bgPreset == EvaBgPreset.classic && !eva.hasCustomLightBg && !eva.hasCustomDarkBg,
+                    tokens: tokens,
+                    onTap: () {
+                      Feel.tick();
+                      unawaited(ctrl.setBgPreset(EvaBgPreset.classic));
+                    },
+                  ),
+                ),
                 Expanded(
                   child: _BgPresetThumbCard(
                     label: '海滩昼夜',
@@ -245,7 +262,7 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
               ],
             ),
             const SizedBox(height: 10),
-            // Independent Light & Dark background pickers + custom avatar
+            // Independent White Home, Dark Dial, Chat Background & Avatar pickers
             Container(
               decoration: BoxDecoration(
                 color: isDark ? const Color(0xFF12161E) : const Color(0xFFFCFAF5),
@@ -256,13 +273,22 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
               child: Column(
                 children: [
                   _DrawerTile(
+                    icon: Icons.wallpaper_rounded,
+                    title: '对话背景设置',
+                    subtitle: eva.hasCustomChatBg
+                        ? '已使用自定义对话背景图'
+                        : (!eva.showChatBg || eva.chatBgPreset == 'none' ? '当前：纯色极净背景' : '独立设置对话壁纸与气泡透明度'),
+                    tokens: tokens,
+                    onTap: () => _push(context, const EvaChatBgPage()),
+                  ),
+                  _DrawerTile(
                     icon: Icons.light_mode_outlined,
-                    title: '替换浅色模式背景图',
-                    subtitle: eva.hasCustomLightBg ? '已使用自定义浅色图（点右侧恢复）' : '默认：阳光沙滩双人组',
+                    title: '自由替换白屏画廊背景图',
+                    subtitle: eva.hasCustomLightBg ? '已使用自定义白屏图（点右侧恢复）' : '支持从相册任意更换',
                     tokens: tokens,
                     trailing: eva.hasCustomLightBg
                         ? IconButton(
-                            tooltip: '恢复默认浅色图',
+                            tooltip: '恢复默认白屏图',
                             icon: Icon(Icons.restore_rounded, size: 18, color: tokens.textSecondary),
                             onPressed: () => unawaited(ctrl.setCustomLightBgPath(null)),
                           )
@@ -272,18 +298,18 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                         action: 'eva_light_bg',
                         previousPath: eva.customLightBgPath,
                         save: ctrl.setCustomLightBgPath,
-                        successNotice: '已更新浅色模式背景图',
+                        successNotice: '已更新白屏画廊背景图',
                       ),
                     ),
                   ),
                   _DrawerTile(
                     icon: Icons.dark_mode_outlined,
-                    title: '替换深色模式背景图',
-                    subtitle: eva.hasCustomDarkBg ? '已使用自定义深色图（点右侧恢复）' : '默认：凯迪拉克 9K OLED 战斗服',
+                    title: '自由替换黑屏座舱仪表图',
+                    subtitle: eva.hasCustomDarkBg ? '已使用自定义黑盘图（点右侧恢复）' : '支持从相册任意更换',
                     tokens: tokens,
                     trailing: eva.hasCustomDarkBg
                         ? IconButton(
-                            tooltip: '恢复默认深色图',
+                            tooltip: '恢复默认黑盘图',
                             icon: Icon(Icons.restore_rounded, size: 18, color: tokens.textSecondary),
                             onPressed: () => unawaited(ctrl.setCustomDarkBgPath(null)),
                           )
@@ -293,7 +319,7 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                         action: 'eva_dark_bg',
                         previousPath: eva.customDarkBgPath,
                         save: ctrl.setCustomDarkBgPath,
-                        successNotice: '已更新深色模式背景图',
+                        successNotice: '已更新黑屏座舱仪表图',
                       ),
                     ),
                   ),
@@ -325,16 +351,6 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
             const SizedBox(height: 10),
 
             _SliderRow(
-              label: '背景可见度',
-              valueText: '${(eva.wallpaperOpacity * 100).round()}%',
-              value: eva.wallpaperOpacity,
-              min: 0.25,
-              max: 1.0,
-              accent: tokens.accentPrimary,
-              textColor: tokens.textSecondary,
-              onChanged: (v) => unawaited(ctrl.setWallpaperOpacity(v)),
-            ),
-            _SliderRow(
               label: '对话字号缩放',
               valueText: '${(settings.chatTextScale * 100).round()}%',
               value: settings.chatTextScale.clamp(0.85, 1.30),
@@ -354,7 +370,7 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                   onSelected: (_) => ctrl.toggleFocusReading(),
                 ),
                 FilterChip(
-                  label: const Text('120Hz 动态仪表'),
+                  label: const Text('120Hz 动态效果'),
                   selected: eva.enableMotion,
                   onSelected: (v) => unawaited(ctrl.setEnableMotion(v)),
                 ),

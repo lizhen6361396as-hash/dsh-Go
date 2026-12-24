@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -105,7 +104,7 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
     ref.read(currentSessionProvider.notifier).select(sessionId);
     unawaited(
       Navigator.of(context).push(
-        CupertinoPageRoute<void>(
+        MaterialPageRoute<void>(
           builder: (ctx) => ChatScreen(
             back: (label: '终端对话', onTap: () => Navigator.of(ctx).maybePop()),
           ),
@@ -124,7 +123,7 @@ class _EvaInboxTabState extends ConsumerState<EvaInboxTab> {
     }
     unawaited(
       Navigator.of(context).push(
-        CupertinoPageRoute<void>(
+        MaterialPageRoute<void>(
           builder: (ctx) => AgentChatScreen(
             back: (label: '终端对话', onTap: () => Navigator.of(ctx).maybePop()),
           ),

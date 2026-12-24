@@ -23,14 +23,12 @@ class EvaCadillacCockpit extends StatefulWidget {
     super.key,
     required this.eva,
     required this.tokens,
-    required this.themeMode,
     required this.connected,
     required this.totalSingleChats,
     required this.coresCount,
     required this.runningAgy,
     required this.hivePending,
-    required this.themeTooltip,
-    required this.onToggleTheme,
+    required this.onToggleState,
     required this.onOpenDrawer,
     required this.onOpenChats,
     required this.onOpenHive,
@@ -42,14 +40,12 @@ class EvaCadillacCockpit extends StatefulWidget {
 
   final EvaUiState eva;
   final EvaThemeTokens tokens;
-  final ThemeMode themeMode;
   final bool connected;
   final int totalSingleChats;
   final int coresCount;
   final int runningAgy;
   final int hivePending;
-  final String themeTooltip;
-  final VoidCallback onToggleTheme;
+  final VoidCallback onToggleState;
   final VoidCallback onOpenDrawer;
   final VoidCallback onOpenChats;
   final VoidCallback onOpenHive;
@@ -156,17 +152,15 @@ class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
                           Expanded(
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
-                              onTap: widget.onToggleTheme,
+                              onTap: widget.onToggleState,
                               child: Tooltip(
-                                message: widget.themeTooltip,
+                                message: '一键切换至白红画廊态',
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      widget.themeMode == ThemeMode.system
-                                          ? 'NERV // 02×00 · COCKPIT · AUTO'
-                                          : 'NERV // 02×00 · COCKPIT',
-                                      style: const TextStyle(
+                                    const Text(
+                                      'NERV // 02×00 · COCKPIT',
+                                      style: TextStyle(
                                         fontFamily: 'JetBrainsMono',
                                         fontSize: 10.2,
                                         fontWeight: FontWeight.w600,
@@ -182,15 +176,42 @@ class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
                                           '指令終端',
                                           style: TextStyle(
                                             fontFamily: 'EvaMatisse',
-                                            fontSize: 34,
+                                            fontSize: 33,
                                             fontWeight: FontWeight.w900,
                                             height: 1.02,
                                             letterSpacing: 0.4,
                                             color: widget.tokens.textPrimary,
                                           ),
                                         ),
-                                        const SizedBox(width: 10),
-                                        EvaHazardStripe(width: 28, height: 12, color: widget.tokens.accentPrimary),
+                                        const SizedBox(width: 8),
+                                        EvaHazardStripe(width: 24, height: 11, color: widget.tokens.accentPrimary),
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(alpha: 0.08),
+                                            borderRadius: BorderRadius.circular(999),
+                                            border: Border.all(
+                                              color: Colors.white.withValues(alpha: 0.18),
+                                              width: 0.7,
+                                            ),
+                                          ),
+                                          child: const Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(Icons.swap_horiz_rounded, size: 12, color: Color(0xFFF8B244)),
+                                              SizedBox(width: 2),
+                                              Text(
+                                                '画廊',
+                                                style: TextStyle(
+                                                  fontSize: 10.2,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Color(0xFFE6EAF2),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ],
@@ -224,6 +245,7 @@ class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
                         height: 12,
                         child: CustomPaint(painter: EvaCadillacCanopyPainter()),
                       ),
+                      const SizedBox(height: 8),
 
                       // 2) Hero Cadillac 9K OLED 270° Radial Tachometer Dial + Live Sweeping Needle
                       AnimatedBuilder(
@@ -395,7 +417,7 @@ class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
                       ),
                       const SizedBox(height: 12),
 
-                      // 5) Sculpted Metallic Cockpit Action Keys
+                      // 5) Identical 3 Core Entries matching White Screen (`01 終端對話` + `02 作戰核心` | `03 NERV 指揮部`)
                       _CockpitActionKey(
                         number: '01',
                         title: '終端對話',
@@ -407,13 +429,31 @@ class _EvaCadillacCockpitState extends State<EvaCadillacCockpit>
                         onTap: widget.onOpenChats,
                       ),
                       const SizedBox(height: 9),
-                      _CockpitActionKey(
-                        number: '02',
-                        title: '作戰核心 · Agent 切換',
-                        subtitle: '进入 DSH / Antigravity / Claude 独立空间 (${widget.coresCount} 路)',
-                        bladeColor: const Color(0xFFD6E0F0),
-                        numberColor: const Color(0xFFF2F4F8),
-                        onTap: widget.onOpenCores,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _CockpitCompactSplitKey(
+                              number: '02',
+                              title: '作戰核心',
+                              subtitle: 'Agent 独立空间 (${widget.coresCount} 路)',
+                              bladeColor: const Color(0xFFD6E0F0),
+                              numberColor: const Color(0xFFF2F4F8),
+                              onTap: widget.onOpenCores,
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: _CockpitCompactSplitKey(
+                              number: '03',
+                              title: 'NERV 指揮部',
+                              subtitle: widget.hivePending > 0 ? '${widget.hivePending} 项待拍板' : '多模型无界蜂巢',
+                              bladeColor: const Color(0xFFF5A623),
+                              numberColor: const Color(0xFFF5A623),
+                              badge: widget.hivePending,
+                              onTap: widget.onOpenHive,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -517,6 +557,99 @@ class _CockpitActionKey extends StatelessWidget {
             ),
           ),
           Icon(Icons.chevron_right_rounded, size: 22, color: bladeColor.withValues(alpha: 0.90)),
+        ],
+      ),
+    );
+  }
+}
+
+class _CockpitCompactSplitKey extends StatelessWidget {
+  const _CockpitCompactSplitKey({
+    required this.number,
+    required this.title,
+    required this.subtitle,
+    required this.bladeColor,
+    required this.numberColor,
+    required this.onTap,
+    this.badge = 0,
+  });
+
+  final String number;
+  final String title;
+  final String subtitle;
+  final Color bladeColor;
+  final Color numberColor;
+  final VoidCallback onTap;
+  final int badge;
+
+  @override
+  Widget build(BuildContext context) {
+    return EvaOctagonalFrame(
+      chamfer: 9,
+      borderColor: const Color(0xFF4A5468),
+      fillColor: const Color(0xFF0D1119),
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 3,
+                height: 18,
+                decoration: BoxDecoration(color: bladeColor, borderRadius: BorderRadius.circular(2)),
+              ),
+              const SizedBox(width: 7),
+              Text(
+                number,
+                style: TextStyle(
+                  fontFamily: 'EvaMatisse',
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  height: 1.0,
+                  color: numberColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const Spacer(),
+              if (badge > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
+                  decoration: BoxDecoration(color: const Color(0xFFE82E26), borderRadius: BorderRadius.circular(4)),
+                  child: Text(
+                    badge > 9 ? '9+' : '$badge',
+                    style: const TextStyle(
+                      fontFamily: 'JetBrainsMono',
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                )
+              else
+                Icon(Icons.chevron_right_rounded, size: 17, color: bladeColor.withValues(alpha: 0.85)),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontFamily: 'EvaMatisse',
+              fontSize: 15.8,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFFF6F4EE),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10.6, color: Color(0xFF949EB2)),
+          ),
         ],
       ),
     );

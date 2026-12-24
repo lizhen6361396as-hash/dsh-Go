@@ -303,9 +303,13 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
       // A reveal from the finger brings the new colours in itself.
       // Never AnimationStyle.noAnimation: MaterialApp then swaps AnimatedTheme for Theme, and
       // everything under builder (the launch screen mid-motion too) is built anew.
-      themeAnimationStyle: _settled && !reduced && !reducedChanged && !ThemeRevealHost.active
-          ? AnimationStyle(duration: AppMotion.standard, curve: AppMotion.std)
-          : AnimationStyle(duration: Duration.zero),
+      themeAnimationStyle: evaUiBuild
+          ? (_settled
+                ? const AnimationStyle(duration: Duration(milliseconds: 400), curve: AppMotion.glide)
+                : const AnimationStyle(duration: Duration.zero))
+          : (_settled && !reduced && !reducedChanged && !ThemeRevealHost.active
+                ? AnimationStyle(duration: AppMotion.standard, curve: AppMotion.std)
+                : const AnimationStyle(duration: Duration.zero)),
       // zh_CN, not bare zh: otherwise CJK falls back to Japanese glyph shapes
       // on non-Chinese system locales. English keeps Chinese glyphs through
       // the theme's text locale (_themesFor).

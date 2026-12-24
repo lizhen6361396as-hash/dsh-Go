@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -39,7 +38,7 @@ Future<void> showEvaCombatCoresSheet(
     ref.read(currentSessionProvider.notifier).select(null);
     unawaited(
       nav.push(
-        CupertinoPageRoute<void>(
+        MaterialPageRoute<void>(
           builder: (ctx) => ChatScreen(
             back: (label: '终端对话', onTap: () => Navigator.of(ctx).maybePop()),
           ),
@@ -57,7 +56,7 @@ Future<void> showEvaCombatCoresSheet(
     unawaited(ref.read(agentChatProvider.notifier).newChat());
     unawaited(
       nav.push(
-        CupertinoPageRoute<void>(
+        MaterialPageRoute<void>(
           builder: (ctx) => AgentChatScreen(
             back: (label: '终端对话', onTap: () => Navigator.of(ctx).maybePop()),
           ),

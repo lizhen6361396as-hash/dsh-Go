@@ -48,6 +48,8 @@ String _evaHeaderTitle(String raw) {
     '透明记忆与知识库': '透明記憶庫',
     '成本感知 T0 路由': '路由與壓縮',
     'Antigravity 配额手动查询': '配額查詢',
+    '对话背景': '對話背景',
+    '對話背景': '對話背景',
   };
   return map[raw] ?? raw;
 }

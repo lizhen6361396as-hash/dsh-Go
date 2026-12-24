@@ -29,6 +29,7 @@ import '../../pets/pet_sheets.dart';
 import '../../pets/pet_signals.dart';
 import '../../pets/pet_state.dart';
 import '../../state/chat_state.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
 import '../../state/hosts_state.dart';
 import '../../state/sessions_state.dart';
 import '../../state/ui_mode_state.dart';
@@ -176,6 +177,8 @@ class _PetStageState extends ConsumerState<PetStage> {
 
   @override
   Widget build(BuildContext context) {
+    // EVA Agent disables the desktop pet completely (zero in-app chibi & zero overlay bridge).
+    if (evaUiBuild) return widget.child;
     // The overlay outside the app hears every state while the chat lives.
     ref.listen<void>(petOverlayBridgeProvider, (_, _) {});
     return PetPerchScope(

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +12,7 @@ import '../../state/hive_state.dart';
 import '../../state/session_attention_state.dart';
 import '../chat/agent_chat_screen.dart';
 import '../chat/chat_screen.dart';
+import '../theme/motion.dart';
 import 'eva_bottom_dock.dart';
 import 'eva_combat_cores_sheet.dart';
 import 'eva_command_drawer.dart';
@@ -76,7 +76,7 @@ class _EvaAppShellState extends ConsumerState<EvaAppShell> {
     final external = ref.read(activeAgentBackendProvider) != null;
     unawaited(
       Navigator.of(context).push(
-        CupertinoPageRoute<void>(
+        MaterialPageRoute<void>(
           builder: (ctx) => external
               ? AgentChatScreen(back: (label: '终端对话', onTap: () => Navigator.of(ctx).maybePop()))
               : ChatScreen(back: (label: '终端对话', onTap: () => Navigator.of(ctx).maybePop())),
@@ -149,22 +149,39 @@ class _EvaAppShellState extends ConsumerState<EvaAppShell> {
           children: [
             TickerMode(
               enabled: tabIndex == 0,
-              child: showChatList
-                  ? EvaInboxTab(
-                      onOpenDrawer: _openDrawer,
-                      showHomeBack: eva.isEva,
-                      onBackToHome: _backToNervHome,
-                      initialSearchOpen: _focusSearchOnOpen,
-                    )
-                  : EvaNervHomeScreen(
-                      onOpenDrawer: _openDrawer,
-                      onOpenChats: () => _enterChatList(openSearch: false),
-                      onOpenSearch: () => _enterChatList(openSearch: true),
-                      onOpenHive: () {
-                        Feel.tick();
-                        ref.read(evaUiProvider.notifier).setActiveTab(EvaShellTab.hive);
-                      },
-                    ),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 380),
+                switchInCurve: AppMotion.glide,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0.035, 0),
+                      end: Offset.zero,
+                    ).animate(anim),
+                    child: child,
+                  ),
+                ),
+                child: showChatList
+                    ? EvaInboxTab(
+                        key: const ValueKey('eva-inbox-list'),
+                        onOpenDrawer: _openDrawer,
+                        showHomeBack: eva.isEva,
+                        onBackToHome: _backToNervHome,
+                        initialSearchOpen: _focusSearchOnOpen,
+                      )
+                    : EvaNervHomeScreen(
+                        key: const ValueKey('eva-nerv-home'),
+                        onOpenDrawer: _openDrawer,
+                        onOpenChats: () => _enterChatList(openSearch: false),
+                        onOpenSearch: () => _enterChatList(openSearch: true),
+                        onOpenHive: () {
+                          Feel.tick();
+                          ref.read(evaUiProvider.notifier).setActiveTab(EvaShellTab.hive);
+                        },
+                      ),
+              ),
             ),
             TickerMode(
               enabled: tabIndex == 1,

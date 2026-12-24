@@ -47,6 +47,9 @@ class AppPageTransitionsBuilder extends PageTransitionsBuilder {
   /// to go than one sliding in, and the route reads one duration for both.
   const AppPageTransitionsBuilder.fluid() : _duration = AppMotion.pushFluid;
 
+  /// Smooth, unhurried Unit-03 page transition cadence for EVA Agent (420ms glide + recede).
+  const AppPageTransitionsBuilder.eva() : _duration = const Duration(milliseconds: 420);
+
   final Duration _duration;
 
   @override

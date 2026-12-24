@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:dsh_client/dsh_client.dart' show AgentLiveSession, SessionSummary;
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -59,7 +58,7 @@ class EvaAgentSwitchPage extends ConsumerWidget {
       unawaited(ref.read(agentBackendChoiceProvider.notifier).select(null));
       unawaited(
         Navigator.of(context).push(
-          CupertinoPageRoute<void>(
+          MaterialPageRoute<void>(
             builder: (ctx) => _DedicatedAgentSpacePage(
               title: 'DSH 專屬空間',
               agentFilterId: 'dsh',
@@ -76,7 +75,7 @@ class EvaAgentSwitchPage extends ConsumerWidget {
       ref.read(currentSessionProvider.notifier).select(null);
       unawaited(
         Navigator.of(context).push(
-          CupertinoPageRoute<void>(
+          MaterialPageRoute<void>(
             builder: (ctx) => ChatScreen(
               back: (label: '作战核心', onTap: () => Navigator.of(ctx).maybePop()),
             ),
@@ -94,7 +93,7 @@ class EvaAgentSwitchPage extends ConsumerWidget {
       unawaited(ref.read(agentBackendChoiceProvider.notifier).select(agent.id));
       unawaited(
         Navigator.of(context).push(
-          CupertinoPageRoute<void>(
+          MaterialPageRoute<void>(
             builder: (ctx) => _DedicatedAgentSpacePage(
               title: '${agent.label} 空間',
               agentFilterId: agent.id,
@@ -115,7 +114,7 @@ class EvaAgentSwitchPage extends ConsumerWidget {
       unawaited(ref.read(agentChatProvider.notifier).newChat());
       unawaited(
         Navigator.of(context).push(
-          CupertinoPageRoute<void>(
+          MaterialPageRoute<void>(
             builder: (ctx) => AgentChatScreen(
               back: (label: agent.label, onTap: () => Navigator.of(ctx).maybePop()),
             ),
@@ -199,7 +198,7 @@ class EvaAgentSwitchPage extends ConsumerWidget {
                       onPressed: () {
                         Feel.tick();
                         unawaited(
-                          Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => const AgentsPage())),
+                          Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgentsPage())),
                         );
                       },
                       icon: Icon(Icons.tune_rounded, size: 20, color: tokens.textSecondary),

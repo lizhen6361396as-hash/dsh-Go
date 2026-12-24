@@ -14,7 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../desktop/platform.dart';
 import '../../desktop/ui/desktop_frame.dart';
 import '../../links/app_links.dart';
-import '../../pets/overlay_channel.dart' show petOverlayChannelProvider;
+import '../../pets/overlay_channel.dart' show petOverlayChannelProvider, petOverlayProvider;
 import '../../pets/pet_overlay_bridge.dart';
 import '../../state/adaptive_layout_state.dart';
 import '../../state/android_features.dart';
@@ -130,9 +130,14 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
     super.initState();
     _drawer.addListener(() => _drawerOpen.value = _drawer.value > 0);
     _quickPanel.addListener(() => _quickPanelOpen.value = _quickPanel.value > 0);
-    _petSettings = ref.read(petOverlayChannelProvider).settingsRequests.listen((_) {
-      if (mounted) unawaited(PetSettingsPage.open(context));
-    });
+    if (evaUiBuild) {
+      // EVA Agent removes the desktop pet completely; turn off any lingering floating overlay.
+      unawaited(ref.read(petOverlayProvider.notifier).turnOff());
+    } else {
+      _petSettings = ref.read(petOverlayChannelProvider).settingsRequests.listen((_) {
+        if (mounted) unawaited(PetSettingsPage.open(context));
+      });
+    }
   }
 
   @override
@@ -370,8 +375,8 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
               ? FluidFadeIn(child: AgentChatScreen(onOpenDrawer: _onMenu))
               : ChatScreen(onOpenDrawer: _onMenu, backdrop: false),
         );
-    // The floating pet outside the app hears every pet state.
-    ref.listen<void>(petOverlayBridgeProvider, (_, _) {});
+    // The floating pet outside the app hears every pet state (disabled in EVA Agent).
+    if (!evaUiBuild) ref.listen<void>(petOverlayBridgeProvider, (_, _) {});
     // Keep the phone's cross-device HiveNode mesh link alive while connected to a paired computer.
     if (!desktop) ref.listen<void>(hiveAcrossBridgeProvider, (_, _) {});
 

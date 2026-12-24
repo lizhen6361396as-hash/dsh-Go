@@ -39,6 +39,7 @@ import '../engine/engine_screen.dart';
 import '../engine/engine_status.dart';
 import '../engine_settings/engine_settings_hub.dart';
 import '../engine_settings/web_search_page.dart';
+import '../eva/eva_chat_bg_page.dart';
 import '../eva/eva_theme.dart';
 import 'media_settings_page.dart';
 import 'stargazer_plaque.dart' show StargazerHubPill, WhaleIslandSettingsBanner;
@@ -293,6 +294,14 @@ class SettingsScreen extends ConsumerWidget {
         SettingsSection(
           title: l10n.hubSettingsAppearance,
           children: [
+            if (evaUiBuild)
+              SettingsTile(
+                icon: Icons.wallpaper_rounded,
+                tint: SettingsHues.appearance,
+                title: '对话背景设置',
+                subtitle: '自定义对话室壁纸、预设图集、可见度与气泡透明度',
+                onTap: () => _push(context, const EvaChatBgPage()),
+              ),
             const AppearanceEntryTile(tint: SettingsHues.appearance),
             const ChatTextSizeTile(tint: SettingsHues.appearance),
             SettingsSwitchTile(

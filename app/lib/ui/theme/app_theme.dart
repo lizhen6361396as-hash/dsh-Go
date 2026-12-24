@@ -136,8 +136,10 @@ ThemeData _build(
   EvaThemeTokens? evaTokens,
 ]) {
   // iOS 式水平推入,上一页左移变暗;系统预测返回与边缘右滑都跟手
-  // (见 page_transitions.dart)。全平台同一套,二级页的观感只此一处。
-  final pages = instantPages
+  // (见 page_transitions.dart)。EVA Agent 统一使用三号机从容 420ms 丝滑过渡,不仓促不闪切。
+  final pages = evaTokens != null
+      ? const AppPageTransitionsBuilder.eva()
+      : instantPages
       ? const AppPageTransitionsBuilder.instant()
       : fluid
       ? const AppPageTransitionsBuilder.fluid()

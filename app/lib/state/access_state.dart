@@ -31,6 +31,7 @@ import '../runtime/runtime_state.dart';
 import '../voice/voice_bridge.dart' show VoicePermission;
 import 'android_features.dart';
 import 'engine_control.dart';
+import 'eva_ui_state.dart' show evaUiBuild;
 import 'notify_state.dart';
 import 'phone_state.dart';
 import 'settings_state.dart';
@@ -389,6 +390,7 @@ class SystemAccessDriver implements AccessDriver {
         case AccessItem.accessibility:
           return ref.read(phoneProvider.notifier).openAccessibilitySettings();
         case AccessItem.overlay:
+          if (evaUiBuild) return false;
           // On with it: the pet is what the permission is for. A vivo switch the
           // system doesn't report opens the app's page instead.
           await ref.read(petOverlayProvider.notifier).turnOn();
@@ -611,7 +613,7 @@ class AccessSetupController extends Notifier<AccessSetup> {
     if (restart && !restarting && (phase == RuntimePhase.running || phase == RuntimePhase.starting)) {
       unawaited(EngineControl.restart(ref.container));
     }
-    if (features.contains(AccessFeature.pet)) {
+    if (!evaUiBuild && features.contains(AccessFeature.pet)) {
       // The pet itself, or the floating window has nothing to show (a light
       // phone starts without one). Also in the app when the window stays off.
       await attempt(ref.read(petPrefsProvider.notifier).adoptDefault);

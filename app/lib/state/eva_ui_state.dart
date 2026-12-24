@@ -16,11 +16,12 @@ const bool evaUiBuild = String.fromEnvironment('DSH_EVA_BUILD') == '1';
 /// `standard`: Compact wallpaper-free direct chat list mode with refined small typography.
 enum EvaUiMode { eva, standard }
 
-/// Built-in paired Light/Dark dual-pilot artwork presets.
-/// - [gallery]: Default — Sunlit beach duo (Light) + vivid canon plugsuit on obsidian Cadillac OLED (Dark).
-/// - [silhouette]: Gold-sun silhouette on warm linen (Light) + vivid canon plugsuit on obsidian (Dark).
-/// - [beach]: Sunlit ocean beach duo (Light) + moonlit ocean beach duo (Dark).
-enum EvaBgPreset { gallery, silhouette, beach }
+/// Built-in paired dual-state hero artwork presets (all 4 curated styles + free gallery upload).
+/// - [gallery]: Default — Sunlit beach duo (White Archive) + vivid canon plugsuit on obsidian Cadillac OLED (Dark Cockpit).
+/// - [silhouette]: Gold-sun silhouette on warm linen (White Archive) + vivid canon plugsuit on obsidian (Dark Cockpit).
+/// - [classic]: Bright canon plugsuit on warm linen (White Archive) + vivid canon plugsuit on obsidian (Dark Cockpit).
+/// - [beach]: Sunlit ocean beach duo (White Archive) + moonlit ocean beach duo (Dark Cockpit).
+enum EvaBgPreset { gallery, silhouette, classic, beach }
 
 /// Top-level shell destinations (strictly 2 visible tabs: `01 对话` & `02 指挥部`;
 /// `capabilities` kept in enum only for backward compatibility with legacy callsites).
@@ -38,6 +39,10 @@ class EvaUiState {
     this.activeTab = EvaShellTab.chat,
     this.wallpaperOpacity = 0.80,
     this.bubbleOpacity = 0.88,
+    this.showChatBg = true,
+    this.chatBgPreset,
+    this.customChatBgPath,
+    this.chatBgOpacity = 0.72,
     this.pinnedSessionIds = const {},
     this.customPortraitPath,
     this.customLightBgPath,
@@ -66,6 +71,19 @@ class EvaUiState {
   /// AI bubble surface opacity (0.65..0.96), guaranteeing >= 65% floor for eye-care reading.
   final double bubbleOpacity;
 
+  /// Independent 1v1 chat-room wallpaper toggle.
+  final bool showChatBg;
+
+  /// Optional chat-room wallpaper preset (`null` = follow Home preset, `'none'` = pure solid color,
+  /// or `'beach_light'`, `'beach_dark'`, `'archive_light'`, `'command_dark'`, `'silhouette'`).
+  final String? chatBgPreset;
+
+  /// Optional custom gallery photo dedicated to the chat-room backdrop.
+  final String? customChatBgPath;
+
+  /// Chat-room wallpaper visibility (0.15..1.0), independent from Home screen.
+  final double chatBgOpacity;
+
   /// Pinned 1v1 conversation keys (`dsh:<id>`, `agent:<backend>:<id>`).
   final Set<String> pinnedSessionIds;
 
@@ -93,6 +111,8 @@ class EvaUiState {
   bool get hasCustomPortrait => customPortraitPath != null && customPortraitPath!.trim().isNotEmpty;
   bool get hasCustomLightBg => customLightBgPath != null && customLightBgPath!.trim().isNotEmpty;
   bool get hasCustomDarkBg => customDarkBgPath != null && customDarkBgPath!.trim().isNotEmpty;
+  bool get hasCustomChatBg => customChatBgPath != null && customChatBgPath!.trim().isNotEmpty;
+  bool get effectiveShowChatBg => isEva && showChatBg && !focusReading && chatBgPreset != 'none';
 
   String? customBgFor({required bool isDark}) => isDark ? customDarkBgPath : customLightBgPath;
 
@@ -116,6 +136,12 @@ class EvaUiState {
     EvaShellTab? activeTab,
     double? wallpaperOpacity,
     double? bubbleOpacity,
+    bool? showChatBg,
+    String? chatBgPreset,
+    bool clearChatBgPreset = false,
+    String? customChatBgPath,
+    bool clearCustomChatBg = false,
+    double? chatBgOpacity,
     Set<String>? pinnedSessionIds,
     String? customPortraitPath,
     bool clearCustomPortrait = false,
@@ -138,6 +164,10 @@ class EvaUiState {
     activeTab: activeTab ?? this.activeTab,
     wallpaperOpacity: (wallpaperOpacity ?? this.wallpaperOpacity).clamp(0.25, 1.0),
     bubbleOpacity: (bubbleOpacity ?? this.bubbleOpacity).clamp(0.65, 0.96),
+    showChatBg: showChatBg ?? this.showChatBg,
+    chatBgPreset: clearChatBgPreset ? null : (chatBgPreset ?? this.chatBgPreset),
+    customChatBgPath: clearCustomChatBg ? null : (customChatBgPath ?? this.customChatBgPath),
+    chatBgOpacity: (chatBgOpacity ?? this.chatBgOpacity).clamp(0.15, 1.0),
     pinnedSessionIds: pinnedSessionIds ?? this.pinnedSessionIds,
     customPortraitPath: clearCustomPortrait ? null : (customPortraitPath ?? this.customPortraitPath),
     customLightBgPath: clearCustomLightBg ? null : (customLightBgPath ?? this.customLightBgPath),
@@ -157,6 +187,10 @@ class EvaUiController extends Notifier<EvaUiState> {
   static const _motionKey = 'eva_ui.motion';
   static const _wpOpacityKey = 'eva_ui.wallpaper_opacity';
   static const _bubbleOpacityKey = 'eva_ui.bubble_opacity';
+  static const _showChatBgKey = 'eva_ui.show_chat_bg';
+  static const _chatBgPresetKey = 'eva_ui.chat_bg_preset';
+  static const _customChatBgKey = 'eva_ui.custom_chat_bg_path';
+  static const _chatBgOpacityKey = 'eva_ui.chat_bg_opacity';
   static const _pinnedKey = 'eva_ui.pinned_keys';
   static const _customPortraitKey = 'eva_ui.custom_portrait_path';
   static const _customLightBgKey = 'eva_ui.custom_light_bg_path';
@@ -186,6 +220,10 @@ class EvaUiController extends Notifier<EvaUiState> {
       final validPackId = savedPackId != null && packs.any((p) => p.id == savedPackId) ? savedPackId : null;
       final wpOpacity = (prefs.getDouble(_wpOpacityKey) ?? 0.80).clamp(0.25, 1.0);
       final bubbleOpacity = (prefs.getDouble(_bubbleOpacityKey) ?? 0.88).clamp(0.65, 0.96);
+      final showChatBg = prefs.getBool(_showChatBgKey) ?? true;
+      final chatBgPreset = prefs.getString(_chatBgPresetKey)?.trim();
+      final customChatBg = prefs.getString(_customChatBgKey)?.trim();
+      final chatBgOpacity = (prefs.getDouble(_chatBgOpacityKey) ?? 0.72).clamp(0.15, 1.0);
       final pinned = (prefs.getStringList(_pinnedKey) ?? const <String>[]).toSet();
       state = EvaUiState(
         mode: mode,
@@ -198,6 +236,10 @@ class EvaUiController extends Notifier<EvaUiState> {
         activeTab: state.activeTab == EvaShellTab.capabilities ? EvaShellTab.chat : state.activeTab,
         wallpaperOpacity: wpOpacity,
         bubbleOpacity: bubbleOpacity,
+        showChatBg: showChatBg,
+        chatBgPreset: chatBgPreset != null && chatBgPreset.isNotEmpty ? chatBgPreset : null,
+        customChatBgPath: customChatBg != null && customChatBg.isNotEmpty ? customChatBg : null,
+        chatBgOpacity: chatBgOpacity,
         pinnedSessionIds: pinned,
         customPortraitPath: customPath != null && customPath.isNotEmpty ? customPath : null,
         customLightBgPath: customLight != null && customLight.isNotEmpty ? customLight : null,
@@ -248,6 +290,50 @@ class EvaUiController extends Notifier<EvaUiState> {
   Future<void> setBubbleOpacity(double value) {
     final v = value.clamp(0.65, 0.96);
     return _set((s) => s.copyWith(bubbleOpacity: v), (p) => p.setDouble(_bubbleOpacityKey, v));
+  }
+
+  Future<void> setShowChatBg(bool value) =>
+      _set((s) => s.copyWith(showChatBg: value), (p) => p.setBool(_showChatBgKey, value));
+
+  Future<void> setChatBgOpacity(double value) {
+    final v = value.clamp(0.15, 1.0);
+    return _set((s) => s.copyWith(chatBgOpacity: v), (p) => p.setDouble(_chatBgOpacityKey, v));
+  }
+
+  Future<void> setChatBgPreset(String? preset) {
+    final normalized = preset?.trim();
+    if (normalized == null || normalized.isEmpty) {
+      return _set(
+        (s) => s.copyWith(clearChatBgPreset: true, clearCustomChatBg: true),
+        (p) async {
+          await p.remove(_chatBgPresetKey);
+          await p.remove(_customChatBgKey);
+        },
+      );
+    }
+    return _set(
+      (s) => s.copyWith(chatBgPreset: normalized, clearCustomChatBg: true, showChatBg: normalized != 'none'),
+      (p) async {
+        await p.setString(_chatBgPresetKey, normalized);
+        await p.remove(_customChatBgKey);
+        await p.setBool(_showChatBgKey, normalized != 'none');
+      },
+    );
+  }
+
+  Future<void> setCustomChatBgPath(String? path) {
+    final normalized = path?.trim();
+    if (normalized == null || normalized.isEmpty) {
+      return _set((s) => s.copyWith(clearCustomChatBg: true), (p) => p.remove(_customChatBgKey));
+    }
+    return _set(
+      (s) => s.copyWith(customChatBgPath: normalized, clearChatBgPreset: true, showChatBg: true),
+      (p) async {
+        await p.setString(_customChatBgKey, normalized);
+        await p.remove(_chatBgPresetKey);
+        await p.setBool(_showChatBgKey, true);
+      },
+    );
   }
 
   Future<void> togglePin(String key) => _set(

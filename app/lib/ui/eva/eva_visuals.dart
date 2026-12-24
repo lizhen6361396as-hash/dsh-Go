@@ -15,6 +15,7 @@ export 'eva_character_card.dart' show EvaCharacterPreviewCard;
 const _duoAvatarAsset = 'assets/eva/asuka-avatar.jpg';
 const evaGalleryLightBgAsset = 'assets/eva/asuka-wallpaper-light.jpg';
 const evaGalleryDarkBgAsset = 'assets/eva/nerv-command-dark-bg.jpg';
+const evaClassicLightHeroAsset = 'assets/eva/nerv-archive-hero-banner.jpg';
 const evaGalleryLightHeroAsset = 'assets/eva/nerv-beach-light-hero-banner.jpg';
 const evaGalleryDarkHeroAsset = 'assets/eva/nerv-command-dark-bg.jpg';
 const evaSilhouetteLightHeroAsset = 'assets/eva/nerv-silhouette-hero-banner.jpg';
@@ -26,20 +27,21 @@ const evaBeachDarkBgAsset = 'assets/eva/asuka-wallpaper-dark.jpg';
 String evaBundledBgAsset(EvaUiState state, {required bool isDark}) => switch (state.bgPreset) {
   EvaBgPreset.gallery => isDark ? evaGalleryDarkBgAsset : evaGalleryLightBgAsset,
   EvaBgPreset.silhouette => isDark ? evaGalleryDarkBgAsset : evaSilhouetteLightHeroAsset,
+  EvaBgPreset.classic => isDark ? evaGalleryDarkBgAsset : evaClassicLightHeroAsset,
   EvaBgPreset.beach => isDark ? evaBeachDarkBgAsset : evaBeachLightBgAsset,
 };
 
-/// Resolves the top-padded zero-clip hero banner image for Light Home & Welcome headers.
+/// Resolves the top-padded zero-clip hero banner image for White Home & Welcome headers.
 (ImageProvider, Alignment) evaHeroBannerProvider(EvaUiState state, {required bool isDark, int cacheWidth = 1080}) {
   final custom = state.customBgFor(isDark: isDark);
   if (custom != null && custom.isNotEmpty) {
     final f = File(custom);
-    if (f.existsSync()) return (ResizeImage(FileImage(f), width: cacheWidth), const Alignment(0, -0.72));
+    if (f.existsSync()) return (ResizeImage(FileImage(f), width: cacheWidth), const Alignment(0, -0.58));
   }
   final packWp = state.activePack?.wallpaperFor(isDark: isDark);
   if (packWp != null && packWp.isNotEmpty) {
     final f = File(packWp);
-    if (f.existsSync()) return (ResizeImage(FileImage(f), width: cacheWidth), const Alignment(0, -0.72));
+    if (f.existsSync()) return (ResizeImage(FileImage(f), width: cacheWidth), const Alignment(0, -0.58));
   }
   return switch (state.bgPreset) {
     EvaBgPreset.gallery => (
@@ -50,11 +52,41 @@ String evaBundledBgAsset(EvaUiState state, {required bool isDark}) => switch (st
       ResizeImage(AssetImage(isDark ? evaGalleryDarkHeroAsset : evaSilhouetteLightHeroAsset), width: cacheWidth),
       isDark ? const Alignment(0, -0.52) : Alignment.bottomCenter,
     ),
+    EvaBgPreset.classic => (
+      ResizeImage(AssetImage(isDark ? evaGalleryDarkHeroAsset : evaClassicLightHeroAsset), width: cacheWidth),
+      isDark ? const Alignment(0, -0.52) : Alignment.bottomCenter,
+    ),
     EvaBgPreset.beach => (
       ResizeImage(AssetImage(isDark ? evaBeachDarkBgAsset : evaBeachLightHeroAsset), width: cacheWidth),
       isDark ? const Alignment(0, -0.52) : Alignment.topCenter,
     ),
   };
+}
+
+/// Resolves the independent chat-room backdrop image (custom gallery photo > chat preset > home wallpaper).
+/// Returns null when the user explicitly chose `'none'` (pure solid linen/obsidian chat backdrop).
+ImageProvider? evaChatBackgroundImageProvider(EvaUiState state, {required bool isDark, int cacheWidth = 960}) {
+  if (!state.effectiveShowChatBg) return null;
+  final customChat = state.customChatBgPath;
+  if (customChat != null && customChat.isNotEmpty) {
+    final f = File(customChat);
+    if (f.existsSync()) return ResizeImage(FileImage(f), width: cacheWidth);
+  }
+  final preset = state.chatBgPreset;
+  if (preset != null && preset.isNotEmpty) {
+    final asset = switch (preset) {
+      'none' => null,
+      'beach_light' => evaBeachLightBgAsset,
+      'beach_dark' => evaBeachDarkBgAsset,
+      'archive_light' => evaClassicLightHeroAsset,
+      'command_dark' => evaGalleryDarkBgAsset,
+      'silhouette' => evaSilhouetteLightHeroAsset,
+      _ => null,
+    };
+    if (asset == null) return null;
+    return ResizeImage(AssetImage(asset), width: cacheWidth);
+  }
+  return evaBackgroundImageProvider(state, isDark: isDark, cacheWidth: cacheWidth);
 }
 
 /// Resolves the centered portrait inside the Dark Home Cadillac 9K OLED radial tachometer dial.
@@ -117,16 +149,18 @@ class EvaSceneBackdrop extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
-    if (!evaUiBuild || !state.effectiveShowScene || highContrast) return const SizedBox.shrink();
+    if (!evaUiBuild || !state.effectiveShowChatBg || highContrast) return const SizedBox.shrink();
     final lightweight = ref.watch(performanceDefaultsProvider.select((p) => p.lightweight));
     final pack = state.activePack;
     final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark, pack: pack);
-    final userWp = state.wallpaperOpacity.clamp(0.25, 1.0);
+    final chatBgImg = evaChatBackgroundImageProvider(state, isDark: isDark, cacheWidth: 720);
+    if (chatBgImg == null) return const SizedBox.shrink();
+    final userWp = state.chatBgOpacity.clamp(0.15, 1.0);
     // Eye-care contrast law: maintain crisp ultra-clean reading veil once messages arrive.
     final veil = dimmed
-        ? (isDark ? (0.64 + (1.0 - userWp) * 0.24) : (0.66 + (1.0 - userWp) * 0.24)).clamp(0.62, 0.90)
-        : (isDark ? 0.36 : 0.28);
-    final wpOpacity = dimmed ? (userWp * (isDark ? 0.45 : 0.36)).clamp(0.14, 0.50) : (userWp * 0.86).clamp(0.36, 0.90);
+        ? (isDark ? (0.62 + (1.0 - userWp) * 0.28) : (0.64 + (1.0 - userWp) * 0.28)).clamp(0.54, 0.92)
+        : (isDark ? (0.34 + (1.0 - userWp) * 0.30) : (0.28 + (1.0 - userWp) * 0.30)).clamp(0.24, 0.85);
+    final wpOpacity = dimmed ? (userWp * (isDark ? 0.56 : 0.48)).clamp(0.12, 0.72) : (userWp * 0.88).clamp(0.22, 0.92);
 
     return ExcludeSemantics(
       child: IgnorePointer(
@@ -149,9 +183,9 @@ class EvaSceneBackdrop extends ConsumerWidget {
                   curve: Curves.easeOutCubic,
                   opacity: wpOpacity,
                   child: Image(
-                    image: evaBackgroundImageProvider(state, isDark: isDark, cacheWidth: 720),
+                    image: chatBgImg,
                     fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.15),
+                    alignment: const Alignment(0, -0.18),
                     filterQuality: FilterQuality.low,
                     gaplessPlayback: true,
                     errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),

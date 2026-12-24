@@ -240,7 +240,7 @@ class EvaAgyWingPod extends StatelessWidget {
           Row(
             children: [
               Text(
-                '$runningAgy / 2',
+                '$runningAgy / 1',
                 style: const TextStyle(
                   fontFamily: 'JetBrainsMono',
                   fontSize: 18,
