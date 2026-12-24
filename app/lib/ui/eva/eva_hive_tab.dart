@@ -155,31 +155,33 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
             const SizedBox(height: 10),
             Container(height: 1.5, color: tokens.accentPrimary),
 
-            // 1) First-screen Priority: Pending Decisions
+            // 1) First-screen Priority: Sci-Fi Octagonal Hazard Pending Decisions Banner
             if (pendingRooms.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Container(
+              EvaOctagonalFrame(
+                chamfer: 9,
+                borderColor: pal.nervRed,
+                fillColor: pal.nervRed.withValues(alpha: isDark ? 0.14 : 0.07),
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: pal.nervRed.withValues(alpha: isDark ? 0.14 : 0.07),
-                  border: Border(
-                    left: BorderSide(color: pal.nervRed, width: 2.5),
-                    top: BorderSide(color: pal.nervRed.withValues(alpha: 0.30), width: 0.7),
-                    right: BorderSide(color: pal.nervRed.withValues(alpha: 0.30), width: 0.7),
-                    bottom: BorderSide(color: pal.nervRed.withValues(alpha: 0.30), width: 0.7),
-                  ),
-                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        EvaHazardStripe(width: 20, height: 8, color: pal.nervRed),
-                        const SizedBox(width: 7),
-                        Text(
-                          '待你拍板 (${pendingRooms.length})',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.textPrimary),
+                        EvaHazardStripe(width: 24, height: 9, color: pal.nervRed),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'ALERT // 待你拍板 (${pendingRooms.length})',
+                            style: TextStyle(
+                              fontSize: 12.6,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.6,
+                              color: pal.nervRed,
+                            ),
+                          ),
                         ),
+                        EvaHazardStripe(width: 24, height: 9, color: pal.nervRed),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -192,7 +194,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
                             decoration: BoxDecoration(
                               color: tokens.surface,
-                              border: Border.all(color: pal.nervRed.withValues(alpha: 0.32), width: 0.75),
+                              border: Border.all(color: pal.nervRed.withValues(alpha: 0.40), width: 0.8),
                             ),
                             child: Row(
                               children: [
@@ -206,7 +208,7 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 13,
-                                          fontWeight: FontWeight.w700,
+                                          fontWeight: FontWeight.w800,
                                           color: pal.textPrimary,
                                         ),
                                       ),
@@ -222,11 +224,11 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                                 ),
                                 const SizedBox(width: 8),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                                   color: pal.nervRed,
                                   child: const Text(
                                     '拍板',
-                                    style: TextStyle(fontSize: 11.2, fontWeight: FontWeight.w800, color: Colors.white),
+                                    style: TextStyle(fontSize: 11.2, fontWeight: FontWeight.w900, color: Colors.white),
                                   ),
                                 ),
                               ],
@@ -239,45 +241,71 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
               ),
             ],
 
-            // 2) Borderless Floating Unit-03 Hexagonal Honeycomb Topology Canvas (v2 Airy Style)
-            const SizedBox(height: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_canvasExpanded)
-                  EvaHiveHexCanvas(
-                    model: model,
-                    pal: pal,
-                    selectedCellId: _selectedCellId,
-                    enableMotion: eva.effectiveEnableMotion,
-                    onTapCell: (cell) => _onTapCell(cell, model),
-                  ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: InkWell(
-                    onTap: () => setState(() => _canvasExpanded = !_canvasExpanded),
-                    borderRadius: BorderRadius.circular(999),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            _canvasExpanded ? '收起蜂巢视图' : '展开蜂巢视图',
-                            style: TextStyle(fontSize: 11, color: pal.textMuted),
-                          ),
-                          const SizedBox(width: 2),
-                          Icon(
-                            _canvasExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
-                            size: 16,
-                            color: pal.textMuted,
-                          ),
-                        ],
+            // 2) Sci-Fi MAGI Octagonal Tactical Radar & Hexagonal Topology Viewport
+            const SizedBox(height: 12),
+            EvaOctagonalFrame(
+              chamfer: 10,
+              borderColor: busyCount > 0 ? pal.amber : tokens.accentPrimary.withValues(alpha: 0.65),
+              fillColor: isDark ? const Color(0xFF0E1118) : tokens.surface,
+              padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: busyCount > 0 ? pal.amber : pal.nervGreen,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'MAGI SYSTEM // 01·02·03',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.1,
+                          color: isDark ? pal.amber : tokens.accentPrimary,
+                        ),
+                      ),
+                      const Spacer(),
+                      InkWell(
+                        onTap: () => setState(() => _canvasExpanded = !_canvasExpanded),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _canvasExpanded ? '收起雷达' : '展开雷达',
+                                style: TextStyle(fontSize: 10.8, fontWeight: FontWeight.w700, color: pal.textMuted),
+                              ),
+                              Icon(
+                                _canvasExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                                size: 15,
+                                color: pal.textMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                  if (_canvasExpanded) ...[
+                    const SizedBox(height: 4),
+                    EvaHiveHexCanvas(
+                      model: model,
+                      pal: pal,
+                      selectedCellId: _selectedCellId,
+                      enableMotion: eva.effectiveEnableMotion,
+                      onTapCell: (cell) => _onTapCell(cell, model),
+                    ),
+                  ],
+                ],
+              ),
             ),
 
             // 3) 3 Real Low-Friction Collaboration Templates (prefill prompt + mode)
@@ -451,25 +479,19 @@ class _TemplatePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-          decoration: BoxDecoration(
-            color: pal.cardBg,
-            border: Border.all(color: pal.cardBorder, width: 0.8),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 14, color: pal.accent),
-              const SizedBox(width: 6),
-              Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.textPrimary)),
-            ],
-          ),
-        ),
+    return EvaOctagonalFrame(
+      chamfer: 6,
+      borderColor: pal.isDark ? pal.amber.withValues(alpha: 0.55) : pal.accent.withValues(alpha: 0.45),
+      fillColor: pal.isDark ? const Color(0xFF10141D) : pal.cardBg,
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+      onTap: onTap,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: pal.isDark ? pal.amber : pal.accent),
+          const SizedBox(width: 6),
+          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.textPrimary)),
+        ],
       ),
     );
   }
@@ -493,105 +515,111 @@ class _HiveRoomCard extends StatelessWidget {
         : room.finished
         ? pal.nervGreen
         : pal.amber;
+    final doneFraction = tasks.isEmpty ? (room.finished ? 1.0 : 0.35) : (room.done / tasks.length).clamp(0.0, 1.0);
+    final pctInt = (doneFraction * 100).round();
 
     return RepaintBoundary(
-      child: Material(
-        color: pal.cardBg,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(color: stateColor, width: 2.4),
-                top: BorderSide(color: pal.cardBorder, width: 0.7),
-                right: BorderSide(color: pal.cardBorder, width: 0.7),
-                bottom: BorderSide(color: pal.cardBorder, width: 0.7),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: EvaOctagonalFrame(
+        chamfer: 8,
+        borderColor: stateColor,
+        fillColor: pal.isDark ? const Color(0xFF0E1118) : pal.cardBg,
+        padding: const EdgeInsets.all(13),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    SizedBox(
-                      width: seats.isEmpty ? 24 : (22 + (seats.length.clamp(1, 4) - 1) * 14).toDouble(),
-                      height: 24,
-                      child: Stack(
-                        children: [
-                          if (seats.isEmpty)
-                            EvaModelBrandIcon(kind: 'dsh', size: 22, showBg: false, isDark: pal.isDark)
-                          else
-                            for (int i = 0; i < seats.length.clamp(0, 4); i++)
-                              Positioned(
-                                left: i * 14.0,
-                                child: EvaModelBrandIcon(
-                                  kind: seats[i].agent,
-                                  size: 22,
-                                  showBg: false,
-                                  isDark: pal.isDark,
-                                ),
-                              ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            room.view.title.isNotEmpty ? room.view.title : '协作群 ${room.id.substring(0, 6)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 14.2, fontWeight: FontWeight.w800, color: pal.textPrimary),
+                SizedBox(
+                  width: seats.isEmpty ? 24 : (22 + (seats.length.clamp(1, 4) - 1) * 14).toDouble(),
+                  height: 24,
+                  child: Stack(
+                    children: [
+                      if (seats.isEmpty)
+                        EvaModelBrandIcon(kind: 'dsh', size: 22, showBg: false, isDark: pal.isDark)
+                      else
+                        for (int i = 0; i < seats.length.clamp(0, 4); i++)
+                          Positioned(
+                            left: i * 14.0,
+                            child: EvaModelBrandIcon(
+                              kind: seats[i].agent,
+                              size: 22,
+                              showBg: false,
+                              isDark: pal.isDark,
+                            ),
                           ),
-                          Text(
-                            '${seats.length} 个席位${tasks.isNotEmpty ? ' · 完成 ${room.done}/${tasks.length}' : ''}',
-                            style: TextStyle(fontSize: 11.2, color: pal.textMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: stateColor.withValues(alpha: pal.isDark ? 0.20 : 0.11),
-                        border: Border.all(color: stateColor.withValues(alpha: 0.45), width: 0.7),
-                      ),
-                      child: Text(
-                        hasQuestion
-                            ? '待拍板'
-                            : room.view.paused
-                            ? '已暂停'
-                            : room.finished
-                            ? '已完成'
-                            : '协作中',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: stateColor,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (tasks.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  EvaSegmentedProgress(tasks: tasks, pal: pal),
-                ],
-                if (lastSay != null && lastSay.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    lastSay,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, height: 1.38, color: pal.textSecondary),
+                    ],
                   ),
-                ],
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        room.view.title.isNotEmpty ? room.view.title : '协作群 ${room.id.substring(0, 6)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14.2, fontWeight: FontWeight.w800, color: pal.textPrimary),
+                      ),
+                      Text(
+                        '${seats.length} 个作战席位${tasks.isNotEmpty ? ' · 完成 ${room.done}/${tasks.length}' : ''}',
+                        style: TextStyle(fontSize: 11.2, color: pal.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: stateColor.withValues(alpha: pal.isDark ? 0.22 : 0.11),
+                    border: Border.all(color: stateColor.withValues(alpha: 0.55), width: 0.8),
+                  ),
+                  child: Text(
+                    hasQuestion
+                        ? '待拍板'
+                        : room.view.paused
+                        ? '已暂停'
+                        : room.finished
+                        ? '已完成'
+                        : '协作中',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
+                      color: stateColor,
+                    ),
+                  ),
+                ),
               ],
             ),
-          ),
+            if (tasks.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(child: EvaSlantedEnergyBar(fraction: doneFraction, segments: 10, height: 14)),
+                  const SizedBox(width: 8),
+                  Text(
+                    '$pctInt%',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      color: stateColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (lastSay != null && lastSay.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                lastSay,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, height: 1.38, color: pal.textSecondary),
+              ),
+            ],
+          ],
         ),
       ),
     );

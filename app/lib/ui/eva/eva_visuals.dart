@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../performance/performance_state.dart' show performanceDefaultsProvider;
 import '../../state/eva_ui_state.dart';
 import 'eva_painters.dart';
+import 'eva_telemetry_widgets.dart';
 import 'eva_theme.dart';
 
 export 'eva_character_card.dart' show EvaCharacterPreviewCard;
@@ -295,38 +296,51 @@ class EvaRunStatusChip extends StatelessWidget {
       EvaExpressionMood.idle => (tokens.accentPrimary, Icons.bolt_outlined, '同步就绪'),
     };
 
+    final activeOscilloscope =
+        mood == EvaExpressionMood.think || mood == EvaExpressionMood.work || mood == EvaExpressionMood.compact;
+
     return Semantics(
       container: true,
       label: '${tokens.displayTitle}：$phrase',
       child: ExcludeSemantics(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-          decoration: BoxDecoration(
-            color: tokens.surface.withValues(alpha: 0.94),
-            borderRadius: BorderRadius.circular(5),
-            border: Border(
-              left: BorderSide(color: accent, width: 2.2),
-              top: BorderSide(color: tokens.hairline, width: 0.7),
-              right: BorderSide(color: tokens.hairline, width: 0.7),
-              bottom: BorderSide(color: tokens.hairline, width: 0.7),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 12.5, color: accent),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  '${tokens.codeBadge} · $phrase',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+        child: activeOscilloscope
+            ? SizedBox(
+                width: 240,
+                child: EvaSyncOscilloscopeStrip(
+                  code: tokens.codeBadge,
+                  label: phrase,
+                  accent: tokens.accentSecondary,
+                  height: 30,
+                ),
+              )
+            : Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: tokens.surface.withValues(alpha: 0.94),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border(
+                    left: BorderSide(color: accent, width: 2.2),
+                    top: BorderSide(color: tokens.hairline, width: 0.7),
+                    right: BorderSide(color: tokens.hairline, width: 0.7),
+                    bottom: BorderSide(color: tokens.hairline, width: 0.7),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 12.5, color: accent),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        '${tokens.codeBadge} · $phrase',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
       ),
     );
   }

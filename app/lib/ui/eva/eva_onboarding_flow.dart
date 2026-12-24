@@ -16,6 +16,7 @@ import '../onboarding/runtime_setup_page.dart' show showRuntimeLogSheet;
 import '../onboarding/setup_progress.dart' show installEtaProvider, runtimeInstallProvider;
 import '../theme/theme.dart' show dshSystemOverlay;
 import 'eva_console_widgets.dart';
+import 'eva_telemetry_widgets.dart';
 import 'eva_theme.dart';
 import 'eva_visuals.dart' show evaBackgroundImageProvider;
 
@@ -421,6 +422,12 @@ class _EvaOnboardingFlowState extends ConsumerState<EvaOnboardingFlow> {
                     const SizedBox(height: 14),
                     EvaSlantedEnergyBar(fraction: pct, segments: 12, height: 22),
                     const SizedBox(height: 16),
+                    EvaProcessStepStrip(
+                      activeStep: done ? 3 : (pct >= 0.75 ? 2 : (pct >= 0.35 ? 1 : 0)),
+                      tokens: tokens,
+                      labels: const ['解压', '校验', '装配', '就绪'],
+                    ),
+                    const SizedBox(height: 14),
                     Text(
                       done ? 'EVA Agent 已就绪' : (failed ? '本机核心部署中断' : '正在部署 EVA Agent 本机核心'),
                       style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.w900, color: tokens.textPrimary),

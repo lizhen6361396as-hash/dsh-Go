@@ -531,6 +531,35 @@ class _EvaHiveCanvasPainter extends CustomPainter {
       }
     }
 
+    // 1.5) Sci-Fi MAGI Concentric Radar Calibration Rings & Crosshair Reticle
+    final center = clusters.length == 1 ? clusters.first.anchor : Offset(size.width / 2, size.height / 2);
+    final radarColor = pal.amber.withValues(alpha: pal.isDark ? 0.16 : 0.18);
+    final radarPaint = Paint()
+      ..color = radarColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
+    for (final r in [46.0, 82.0, 118.0]) {
+      if (r < math.min(size.width, size.height) * 0.56) {
+        canvas.drawCircle(center, r, radarPaint);
+      }
+    }
+    canvas.drawLine(Offset(10, center.dy), Offset(size.width - 10, center.dy), radarPaint);
+    canvas.drawLine(Offset(center.dx, 8), Offset(center.dx, size.height - 8), radarPaint);
+
+    // Subtle glowing radial conduits from cluster anchor to outer active nodes
+    for (final cluster in clusters) {
+      for (final node in cluster.hexNodes) {
+        if ((node.center - cluster.anchor).distance < 6) continue;
+        canvas.drawLine(
+          cluster.anchor,
+          node.center,
+          Paint()
+            ..color = (node.cell.busy ? pal.amber : pal.nervRed).withValues(alpha: pal.isDark ? 0.34 : 0.24)
+            ..strokeWidth = node.cell.busy ? 1.4 : 0.9,
+        );
+      }
+    }
+
     // 2) Outer empty amber slots.
     for (final cluster in clusters) {
       for (final empty in cluster.emptySlots) {
