@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -48,8 +49,20 @@ class _EvaChatBgPageState extends ConsumerState<EvaChatBgPage> {
       final (picked, problem) = await importer.pick();
       if (!mounted) return;
       if (picked != null) {
-        await ref.read(evaUiProvider.notifier).setCustomChatBgPath(picked.path);
-        if (prev != null && prev != picked.path) {
+        // Copy to a fresh timestamped path & clear image cache so replacements always show immediately.
+        final dir = await _evaChatBgMediaDir();
+        final ext = picked.path.contains('.') ? picked.path.split('.').last : 'jpg';
+        final fresh = File('${dir.path}/eva_chat_bg_${DateTime.now().millisecondsSinceEpoch}.$ext');
+        await File(picked.path).copy(fresh.path);
+        if (picked.path != fresh.path) {
+          try {
+            await File(picked.path).delete();
+          } catch (_) {}
+        }
+        await ref.read(evaUiProvider.notifier).setCustomChatBgPath(fresh.path);
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
+        if (prev != null && prev != fresh.path) {
           try {
             final old = File(prev);
             if (old.existsSync()) await old.delete();
@@ -71,9 +84,33 @@ class _EvaChatBgPageState extends ConsumerState<EvaChatBgPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = EvaThemeTokens.resolve(eva.character, isDark: isDark, pack: eva.activePack);
     final previewImg = evaChatBackgroundImageProvider(eva, isDark: isDark, cacheWidth: 640);
-    final wpOpacity = (eva.chatBgOpacity * (isDark ? 0.62 : 0.56)).clamp(0.12, 0.78);
+    final userWp = eva.chatBgOpacity.clamp(0.15, 1.0);
+    final wpOpacity = (userWp * 0.90).clamp(0.18, 1.0);
+    final veil = ((1.0 - userWp) * 0.62 + (isDark ? 0.22 : 0.18)).clamp(0.12, 0.84);
+    final blur = eva.chatBgBlur.clamp(0.0, 24.0);
+    final brightness = eva.chatBgBrightness.clamp(0.30, 1.40);
     final bubbleFill = (isDark ? const Color(0xFF12161E) : const Color(0xFFFCFAF5))
-        .withValues(alpha: eva.bubbleOpacity.clamp(0.65, 0.96));
+        .withValues(alpha: eva.bubbleOpacity.clamp(0.65, 0.98));
+
+    Widget? previewArt;
+    if (previewImg != null) {
+      Widget img = Image(
+        image: previewImg,
+        fit: BoxFit.cover,
+        alignment: const Alignment(0, -0.22),
+        gaplessPlayback: true,
+      );
+      if ((brightness - 1.0).abs() > 0.01) {
+        img = ColorFiltered(colorFilter: evaBrightnessFilter(brightness), child: img);
+      }
+      if (blur > 0.1) {
+        img = ImageFiltered(
+          imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.clamp),
+          child: img,
+        );
+      }
+      previewArt = Opacity(opacity: wpOpacity, child: img);
+    }
 
     const presets = <(String?, String, String?)>[
       (null, '跟随主页', null),
@@ -103,21 +140,8 @@ class _EvaChatBgPageState extends ConsumerState<EvaChatBgPage> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (previewImg != null)
-                  Opacity(
-                    opacity: wpOpacity,
-                    child: Image(
-                      image: previewImg,
-                      fit: BoxFit.cover,
-                      alignment: const Alignment(0, -0.22),
-                      gaplessPlayback: true,
-                    ),
-                  ),
-                Container(
-                  color: tokens.canvasBg.withValues(
-                    alpha: previewImg == null ? 0.0 : (1.0 - eva.chatBgOpacity * 0.45).clamp(0.28, 0.80),
-                  ),
-                ),
+                if (previewArt != null) previewArt,
+                if (previewArt != null) Container(color: tokens.canvasBg.withValues(alpha: veil)),
                 Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
@@ -160,7 +184,7 @@ class _EvaChatBgPageState extends ConsumerState<EvaChatBgPage> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '背景可见度 ${(eva.chatBgOpacity * 100).round()}% · 气泡不透明度 ${(eva.bubbleOpacity * 100).round()}%',
+                              '亮度 ${(brightness * 100).round()}% · 模糊 ${blur.toStringAsFixed(0)}px · 清晰度 ${(userWp * 100).round()}%',
                               style: TextStyle(fontSize: 10.5, color: tokens.textMuted),
                             ),
                           ],
@@ -226,12 +250,7 @@ class _EvaChatBgPageState extends ConsumerState<EvaChatBgPage> {
                   return GestureDetector(
                     onTap: () {
                       Feel.tick();
-                      if (key == null) {
-                        unawaited(ctrl.setShowChatBg(true));
-                        unawaited(ctrl.setChatBgPreset(null));
-                      } else {
-                        unawaited(ctrl.setChatBgPreset(key));
-                      }
+                      unawaited(ctrl.setChatBgPreset(key));
                     },
                     child: Container(
                       decoration: BoxDecoration(
@@ -306,14 +325,50 @@ class _EvaChatBgPageState extends ConsumerState<EvaChatBgPage> {
           ],
         ),
 
-        // 4) Fine-grained Opacity Tuning
+        // 4) Fine-grained Brightness, Blur & Opacity Tuning
         SettingsSection(
-          title: '透明度与阅读对比度',
+          title: '亮度、模糊度与阅读对比度',
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: Column(
                 children: [
+                  Row(
+                    children: [
+                      Text('对话背景亮度', style: TextStyle(fontSize: 13.5, color: tokens.textPrimary)),
+                      const Spacer(),
+                      Text(
+                        '${(brightness * 100).round()}%',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tokens.accentPrimary),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: brightness,
+                    min: 0.30,
+                    max: 1.40,
+                    activeColor: tokens.accentPrimary,
+                    onChanged: eva.showChatBg ? (v) => unawaited(ctrl.setChatBgBrightness(v)) : null,
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Text('对话背景模糊度', style: TextStyle(fontSize: 13.5, color: tokens.textPrimary)),
+                      const Spacer(),
+                      Text(
+                        blur < 0.2 ? '无模糊' : '${blur.toStringAsFixed(1)} px',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tokens.accentPrimary),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: blur,
+                    min: 0.0,
+                    max: 24.0,
+                    activeColor: tokens.accentPrimary,
+                    onChanged: eva.showChatBg ? (v) => unawaited(ctrl.setChatBgBlur(v)) : null,
+                  ),
+                  const SizedBox(height: 4),
                   Row(
                     children: [
                       Text('对话背景可见度', style: TextStyle(fontSize: 13.5, color: tokens.textPrimary)),
@@ -331,7 +386,7 @@ class _EvaChatBgPageState extends ConsumerState<EvaChatBgPage> {
                     activeColor: tokens.accentPrimary,
                     onChanged: eva.showChatBg ? (v) => unawaited(ctrl.setChatBgOpacity(v)) : null,
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   Row(
                     children: [
                       Text('AI 回复卡片不透明度', style: TextStyle(fontSize: 13.5, color: tokens.textPrimary)),
@@ -348,6 +403,18 @@ class _EvaChatBgPageState extends ConsumerState<EvaChatBgPage> {
                     max: 0.96,
                     activeColor: tokens.accentPrimary,
                     onChanged: (v) => unawaited(ctrl.setBubbleOpacity(v)),
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        Feel.tick();
+                        unawaited(ctrl.resetChatBgAdjustments());
+                      },
+                      icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                      label: const Text('恢复默认亮度与模糊'),
+                    ),
                   ),
                 ],
               ),

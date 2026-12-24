@@ -128,8 +128,6 @@ class _EvaCapabilitiesPageState extends ConsumerState<EvaCapabilitiesPage> {
                           ],
                         ),
                       ),
-                      const EvaFocusModeButton(),
-                      const SizedBox(width: 6),
                       IconButton(
                         tooltip: '全部设置',
                         onPressed: () => _open(const SettingsScreen()),

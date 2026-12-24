@@ -13,6 +13,7 @@ import '../../state/session_attention_state.dart';
 import '../chat/agent_chat_screen.dart';
 import '../chat/chat_screen.dart';
 import '../theme/motion.dart';
+import 'eva_agent_switch_page.dart';
 import 'eva_bottom_dock.dart';
 import 'eva_combat_cores_sheet.dart';
 import 'eva_command_drawer.dart';
@@ -196,20 +197,39 @@ class _EvaAppShellState extends ConsumerState<EvaAppShell> {
                 activeIndex: tabIndex,
                 chatPending: chatPending,
                 hivePending: hivePending,
-                onSelectChat: () {
+                onSelectHome: () {
                   Feel.tick();
                   if (tabIndex != 0) {
                     ref.read(evaUiProvider.notifier).setActiveTab(EvaShellTab.chat);
-                  } else if (eva.isEva) {
+                  }
+                  if (eva.isEva) {
                     setState(() {
-                      _inSingleChatList = !_inSingleChatList;
+                      _inSingleChatList = false;
                       _focusSearchOnOpen = false;
                     });
                   }
                 },
+                onSelectChat: () {
+                  Feel.tick();
+                  if (tabIndex != 0) {
+                    ref.read(evaUiProvider.notifier).setActiveTab(EvaShellTab.chat);
+                  }
+                  setState(() {
+                    _inSingleChatList = true;
+                    _focusSearchOnOpen = false;
+                  });
+                },
                 onSelectHive: () {
                   Feel.tick();
                   ref.read(evaUiProvider.notifier).setActiveTab(EvaShellTab.hive);
+                },
+                onSelectCores: () {
+                  Feel.tick();
+                  unawaited(
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => EvaAgentSwitchPage(onOpenDrawer: _openDrawer)),
+                    ),
+                  );
                 },
                 onTapNew: () => unawaited(showEvaCombatCoresSheet(context, ref, tokens: tokens)),
               ),

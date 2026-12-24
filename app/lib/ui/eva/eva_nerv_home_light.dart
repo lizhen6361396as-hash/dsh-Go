@@ -3,9 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../state/eva_ui_state.dart';
+import '../common/pressable.dart';
 import 'eva_console_widgets.dart';
+import 'eva_painters.dart';
+import 'eva_shell_bar.dart' show EvaHomeMicroRail;
 import 'eva_theme.dart';
 import 'eva_visuals.dart';
+
+export 'eva_shell_bar.dart' show EvaHomeMicroRail;
 
 /// White Gallery State (`屏 01 · NERV // ARCHIVE`):
 /// - 100% functional parity with Dark Cadillac Cockpit (`01 終端對話`, `02 作戰核心`,
@@ -123,40 +128,44 @@ class _EvaNervArchiveLightHomeState extends State<EvaNervArchiveLightHome>
             animation: _ctrl,
             builder: (context, _) {
               final phase = _ctrl.value;
-              final breathe = 1.0 + 0.022 * (0.5 - 0.5 * math.cos(phase * 2 * math.pi));
+              final breathe = 1.0 + 0.030 * (0.5 - 0.5 * math.cos(phase * 2 * math.pi));
+              final panX = 3.5 * math.sin(phase * 2 * math.pi);
               final syncVal = widget.connected
                   ? (98.4 + 0.72 * math.sin(phase * 2 * math.pi))
                   : (88.4 + 3.6 * math.sin(phase * 2 * math.pi));
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // 1) Upper 52%: Animated Living Gallery Hero + Sacred-Geometry Sky Halo + 1-Tap State Switcher
+                  // 1) Upper 50%: Living Sunlit-Ocean Hero + Volumetric Sunbeams + Glints + Dual Compass
                   Expanded(
-                    flex: 52,
+                    flex: 50,
                     child: ClipRect(
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
                           if (widget.eva.effectiveShowScene)
-                            Transform.scale(
-                              scale: widget.eva.effectiveEnableMotion ? breathe : 1.0,
-                              alignment: Alignment.topCenter,
-                              child: Image(
-                                image: heroImg,
-                                fit: BoxFit.cover,
-                                alignment: heroAlign,
-                                gaplessPlayback: true,
-                                errorBuilder: (_, _, _) => ColoredBox(color: tokens.canvasBg),
+                            Transform.translate(
+                              offset: Offset(widget.eva.effectiveEnableMotion ? panX : 0, 0),
+                              child: Transform.scale(
+                                scale: widget.eva.effectiveEnableMotion ? breathe : 1.0,
+                                alignment: Alignment.topCenter,
+                                child: Image(
+                                  image: heroImg,
+                                  fit: BoxFit.cover,
+                                  alignment: heroAlign,
+                                  gaplessPlayback: true,
+                                  errorBuilder: (_, _, _) => ColoredBox(color: tokens.canvasBg),
+                                ),
                               ),
                             )
                           else
                             ColoredBox(color: tokens.canvasBg),
 
-                          // Rotating sacred-geometry golden halo rings + softly drifting golden motes (0% face touch!)
+                          // 120Hz sunlit God-rays, shimmering ocean glints, dual NERV compass & floating bokeh motes
                           if (widget.eva.effectiveEnableMotion)
                             IgnorePointer(
                               child: RepaintBoundary(
-                                child: CustomPaint(painter: _ArchiveKineticHaloPainter(phase: phase)),
+                                child: CustomPaint(painter: EvaLightHeroKineticPainter(phase: phase)),
                               ),
                             ),
 
@@ -270,104 +279,241 @@ class _EvaNervArchiveLightHomeState extends State<EvaNervArchiveLightHome>
                     ),
                   ),
 
-                  // 2) Middle 24%: Archival Vermilion Poster Plate (`01 終端對話`) + Live Kinetic Sheen & Telemetry
+                  // 2) Tactile Elevated Vermilion Hardware Keycap (`01 終端對話` + live wave + ENTER trigger badge)
                   Expanded(
-                    flex: 24,
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: widget.onOpenChats,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Image.asset(
-                              'assets/eva/nerv-vermilion-plate.jpg',
-                              fit: BoxFit.cover,
-                              filterQuality: FilterQuality.medium,
-                              gaplessPlayback: true,
-                              errorBuilder: (_, _, _) => ColoredBox(color: tokens.accentPrimary),
-                            ),
-                            if (widget.eva.effectiveEnableMotion)
-                              IgnorePointer(
-                                child: CustomPaint(painter: _VermilionSheenPainter(phase: phase)),
+                    flex: 25,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                      child: Pressable(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF8C1414).withValues(alpha: 0.28),
+                                blurRadius: 16,
+                                offset: const Offset(0, 6),
                               ),
-                            Positioned(
-                              left: 20,
-                              right: 20,
-                              bottom: 20,
-                              child: IgnorePointer(
-                                child: Container(height: 0.7, color: Colors.white.withValues(alpha: 0.22)),
-                              ),
-                            ),
-                            Positioned(
-                              left: 20,
-                              right: 20,
-                              top: 84,
-                              child: IgnorePointer(
-                                child: Container(height: 0.6, color: Colors.white.withValues(alpha: 0.14)),
-                              ),
-                            ),
-                            // Identical live Engine Sync + AGY Clash telemetry pills (tap -> Engine / Risk Guard!)
-                            Positioned(
-                              right: 16,
-                              top: 14,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
+                            ],
+                            border: Border.all(color: const Color(0xFFFFD8B0).withValues(alpha: 0.35), width: 1.0),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Material(
+                            color: tokens.accentPrimary,
+                            child: InkWell(
+                              onTap: widget.onOpenChats,
+                              splashColor: Colors.white.withValues(alpha: 0.16),
+                              child: Stack(
+                                fit: StackFit.expand,
                                 children: [
-                                  GestureDetector(
-                                    onTap: widget.onOpenEngine,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.24),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: Colors.white.withValues(alpha: 0.28), width: 0.7),
+                                  Image.asset(
+                                    'assets/eva/nerv-vermilion-plate.jpg',
+                                    fit: BoxFit.cover,
+                                    filterQuality: FilterQuality.medium,
+                                    gaplessPlayback: true,
+                                    errorBuilder: (_, _, _) => ColoredBox(color: tokens.accentPrimary),
+                                  ),
+                                  // Top crisp enamel rim + bottom tactile 3px press bevel
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    top: 0,
+                                    height: 1.4,
+                                    child: ColoredBox(color: Colors.white.withValues(alpha: 0.32)),
+                                  ),
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    height: 3.5,
+                                    child: ColoredBox(color: Colors.black.withValues(alpha: 0.24)),
+                                  ),
+                                  if (widget.eva.effectiveEnableMotion)
+                                    IgnorePointer(
+                                      child: CustomPaint(painter: EvaVermilionWaveSheenPainter(phase: phase)),
+                                    ),
+                                  // NERV L-shaped tactical corner brackets
+                                  IgnorePointer(
+                                    child: CustomPaint(
+                                      painter: EvaKeycapCornerPainter(
+                                        color: Colors.white.withValues(alpha: 0.42),
+                                        length: 9,
+                                        strokeWidth: 1.3,
                                       ),
-                                      child: Row(
+                                    ),
+                                  ),
+                                  // Identical live Engine Sync + AGY Guard telemetry pills
+                                  Positioned(
+                                    right: 14,
+                                    top: 12,
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        GestureDetector(
+                                          onTap: widget.onOpenEngine,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(alpha: 0.28),
+                                              borderRadius: BorderRadius.circular(6),
+                                              border: Border.all(
+                                                color: Colors.white.withValues(alpha: 0.32),
+                                                width: 0.75,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Container(
+                                                  width: 6,
+                                                  height: 6,
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    color: widget.connected
+                                                        ? const Color(0xFF4ADE80)
+                                                        : const Color(0xFFFBBF24),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 5),
+                                                Text(
+                                                  'SYNC ${syncVal.toStringAsFixed(1)}%',
+                                                  style: const TextStyle(
+                                                    fontFamily: 'JetBrainsMono',
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: Colors.white,
+                                                    fontFeatures: [FontFeature.tabularFigures()],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        GestureDetector(
+                                          onTap: widget.onOpenGuard,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(alpha: 0.22),
+                                              borderRadius: BorderRadius.circular(6),
+                                              border: Border.all(
+                                                color: Colors.white.withValues(alpha: 0.26),
+                                                width: 0.75,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              'AGY ${widget.runningAgy}/1 · GUARD',
+                                              style: TextStyle(
+                                                fontFamily: 'JetBrainsMono',
+                                                fontSize: 9.2,
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.white.withValues(alpha: 0.92),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  // Crisp tactile ENTER trigger pod at bottom-right
+                                  Positioned(
+                                    right: 14,
+                                    bottom: 14,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.18),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: Colors.white.withValues(alpha: 0.45),
+                                          width: 0.9,
+                                        ),
+                                      ),
+                                      child: const Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Container(
-                                            width: 6,
-                                            height: 6,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: widget.connected
-                                                  ? const Color(0xFF4ADE80)
-                                                  : const Color(0xFFFBBF24),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 5),
                                           Text(
-                                            'SYNC ${syncVal.toStringAsFixed(1)}%',
-                                            style: const TextStyle(
+                                            'ENTER',
+                                            style: TextStyle(
                                               fontFamily: 'JetBrainsMono',
                                               fontSize: 10,
-                                              fontWeight: FontWeight.w700,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 1.0,
                                               color: Colors.white,
-                                              fontFeatures: [FontFeature.tabularFigures()],
                                             ),
                                           ),
+                                          SizedBox(width: 4),
+                                          Icon(Icons.arrow_forward_rounded, size: 13.5, color: Colors.white),
                                         ],
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(height: 5),
-                                  GestureDetector(
-                                    onTap: widget.onOpenGuard,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.20),
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(color: Colors.white.withValues(alpha: 0.22), width: 0.7),
-                                      ),
-                                      child: Text(
-                                        'AGY ${widget.runningAgy}/1 · CLASH LOCK',
-                                        style: TextStyle(
-                                          fontFamily: 'JetBrainsMono',
-                                          fontSize: 9.2,
-                                          fontWeight: FontWeight.w600,
-                                          color: Colors.white.withValues(alpha: 0.90),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(18, 10, 118, 14),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            const Text(
+                                              '01',
+                                              style: TextStyle(
+                                                fontFamily: 'EvaMatisse',
+                                                fontSize: 64,
+                                                fontWeight: FontWeight.w900,
+                                                height: 1.02,
+                                                letterSpacing: -1.2,
+                                                color: Colors.white,
+                                                fontFeatures: [FontFeature.tabularFigures()],
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment: CrossAxisAlignment.end,
+                                              children: [
+                                                const Text(
+                                                  '終端對話',
+                                                  style: TextStyle(
+                                                    fontFamily: 'EvaMatisse',
+                                                    fontSize: 32,
+                                                    fontWeight: FontWeight.w900,
+                                                    height: 1.02,
+                                                    letterSpacing: 0.2,
+                                                    color: Colors.white,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 9),
+                                                Padding(
+                                                  padding: const EdgeInsets.only(bottom: 5),
+                                                  child: EvaHazardStripe(
+                                                    width: 24,
+                                                    height: 8.5,
+                                                    color: Colors.white.withValues(alpha: 0.42),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              widget.totalSingleChats > 0
+                                                  ? '與指揮系統進行對話 · 共 ${widget.totalSingleChats} 條單聊'
+                                                  : (widget.connected ? '與指揮系統進行對話' : '與指揮系統進行對話 · 核心待命中'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontFamily: 'EvaMatisse',
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.white.withValues(alpha: 0.94),
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ),
@@ -375,121 +521,52 @@ class _EvaNervArchiveLightHomeState extends State<EvaNervArchiveLightHome>
                                 ],
                               ),
                             ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        '01',
-                                        style: TextStyle(
-                                          fontFamily: 'EvaMatisse',
-                                          fontSize: 68,
-                                          fontWeight: FontWeight.w900,
-                                          height: 1.02,
-                                          letterSpacing: -1.2,
-                                          color: Colors.white,
-                                          fontFeatures: [FontFeature.tabularFigures()],
-                                        ),
-                                      ),
-                                      const SizedBox(height: 5),
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment: CrossAxisAlignment.end,
-                                        children: [
-                                          const Text(
-                                            '終端對話',
-                                            style: TextStyle(
-                                              fontFamily: 'EvaMatisse',
-                                              fontSize: 34,
-                                              fontWeight: FontWeight.w900,
-                                              height: 1.02,
-                                              letterSpacing: 0.2,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 9),
-                                          Padding(
-                                            padding: const EdgeInsets.only(bottom: 5),
-                                            child: EvaHazardStripe(
-                                              width: 26,
-                                              height: 9,
-                                              color: Colors.white.withValues(alpha: 0.34),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        widget.totalSingleChats > 0
-                                            ? '與指揮系統進行對話 · 共 ${widget.totalSingleChats} 條單聊'
-                                            : (widget.connected ? '與指揮系統進行對話' : '與指揮系統進行對話 · 核心待命中'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontFamily: 'EvaMatisse',
-                                          fontSize: 13.2,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.white.withValues(alpha: 0.92),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
                   ),
 
-                  // 3) Lower 19%: Identical Swiss 2-Column Split (`02 作戰核心` | `03 NERV 指揮部`)
+                  // 3) Lower 20%: Dual Tactile Ceramic Hardware Keys (`02 作戰核心` | `03 NERV 指揮部`)
                   Expanded(
-                    flex: 19,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: _LightArchiveCell(
-                            number: '02',
-                            title: '作戰核心',
-                            subtitle: '切換 DSH / Antigravity\n與獨立作戰空間 (${widget.coresCount} 路)',
-                            tokens: tokens,
-                            onTap: widget.onOpenCores,
+                    flex: 20,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: _LightArchiveCell(
+                              number: '02',
+                              title: '作戰核心',
+                              subtitle: '切換 DSH / Antigravity\n與獨立作戰空間 (${widget.coresCount} 路)',
+                              accent: tokens.accentPrimary,
+                              tokens: tokens,
+                              onTap: widget.onOpenCores,
+                            ),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          child: VerticalDivider(width: 1, thickness: 0.85, color: tokens.hairline),
-                        ),
-                        Expanded(
-                          child: _LightArchiveCell(
-                            number: '03',
-                            title: 'NERV 指揮部',
-                            subtitle: widget.hivePending > 0
-                                ? '${widget.hivePending} 項協作待拍板\n進入無界多模型蜂巢'
-                                : '多模型並行協作\n進入無界多模型蜂巢',
-                            badge: widget.hivePending,
-                            tokens: tokens,
-                            onTap: widget.onOpenHive,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _LightArchiveCell(
+                              number: '03',
+                              title: 'NERV 指揮部',
+                              subtitle: widget.hivePending > 0
+                                  ? '${widget.hivePending} 項協作待拍板\n進入無界多模型蜂巢'
+                                  : '多模型並行協作\n進入無界多模型蜂巢',
+                              accent: const Color(0xFFD97706),
+                              badge: widget.hivePending,
+                              tokens: tokens,
+                              onTap: widget.onOpenHive,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
 
-                  Divider(height: 1, thickness: 0.85, color: tokens.hairline),
-
-                  // 4) Flush Bottom Utility Rail
+                  // 4) Tactile Bottom Utility Rail
                   Padding(
-                    padding: EdgeInsets.fromLTRB(16, 10, 16, bottomPad > 0 ? bottomPad + 6 : 12),
+                    padding: EdgeInsets.fromLTRB(12, 2, 12, bottomPad > 0 ? bottomPad + 6 : 12),
                     child: EvaHomeMicroRail(
                       tokens: tokens,
                       showHazardPrefix: true,
@@ -513,104 +590,12 @@ class _EvaNervArchiveLightHomeState extends State<EvaNervArchiveLightHome>
   }
 }
 
-/// Delicate museum-grade rotating sacred-geometry golden halo + drifting light motes in upper sky.
-class _ArchiveKineticHaloPainter extends CustomPainter {
-  const _ArchiveKineticHaloPainter({required this.phase});
-
-  final double phase;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width * 0.50;
-    final cy = size.height * 0.44;
-    final rOuter = math.min(size.width, size.height) * 0.41;
-    final rot = phase * 2 * math.pi;
-
-    // Ultra-delicate rotating golden compass arc (zero clutter, zero face occlusion!)
-    final arcPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.9
-      ..color = const Color(0xFFD99A2B).withValues(alpha: 0.24);
-    for (int k = 0; k < 4; k++) {
-      final start = rot + k * (math.pi / 2);
-      canvas.drawArc(Rect.fromCircle(center: Offset(cx, cy), radius: rOuter), start, 0.52, false, arcPaint);
-    }
-
-    // Counter-rotating inner micro-tick ring
-    final tickPaint = Paint()
-      ..strokeWidth = 0.85
-      ..color = const Color(0xFFC87D1E).withValues(alpha: 0.18);
-    for (int i = 0; i < 24; i++) {
-      final a = -rot * 0.5 + (i / 24.0) * 2 * math.pi;
-      final r0 = rOuter - 7;
-      final r1 = rOuter - 2;
-      canvas.drawLine(
-        Offset(cx + r0 * math.cos(a), cy + r0 * math.sin(a)),
-        Offset(cx + r1 * math.cos(a), cy + r1 * math.sin(a)),
-        tickPaint,
-      );
-    }
-
-    // Softly rising luminous golden dust motes along the sky periphery
-    const seeds = [
-      (0.14, 0.20, 2.2),
-      (0.24, 0.72, 1.8),
-      (0.82, 0.35, 2.4),
-      (0.90, 0.68, 1.9),
-      (0.08, 0.54, 1.6),
-      (0.76, 0.14, 2.0),
-    ];
-    for (int i = 0; i < seeds.length; i++) {
-      final (sx, sy, rad) = seeds[i];
-      final yFrac = (sy - phase + 1.0) % 1.0;
-      final xOff = math.sin(phase * 2 * math.pi + i * 1.3) * 8.0;
-      final alpha = math.sin(yFrac * math.pi) * 0.55;
-      if (alpha <= 0.04) continue;
-      canvas.drawCircle(
-        Offset(sx * size.width + xOff, yFrac * size.height),
-        rad,
-        Paint()..color = const Color(0xFFFFF4D2).withValues(alpha: alpha),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _ArchiveKineticHaloPainter old) => old.phase != phase;
-}
-
-/// Subtle diagonal crimson-gold light sheen gliding across the vermilion `01` plate.
-class _VermilionSheenPainter extends CustomPainter {
-  const _VermilionSheenPainter({required this.phase});
-
-  final double phase;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final sweep = (phase * 1.45) % 1.0;
-    final x = -size.width * 0.35 + sweep * (size.width * 1.7);
-    final rect = Rect.fromLTWH(x - 65, 0, 130, size.height);
-    final paint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Colors.transparent,
-          const Color(0xFFFFE4B5).withValues(alpha: 0.13),
-          Colors.transparent,
-        ],
-      ).createShader(rect);
-    canvas.drawRect(rect, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _VermilionSheenPainter old) => old.phase != phase;
-}
-
 class _LightArchiveCell extends StatelessWidget {
   const _LightArchiveCell({
     required this.number,
     required this.title,
     required this.subtitle,
+    required this.accent,
     required this.tokens,
     required this.onTap,
     this.badge = 0,
@@ -619,152 +604,149 @@ class _LightArchiveCell extends StatelessWidget {
   final String number;
   final String title;
   final String subtitle;
+  final Color accent;
   final EvaThemeTokens tokens;
   final VoidCallback onTap;
   final int badge;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    number,
-                    style: TextStyle(
-                      fontFamily: 'EvaMatisse',
-                      fontSize: 52,
-                      fontWeight: FontWeight.w900,
-                      height: 1.02,
-                      letterSpacing: -0.8,
-                      color: tokens.textPrimary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+    return Pressable(
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFFFFFFF), Color(0xFFF6F2E8)],
+          ),
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: const Color(0xFF1A1C22).withValues(alpha: 0.16), width: 1.0),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF1A1C22).withValues(alpha: 0.08),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Tactile bottom press lip
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 3,
+                  child: ColoredBox(color: accent.withValues(alpha: 0.22)),
+                ),
+                // NERV L-shaped tactical corner brackets
+                IgnorePointer(
+                  child: CustomPaint(
+                    painter: EvaKeycapCornerPainter(
+                      color: accent.withValues(alpha: 0.42),
+                      length: 7,
+                      strokeWidth: 1.25,
                     ),
                   ),
-                  const Spacer(),
-                  if (badge > 0)
-                    Container(
-                      width: 21,
-                      height: 21,
-                      color: tokens.accentPrimary,
-                      alignment: Alignment.center,
-                      child: Text(
-                        badge > 9 ? '9+' : '$badge',
-                        style: const TextStyle(
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 3,
+                            height: 28,
+                            decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(2)),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            number,
+                            style: TextStyle(
+                              fontFamily: 'EvaMatisse',
+                              fontSize: 40,
+                              fontWeight: FontWeight.w900,
+                              height: 1.0,
+                              letterSpacing: -0.8,
+                              color: tokens.textPrimary,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const Spacer(),
+                          if (badge > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: tokens.accentPrimary,
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                badge > 9 ? '9+' : '$badge',
+                                style: const TextStyle(
+                                  fontFamily: 'JetBrainsMono',
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            )
+                          else
+                            Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: accent.withValues(alpha: 0.30), width: 0.8),
+                              ),
+                              child: Icon(Icons.chevron_right_rounded, size: 16, color: accent),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
                           fontFamily: 'EvaMatisse',
-                          fontSize: 13,
+                          fontSize: 19.5,
                           fontWeight: FontWeight.w900,
-                          color: Colors.white,
+                          letterSpacing: 0.2,
+                          color: tokens.textPrimary,
                         ),
                       ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 5),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: 'EvaMatisse',
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.2,
-                  color: tokens.textPrimary,
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.2,
+                          fontWeight: FontWeight.w500,
+                          height: 1.32,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                subtitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: 'EvaMatisse',
-                  fontSize: 12.6,
-                  fontWeight: FontWeight.w700,
-                  height: 1.4,
-                  color: tokens.textSecondary,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Shared clean bottom rail for both White Gallery and Dark Cockpit states (`記憶庫 · 風控守護 · 設置`).
-class EvaHomeMicroRail extends StatelessWidget {
-  const EvaHomeMicroRail({
-    super.key,
-    required this.tokens,
-    required this.onMemory,
-    required this.onGuard,
-    required this.onSettings,
-    this.showHazardPrefix = false,
-    this.showRedLeftBar = false,
-  });
-
-  final EvaThemeTokens tokens;
-  final VoidCallback onMemory;
-  final VoidCallback onGuard;
-  final VoidCallback onSettings;
-  final bool showHazardPrefix;
-  final bool showRedLeftBar;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget item(String label, VoidCallback onTap) => InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontFamily: 'EvaMatisse',
-            fontSize: 14.5,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.4,
-            color: tokens.textPrimary.withValues(alpha: 0.90),
-          ),
-        ),
-      ),
-    );
-
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (showHazardPrefix) ...[
-          EvaHazardStripe(width: 44, height: 9.5, color: tokens.accentPrimary),
-          const SizedBox(width: 10),
-        ] else if (showRedLeftBar) ...[
-          Container(width: 2.2, height: 14, color: tokens.accentPrimary),
-          const SizedBox(width: 16),
-        ],
-        item('記憶庫', onMemory),
-        Text(
-          showHazardPrefix ? '·' : '|',
-          style: TextStyle(color: tokens.textMuted, fontWeight: FontWeight.w700),
-        ),
-        item('風控守護', onGuard),
-        Text(
-          showHazardPrefix ? '·' : '|',
-          style: TextStyle(color: tokens.textMuted, fontWeight: FontWeight.w700),
-        ),
-        item('設置', onSettings),
-      ],
     );
   }
 }

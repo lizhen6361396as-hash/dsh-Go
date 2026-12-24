@@ -366,17 +366,12 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
               runSpacing: 6,
               children: [
                 FilterChip(
-                  label: const Text('专注阅读'),
-                  selected: eva.focusReading,
-                  onSelected: (_) => ctrl.toggleFocusReading(),
-                ),
-                FilterChip(
                   label: const Text('120Hz 动态效果'),
                   selected: eva.enableMotion,
                   onSelected: (v) => unawaited(ctrl.setEnableMotion(v)),
                 ),
                 FilterChip(
-                  label: const Text('显示背景图'),
+                  label: const Text('显示主页背景图'),
                   selected: eva.showScene,
                   onSelected: (v) => unawaited(ctrl.setShowScene(v)),
                 ),

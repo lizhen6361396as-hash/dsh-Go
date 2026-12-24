@@ -56,6 +56,7 @@ class AgentEmptyState extends ConsumerWidget {
     required this.opening,
     required this.onSuggestion,
     this.hero,
+    this.hideHeader = false,
   });
 
   final String backendId;
@@ -71,6 +72,9 @@ class AgentEmptyState extends ConsumerWidget {
 
   /// Optional custom hero widget (e.g. EVA character portrait in EVA mode).
   final Widget? hero;
+
+  /// When true, omits the top hero mark, title, and subtitle and places controls lower.
+  final bool hideHeader;
 
   static List<ChatSuggestion> suggestions(L10n l10n) => [
     ChatSuggestion(
@@ -176,12 +180,13 @@ class AgentEmptyState extends ConsumerWidget {
       ],
     );
     return Align(
-      alignment: const Alignment(0, -0.25),
+      alignment: hideHeader ? const Alignment(0, 0.42) : const Alignment(0, -0.25),
       child: SingleChildScrollView(
         child: ChatEmptyState(
           connected: !opening,
           starting: opening,
-          hero: hero ?? _HeroMark(id: backendId, label: label, size: compact ? 34 : 44),
+          hideHeader: hideHeader,
+          hero: hideHeader ? null : (hero ?? _HeroMark(id: backendId, label: label, size: compact ? 34 : 44)),
           title: label,
           subtitle: opening ? l10n.agentWelcomeStarting : agentIntro(l10n, backendId) ?? '',
           options: options,

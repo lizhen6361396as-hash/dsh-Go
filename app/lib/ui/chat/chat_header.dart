@@ -18,10 +18,10 @@ import '../../state/eva_ui_state.dart' show evaUiBuild, evaUiProvider;
 import '../../state/header_schedule_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
 import '../agents/header_agents.dart';
+import '../eva/eva_chat_bg_page.dart';
 import '../eva/eva_console_widgets.dart' show EvaHazardStripe;
 import '../eva/eva_liquid_glass.dart' show EvaCleanIconBtn;
 import '../eva/eva_theme.dart';
-import '../eva/eva_visuals.dart' show EvaFocusModeButton;
 import '../hive/hive_key.dart';
 import '../common/fluid_bits.dart';
 import '../common/progressive_blur.dart';
@@ -219,11 +219,10 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontFamily: 'EvaMatisse',
-                          fontSize: 17.5,
-                          fontWeight: FontWeight.w900,
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w700,
                           color: tokens.textPrimary,
-                          height: 1.15,
+                          height: 1.2,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -255,8 +254,16 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                 ),
               ),
               if (eva.isEva) ...[
-                const SizedBox(width: 4),
-                const EvaFocusModeButton(),
+                const SizedBox(width: 2),
+                EvaCleanIconBtn(
+                  icon: Icons.wallpaper_outlined,
+                  size: 19,
+                  color: tokens.textSecondary,
+                  tooltip: '对话背景设置',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const EvaChatBgPage()),
+                  ),
+                ),
               ],
               if (widget.trailing != null) ...[
                 const SizedBox(width: 4),

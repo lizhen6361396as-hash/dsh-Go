@@ -377,10 +377,12 @@ class _AntigravityRiskGuardPageState extends ConsumerState<AntigravityRiskGuardP
           title: '守门设置',
           children: [
             SettingsSwitchTile(
-              title: '启动/发送前强拦截（强制开启）',
-              subtitle: '未开 Clash 或未锁定「美国635 中继 AI」时，Antigravity 无法启动、恢复会话或发送',
-              value: true,
-              onChanged: null,
+              title: '强制锁定 Clash 节点（默认关闭）',
+              subtitle: (_guard['strictNetworkGuard'] == true)
+                  ? '已开启强拦截：未开启 Clash 或未命中目标节点时禁止启动与发送'
+                  : '当前为提醒模式：检测到代理或节点不对仅弹窗提示，点击确认即可继续',
+              value: _guard['strictNetworkGuard'] == true,
+              onChanged: _busy ? null : (v) => unawaited(_updateGuard(strict: v)),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),

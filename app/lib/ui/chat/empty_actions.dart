@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import '../../desktop/platform.dart';
 import '../../desktop/ui/desktop_bits.dart';
 import '../../l10n/l10n.dart';
+import '../../state/eva_ui_state.dart' show evaUiBuild;
 import '../common/fade_in.dart';
 import '../common/pressable.dart';
 import '../theme/app_icons.dart';
@@ -57,10 +58,18 @@ abstract final class EmptyActions {
   static TextStyle? labelStyle(BuildContext context) => Theme.of(context).textTheme.bodyMedium;
 }
 
-/// The quiet chip's fill: the filter capsules' unselected tone.
-Color quietChipFill(ThemeData theme) => theme.brightness == Brightness.dark
-    ? Colors.white.withValues(alpha: 0.07)
-    : theme.colorScheme.onSurface.withValues(alpha: 0.05);
+/// The quiet chip's fill: high-legibility frosted surface in EVA build over wallpapers,
+/// and the filter capsules' unselected tone in standard DSH builds.
+Color quietChipFill(ThemeData theme) {
+  if (evaUiBuild) {
+    return theme.brightness == Brightness.dark
+        ? const Color(0xDE141822)
+        : const Color(0xE8FCFAF5);
+  }
+  return theme.brightness == Brightness.dark
+      ? Colors.white.withValues(alpha: 0.07)
+      : theme.colorScheme.onSurface.withValues(alpha: 0.05);
+}
 
 /// Shared shell of both tiers: a stadium [Material] with an ink ripple and
 /// the 0.97 press, one row of content, [EmptyActions.height] tall.
@@ -202,7 +211,7 @@ class QuietChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
+    final muted = evaUiBuild ? theme.colorScheme.onSurface : theme.colorScheme.onSurfaceVariant;
     return _Pill(
       color: quietChipFill(theme),
       onTap: onTap,
@@ -278,10 +287,17 @@ abstract final class SuggestionCardMetrics {
   static const desktopBadge = 36.0;
 }
 
-/// The hairline around a quiet card: the same weight as the chips' fill.
-Color quietCardRim(ThemeData theme) => theme.brightness == Brightness.dark
-    ? Colors.white.withValues(alpha: 0.08)
-    : theme.colorScheme.onSurface.withValues(alpha: 0.06);
+/// The hairline around a quiet card: stronger edge definition over EVA wallpapers.
+Color quietCardRim(ThemeData theme) {
+  if (evaUiBuild) {
+    return theme.brightness == Brightness.dark
+        ? Colors.white.withValues(alpha: 0.14)
+        : const Color(0xFF1A1C22).withValues(alpha: 0.14);
+  }
+  return theme.brightness == Brightness.dark
+      ? Colors.white.withValues(alpha: 0.08)
+      : theme.colorScheme.onSurface.withValues(alpha: 0.06);
+}
 
 /// One suggestion: a tinted glyph badge at the start, and beside it a short
 /// title over one line of what it will do, in a low quiet card. The whole
@@ -419,7 +435,11 @@ class SuggestionCard extends StatelessWidget {
                             detail,
                             maxLines: detailMaxLines,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: evaUiBuild
+                                  ? theme.colorScheme.onSurface.withValues(alpha: 0.72)
+                                  : dsh.textTertiary,
+                            ),
                           ),
                         ],
                       ],
@@ -819,9 +839,27 @@ class _TipLineState extends State<TipLine> with WidgetsBindingObserver {
     final dsh = DshColors.of(context);
     final l10n = context.l10n;
     final tip = widget.tips[_index];
-    final style = DefaultTextStyle.of(context).style
-        .merge(theme.textTheme.bodySmall?.copyWith(color: dsh.textTertiary));
-    final content = Padding(
+    final style = DefaultTextStyle.of(context).style.merge(
+      theme.textTheme.bodySmall?.copyWith(
+        color: evaUiBuild ? theme.colorScheme.onSurface.withValues(alpha: 0.84) : dsh.textTertiary,
+        fontWeight: evaUiBuild ? FontWeight.w500 : null,
+      ),
+    );
+    final content = Container(
+      decoration: evaUiBuild
+          ? BoxDecoration(
+              color: theme.brightness == Brightness.dark
+                  ? const Color(0xCC12161F)
+                  : const Color(0xDCFCFAF5),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: theme.brightness == Brightness.dark
+                    ? Colors.white.withValues(alpha: 0.10)
+                    : const Color(0xFF1A1C22).withValues(alpha: 0.10),
+                width: 0.75,
+              ),
+            )
+          : null,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -924,11 +962,24 @@ class SetupItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dsh = DshColors.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
+    final isDark = theme.brightness == Brightness.dark;
+    final muted = evaUiBuild ? theme.colorScheme.onSurface : theme.colorScheme.onSurfaceVariant;
     final body = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: height),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Container(
+        decoration: evaUiBuild
+            ? BoxDecoration(
+                color: isDark ? const Color(0xDE141822) : const Color(0xE8FCFAF5),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.14)
+                      : const Color(0xFF1A1C22).withValues(alpha: 0.14),
+                  width: 0.8,
+                ),
+              )
+            : null,
+        padding: EdgeInsets.symmetric(horizontal: evaUiBuild ? 11 : 8, vertical: 4),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -939,11 +990,19 @@ class SetupItem extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(fontSize: 13, color: muted),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 13,
+                  color: muted,
+                  fontWeight: evaUiBuild ? FontWeight.w600 : null,
+                ),
               ),
             ),
             const SizedBox(width: 2),
-            Icon(AppIcons.expand, size: 14, color: dsh.textTertiary),
+            Icon(
+              AppIcons.expand,
+              size: 14,
+              color: evaUiBuild ? muted.withValues(alpha: 0.75) : dsh.textTertiary,
+            ),
           ],
         ),
       ),

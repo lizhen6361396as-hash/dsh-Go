@@ -141,14 +141,6 @@ class _EvaAppearanceSectionState extends ConsumerState<EvaAppearanceSection> {
                 selected: state.bgPreset,
                 onChanged: (preset) => unawaited(controller.setBgPreset(preset)),
               ),
-            if (state.isEva)
-              SettingsSwitchTile(
-                icon: Icons.chrome_reader_mode_outlined,
-                title: '专注阅读模式',
-                subtitle: '一键临时归零背景图片与动效，进入纯净护眼读代码/长文模式',
-                value: state.focusReading,
-                onChanged: controller.setFocusReading,
-              ),
           ],
         ),
         if (state.isEva) ...[

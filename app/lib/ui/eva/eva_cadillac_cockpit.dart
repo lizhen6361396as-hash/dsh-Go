@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../state/eva_ui_state.dart';
+import '../common/pressable.dart';
 import 'eva_cadillac_painters.dart';
 import 'eva_console_widgets.dart';
 import 'eva_nerv_home_light.dart';
+import 'eva_painters.dart' show EvaKeycapCornerPainter;
 import 'eva_theme.dart';
 import 'eva_visuals.dart';
 
@@ -502,62 +504,115 @@ class _CockpitActionKey extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return EvaOctagonalFrame(
-      chamfer: 10,
-      borderColor: const Color(0xFF4A5468),
-      fillColor: const Color(0xFF0D1119),
-      padding: const EdgeInsets.fromLTRB(10, 11, 14, 11),
-      onTap: onTap,
-      child: Row(
-        children: [
-          Container(
-            width: 3.5,
-            height: 40,
-            decoration: BoxDecoration(
-              color: bladeColor,
-              borderRadius: BorderRadius.circular(2),
-            ),
+    return Pressable(
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF1C2331), Color(0xFF101520)],
           ),
-          const SizedBox(width: 12),
-          Text(
-            number,
-            style: TextStyle(
-              fontFamily: 'EvaMatisse',
-              fontSize: 34,
-              fontWeight: FontWeight.w900,
-              height: 1.0,
-              color: numberColor,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: bladeColor.withValues(alpha: 0.45), width: 1.05),
+          boxShadow: [
+            BoxShadow(color: bladeColor.withValues(alpha: 0.16), blurRadius: 14, offset: const Offset(0, 4)),
+            BoxShadow(color: Colors.black.withValues(alpha: 0.55), blurRadius: 10, offset: const Offset(0, 4)),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            splashColor: bladeColor.withValues(alpha: 0.16),
+            child: Stack(
               children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'EvaMatisse',
-                    fontSize: 18.5,
-                    fontWeight: FontWeight.w900,
-                    color: Color(0xFFF6F4EE),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: 1.2,
+                  child: ColoredBox(color: Colors.white.withValues(alpha: 0.16)),
+                ),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: EvaKeycapCornerPainter(
+                        color: bladeColor.withValues(alpha: 0.55),
+                        length: 7.5,
+                        strokeWidth: 1.25,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11.6, color: Color(0xFF949EB2)),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 4,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: bladeColor,
+                          borderRadius: BorderRadius.circular(2),
+                          boxShadow: [BoxShadow(color: bladeColor.withValues(alpha: 0.65), blurRadius: 8)],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        number,
+                        style: TextStyle(
+                          fontFamily: 'EvaMatisse',
+                          fontSize: 34,
+                          fontWeight: FontWeight.w900,
+                          height: 1.0,
+                          color: numberColor,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontFamily: 'EvaMatisse',
+                                fontSize: 18.5,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFFF8F6F0),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11.6, color: Color(0xFFA7B1C6)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: bladeColor.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: bladeColor.withValues(alpha: 0.52), width: 0.9),
+                        ),
+                        child: Icon(Icons.chevron_right_rounded, size: 19, color: bladeColor),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          Icon(Icons.chevron_right_rounded, size: 22, color: bladeColor.withValues(alpha: 0.90)),
-        ],
+        ),
       ),
     );
   }
@@ -584,73 +639,132 @@ class _CockpitCompactSplitKey extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return EvaOctagonalFrame(
-      chamfer: 9,
-      borderColor: const Color(0xFF4A5468),
-      fillColor: const Color(0xFF0D1119),
-      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 3,
-                height: 18,
-                decoration: BoxDecoration(color: bladeColor, borderRadius: BorderRadius.circular(2)),
-              ),
-              const SizedBox(width: 7),
-              Text(
-                number,
-                style: TextStyle(
-                  fontFamily: 'EvaMatisse',
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  height: 1.0,
-                  color: numberColor,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+    return Pressable(
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF1A212E), Color(0xFF0F141E)],
+          ),
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: bladeColor.withValues(alpha: 0.40), width: 1.0),
+          boxShadow: [
+            BoxShadow(color: bladeColor.withValues(alpha: 0.12), blurRadius: 10, offset: const Offset(0, 3)),
+            BoxShadow(color: Colors.black.withValues(alpha: 0.50), blurRadius: 8, offset: const Offset(0, 3)),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            splashColor: bladeColor.withValues(alpha: 0.14),
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: 1.1,
+                  child: ColoredBox(color: Colors.white.withValues(alpha: 0.14)),
                 ),
-              ),
-              const Spacer(),
-              if (badge > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
-                  decoration: BoxDecoration(color: const Color(0xFFE82E26), borderRadius: BorderRadius.circular(4)),
-                  child: Text(
-                    badge > 9 ? '9+' : '$badge',
-                    style: const TextStyle(
-                      fontFamily: 'JetBrainsMono',
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: EvaKeycapCornerPainter(
+                        color: bladeColor.withValues(alpha: 0.48),
+                        length: 6.5,
+                        strokeWidth: 1.15,
+                      ),
                     ),
                   ),
-                )
-              else
-                Icon(Icons.chevron_right_rounded, size: 17, color: bladeColor.withValues(alpha: 0.85)),
-            ],
-          ),
-          const SizedBox(height: 5),
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontFamily: 'EvaMatisse',
-              fontSize: 15.8,
-              fontWeight: FontWeight.w900,
-              color: Color(0xFFF6F4EE),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(11, 10, 10, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 3.5,
+                            height: 18,
+                            decoration: BoxDecoration(
+                              color: bladeColor,
+                              borderRadius: BorderRadius.circular(2),
+                              boxShadow: [BoxShadow(color: bladeColor.withValues(alpha: 0.60), blurRadius: 6)],
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            number,
+                            style: TextStyle(
+                              fontFamily: 'EvaMatisse',
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                              height: 1.0,
+                              color: numberColor,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const Spacer(),
+                          if (badge > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE82E26),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                badge > 9 ? '9+' : '$badge',
+                                style: const TextStyle(
+                                  fontFamily: 'JetBrainsMono',
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            )
+                          else
+                            Container(
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                color: bladeColor.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: bladeColor.withValues(alpha: 0.44), width: 0.8),
+                              ),
+                              child: Icon(Icons.chevron_right_rounded, size: 15, color: bladeColor),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'EvaMatisse',
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: Color(0xFFF8F6F0),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 10.8, color: Color(0xFFA7B1C6)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 10.6, color: Color(0xFF949EB2)),
-          ),
-        ],
+        ),
       ),
     );
   }

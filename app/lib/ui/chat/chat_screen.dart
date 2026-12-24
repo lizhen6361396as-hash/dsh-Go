@@ -1868,7 +1868,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final diffAdded = sessionChanges.fold(0, (s, f) => s + f.added);
     final diffRemoved = sessionChanges.fold(0, (s, f) => s + f.removed);
     final hasCustomWallpaper =
-        evaState != null && evaState.effectiveShowScene && ref.watch(customWallpaperProvider.select((w) => w.value?.on ?? false));
+        !evaUiBuild && evaState != null && evaState.effectiveShowScene && ref.watch(customWallpaperProvider.select((w) => w.value?.on ?? false));
 
     // 只盯顶栏 / 输入条需要的几个字段:流式增量不重建整页。
     final chat = sessionId == null
@@ -2175,7 +2175,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     final headerHeight = ChatChrome.headerHeightOf(context, typing: typing);
 
     Widget backdrop(Widget child) {
-      final showEvaScene = evaState != null && evaState.effectiveShowScene && !hasCustomWallpaper;
+      final useEvaBackdrop = evaUiBuild && evaState != null && evaState.isEva;
+      final showEvaScene = useEvaBackdrop || (evaState != null && evaState.effectiveShowChatBg && !hasCustomWallpaper);
       // Place EvaSceneBackdrop INSIDE WallpaperBackdrop (above AppBackdrop's opaque gradient
       // and below Scaffold(backgroundColor: Colors.transparent)) so the EVA scene actually shows,
       // while Standard mode, high contrast, and custom wallpapers yield 100% cleanly.
@@ -2194,7 +2195,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
               ],
             )
           : child;
-      final framed = widget.backdrop ? WallpaperBackdrop(child: sceneChild) : sceneChild;
+      final framed = widget.backdrop && !useEvaBackdrop ? WallpaperBackdrop(child: sceneChild) : sceneChild;
       return _toTop == null ? framed : PrimaryScrollController(controller: _toTop, child: framed);
     }
 
@@ -2220,7 +2221,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                     ? Padding(
                         padding: EdgeInsets.only(top: headerHeight, bottom: ChatLayout.overlap),
                         child: Align(
-                          alignment: const Alignment(0, -0.25),
+                          alignment: evaUiBuild ? const Alignment(0, 0.42) : const Alignment(0, -0.25),
                           child: SingleChildScrollView(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
@@ -2229,15 +2230,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                 // own (a remote host has its own errors).
                                 if (failureCard) const EngineFailureCard(padding: EdgeInsets.fromLTRB(16, 0, 16, 20)),
                                 ChatEmptyState(
-                                  hero: evaState != null && evaState.effectiveShowPortrait
-                                      ? EvaWelcomeHero(state: evaState)
-                                      : null,
-                                  title: evaTokens != null && connected && !starting && !tidying && idle == null
-                                      ? evaTokens.emptyGreeting
-                                      : null,
-                                  subtitle: evaTokens != null && connected && !starting && !tidying && idle == null
-                                      ? evaTokens.emptySubtitle
-                                      : null,
+                                  hideHeader: evaUiBuild,
+                                  hero: null,
+                                  title: null,
+                                  subtitle: null,
                                   connected: connected,
                                   suggestions: ref.watch(settingsProvider.select((s) => s.chatSuggestions))
                                       ? defaultSuggestions
@@ -2476,10 +2472,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                                 children: [
                                   if (evaMood != null) ...[
                                     EvaRunStatusChip(state: evaState, mood: evaMood),
-                                    const SizedBox(width: 8),
-                                  ],
-                                  if (sessionId != null && !idleBlank) ...[
-                                    const EvaFocusModeButton(),
                                     const SizedBox(width: 8),
                                   ],
                                   if (sessionId != null && contextFraction != null && evaTokens != null) ...[

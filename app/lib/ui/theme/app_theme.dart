@@ -257,19 +257,9 @@ ThemeData _build(
     glyphLocale,
   ).apply(bodyColor: scheme.onSurface, displayColor: scheme.onSurface);
   final packTextTheme = applyThemePackTypography(baseTextTheme, themePack, loadedFonts);
-  // EVA Agent build: apply authentic fat-stem Matisse-EB (`EvaMatisse`) ONLY to display & page-header
-  // headlines (`display*`, `headline*`). All list rows, buttons, tabs, settings labels, and long-form
-  // messages stay on clean native Simplified sans-serif for crisp modern readability.
-  final textTheme = evaTokens == null
-      ? packTextTheme
-      : packTextTheme.copyWith(
-          displayLarge: packTextTheme.displayLarge?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
-          displayMedium: packTextTheme.displayMedium?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
-          displaySmall: packTextTheme.displaySmall?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
-          headlineLarge: packTextTheme.headlineLarge?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
-          headlineMedium: packTextTheme.headlineMedium?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
-          headlineSmall: packTextTheme.headlineSmall?.copyWith(fontFamily: 'EvaMatisse', fontWeight: FontWeight.w900),
-        );
+  // Keep global textTheme on clean native Simplified sans-serif for crisp readability across chat,
+  // dialogs, cards, and settings. Only the Home screen and top page titles opt into `EvaMatisse`.
+  final textTheme = packTextTheme;
   final themeStyle = buildDshThemeStyle(themePack, scheme.brightness, loadedFonts);
   final rSm = evaTokens != null ? 8.0 : (themePack == null ? AppShape.sm : themeStyle.scaleRadius(AppShape.sm));
   final rMd = evaTokens != null ? 14.0 : (themePack == null ? AppShape.md : themeStyle.scaleRadius(AppShape.md));

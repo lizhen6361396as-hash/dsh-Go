@@ -5,6 +5,8 @@ import '../../feel/feel.dart';
 import '../../state/eva_ui_state.dart';
 import '../../state/hive_state.dart';
 import '../../state/session_attention_state.dart';
+import '../common/pressable.dart';
+import 'eva_console_widgets.dart' show EvaHazardStripe;
 import 'eva_theme.dart';
 
 /// Compact 2-Tab bottom bar (`01 对话` / `02 指挥部`) for EVA mode fallback shells.
@@ -137,6 +139,96 @@ class _TabItem extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Shared tactile bottom utility rail for both White Gallery and Dark Cockpit states (`記憶庫 · 風控守護 · 設置`).
+class EvaHomeMicroRail extends StatelessWidget {
+  const EvaHomeMicroRail({
+    super.key,
+    required this.tokens,
+    required this.onMemory,
+    required this.onGuard,
+    required this.onSettings,
+    this.showHazardPrefix = false,
+    this.showRedLeftBar = false,
+  });
+
+  final EvaThemeTokens tokens;
+  final VoidCallback onMemory;
+  final VoidCallback onGuard;
+  final VoidCallback onSettings;
+  final bool showHazardPrefix;
+  final bool showRedLeftBar;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = tokens.isDark;
+    Widget item(IconData icon, String label, VoidCallback onTap) => Expanded(
+      child: Pressable(
+        child: Material(
+          color: isDark ? const Color(0xFF131823) : const Color(0xFFFAF7F0),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.14)
+                  : const Color(0xFF1A1C22).withValues(alpha: 0.14),
+              width: 0.85,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 13.5, color: tokens.accentPrimary),
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'EvaMatisse',
+                        fontSize: 13.2,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.3,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return Row(
+      children: [
+        if (showHazardPrefix) ...[
+          EvaHazardStripe(width: 24, height: 9, color: tokens.accentPrimary),
+          const SizedBox(width: 8),
+        ] else if (showRedLeftBar) ...[
+          Container(
+            width: 3,
+            height: 18,
+            decoration: BoxDecoration(color: tokens.accentPrimary, borderRadius: BorderRadius.circular(2)),
+          ),
+          const SizedBox(width: 8),
+        ],
+        item(Icons.psychology_alt_outlined, '記憶庫', onMemory),
+        const SizedBox(width: 7),
+        item(Icons.shield_outlined, '風控守護', onGuard),
+        const SizedBox(width: 7),
+        item(Icons.tune_rounded, '設置', onSettings),
+      ],
     );
   }
 }

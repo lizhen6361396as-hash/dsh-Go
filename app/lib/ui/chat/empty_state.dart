@@ -196,6 +196,7 @@ class ChatEmptyState extends StatelessWidget {
     this.hero,
     this.title,
     this.subtitle,
+    this.hideHeader = false,
   });
 
   final bool connected;
@@ -244,6 +245,10 @@ class ChatEmptyState extends StatelessWidget {
   /// In place of the subtitle in every state, shown even where the theme
   /// hides the connected one; empty shows none.
   final String? subtitle;
+
+  /// When true, omits the top hero badge, greeting headline, and subtitle so
+  /// a custom chat wallpaper stays completely unobstructed.
+  final bool hideHeader;
 
   /// 测试注入;默认取当前时间。
   final DateTime? now;
@@ -355,62 +360,86 @@ class ChatEmptyState extends StatelessWidget {
               // so the still whale tail fades while the pet is drawn. Its
               // room stays, so nothing moves when the pet comes and goes.
               // A page's own head stands where the whale tail does.
-              if (hero case final hero?)
-                enter(
-                  Padding(
-                    padding: EdgeInsets.only(bottom: compact ? 8 : 12),
-                    child: onLine(Align(alignment: blockAlign, child: hero)),
-                  ),
-                )
-              else if (emptySpec.heroStyle != ThemeHeroStyle.hidden)
-                enter(
-                  Consumer(
-                    builder: (context, ref, child) => AnimatedOpacity(
-                      opacity: ref.watch(petTakesWhaleProvider) ? 0 : 1,
-                      duration: AppMotion.of(context, AppMotion.standard),
-                      curve: AppMotion.std,
-                      child: child,
+              if (!hideHeader) ...[
+                if (hero case final hero?)
+                  enter(
+                    Padding(
+                      padding: EdgeInsets.only(bottom: compact ? 8 : 12),
+                      child: onLine(Align(alignment: blockAlign, child: hero)),
                     ),
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        bottom: compact
-                            ? 8
-                            : switch (emptySpec.heroStyle) {
-                                ThemeHeroStyle.badge || ThemeHeroStyle.seal => 18,
-                                _ => 12,
-                              },
+                  )
+                else if (emptySpec.heroStyle != ThemeHeroStyle.hidden)
+                  enter(
+                    Consumer(
+                      builder: (context, ref, child) => AnimatedOpacity(
+                        opacity: ref.watch(petTakesWhaleProvider) ? 0 : 1,
+                        duration: AppMotion.of(context, AppMotion.standard),
+                        curve: AppMotion.std,
+                        child: child,
                       ),
-                      child: onLine(
-                        Align(
-                          alignment: blockAlign,
-                          child: _buildHero(context, theme, themeStyle, emptySpec, compact: compact),
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom: compact
+                              ? 8
+                              : switch (emptySpec.heroStyle) {
+                                  ThemeHeroStyle.badge || ThemeHeroStyle.seal => 18,
+                                  _ => 12,
+                                },
+                        ),
+                        child: onLine(
+                          Align(
+                            alignment: blockAlign,
+                            child: _buildHero(context, theme, themeStyle, emptySpec, compact: compact),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              enter(
-                onLine(
-                  Text(
-                    title ?? themeStyle.localized(emptySpec.greeting) ?? greetingFor(now ?? chatClock()),
-                    textAlign: textAlign,
-                    style: greetingStyle,
-                  ),
-                ),
-              ),
-              if (subtitle.isNotEmpty && (emptySpec.showConnectedSubtitle || !connected || this.subtitle != null)) ...[
-                const SizedBox(height: 4),
                 enter(
                   onLine(
-                    AnimatedSwitcher(
-                      duration: AppMotion.of(context, AppMotion.quick),
-                      // The switcher centres its child by default, whatever the text's own alignment.
-                      layoutBuilder: editorial ? _startAligned : AnimatedSwitcher.defaultLayoutBuilder,
+                    Text(
+                      title ?? themeStyle.localized(emptySpec.greeting) ?? greetingFor(now ?? chatClock()),
+                      textAlign: textAlign,
+                      style: greetingStyle,
+                    ),
+                  ),
+                ),
+                if (subtitle.isNotEmpty && (emptySpec.showConnectedSubtitle || !connected || this.subtitle != null)) ...[
+                  const SizedBox(height: 4),
+                  enter(
+                    onLine(
+                      AnimatedSwitcher(
+                        duration: AppMotion.of(context, AppMotion.quick),
+                        // The switcher centres its child by default, whatever the text's own alignment.
+                        layoutBuilder: editorial ? _startAligned : AnimatedSwitcher.defaultLayoutBuilder,
+                        child: Text(
+                          subtitle,
+                          key: ValueKey(subtitle),
+                          textAlign: textAlign,
+                          style: theme.textTheme.bodyLarge?.copyWith(color: dsh.textTertiary),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ] else if (!connected && subtitle.isNotEmpty) ...[
+                enter(
+                  onLine(
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: theme.brightness == Brightness.dark
+                            ? const Color(0xE0141923)
+                            : const Color(0xEBFCFAF5),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                       child: Text(
                         subtitle,
-                        key: ValueKey(subtitle),
                         textAlign: textAlign,
-                        style: theme.textTheme.bodyLarge?.copyWith(color: dsh.textTertiary),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),

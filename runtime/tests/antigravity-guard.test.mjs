@@ -225,21 +225,22 @@ test('saveGuard replaces the file via temp file + rename instead of writing in p
   assert.deepEqual(readdirSync(dir), ['antigravity-guard.json']);
 });
 
-test('guard settings default to 1, force the strict network gate, and cap manual chat at 2', async t => {
+test('guard settings default to 1, soft network reminder by default, and cap manual chat at 2', async t => {
   const { mod } = await guardFixture(t, 'settings-hard');
   assert.equal(mod.guardSettings().maxConcurrentAgy, 1);
   assert.equal(mod.guardSettings().maxHiveConcurrentAgy, 1);
-  const forced = mod.updateGuardSettings({ strictNetworkGuard: false, maxConcurrentAgy: 99 });
-  assert.equal(forced.strictNetworkGuard, true);
-  assert.equal(forced.maxConcurrentAgy, 1);
+  assert.equal(mod.guardSettings().strictNetworkGuard, false);
+  const optedIn = mod.updateGuardSettings({ strictNetworkGuard: true, maxConcurrentAgy: 99 });
+  assert.equal(optedIn.strictNetworkGuard, true);
+  assert.equal(optedIn.maxConcurrentAgy, 1);
   assert.equal(mod.guardSettings().strictNetworkGuard, true);
-  assert.equal(mod.guardSettings().maxConcurrentAgy, 1);
+  assert.equal(mod.updateGuardSettings({ strictNetworkGuard: false }).strictNetworkGuard, false);
   assert.equal(mod.updateGuardSettings({ maxConcurrentAgy: 0 }).maxConcurrentAgy, 1);
   assert.equal(mod.updateGuardSettings({ maxConcurrentAgy: 2 }).maxConcurrentAgy, 2);
   assert.equal(mod.updateGuardSettings({ maxConcurrentAgy: 3 }).maxConcurrentAgy, 2);
 });
 
-test('enforceAgyNetworkGate blocks start when Clash is down or the node drifts', async t => {
+test('enforceAgyNetworkGate stays non-blocking by default and blocks when strictNetworkGuard is enabled', async t => {
   const { mod } = await guardFixture(t, 'start-gate');
   let mode = 'down';
   stubFetch(t, () => {
@@ -255,9 +256,13 @@ test('enforceAgyNetworkGate blocks start when Clash is down or the node drifts',
       '🔰国外流量': { now: EXPECTED_NODE },
     } });
   });
+  // Default reminder mode does not hard-block startup.
+  assert.equal((await mod.enforceAgyNetworkGate()).allowed, true);
+  // Opting into strictNetworkGuard enforces blocking when Clash is down or drifted.
+  mod.updateGuardSettings({ strictNetworkGuard: true });
   const down = await mod.enforceAgyNetworkGate();
   assert.equal(down.allowed, false);
-  assert.match(down.error, /禁止启动与使用/);
+  assert.match(down.error, /风控拦截/);
   mode = 'wrong';
   const drift = await mod.enforceAgyNetworkGate();
   assert.equal(drift.allowed, false);
@@ -267,7 +272,7 @@ test('enforceAgyNetworkGate blocks start when Clash is down or the node drifts',
   assert.equal(allowed.allowed, true);
 });
 
-test('enforceAgySend enforces default 1-way, manual 2-way cap, hive 1-way hard lock, and live Clash check', async t => {
+test('enforceAgySend enforces default 1-way, manual 2-way cap, hive 1-way hard lock, and optional strict Clash check', async t => {
   const { mod } = await guardFixture(t, 'send-gate');
   let mode = 'ok';
   stubFetch(t, () => {
@@ -297,6 +302,13 @@ test('enforceAgySend enforces default 1-way, manual 2-way cap, hive 1-way hard l
   const hiveSingle = await mod.enforceAgySend({ key: 'acp:agy/h', runningOthers: 0, isHive: true, hasPrompt: true });
   assert.equal(hiveSingle.allowed, true);
 
+  // Default reminder mode lets send pass when Clash is unreachable (UI handles confirmation popup).
+  mode = 'down';
+  const softAllowed = await mod.enforceAgySend({ key: 'acp:agy/a', runningOthers: 0, hasPrompt: true, bypassCache: true });
+  assert.equal(softAllowed.allowed, true);
+
+  // Opt-in strictNetworkGuard blocks send when Clash is down.
+  mod.updateGuardSettings({ strictNetworkGuard: true });
   const noPrompt = await mod.enforceAgySend({ key: 'acp:agy/a', runningOthers: 3, hasPrompt: false });
   assert.equal(noPrompt.allowed, true);
   mode = 'down';

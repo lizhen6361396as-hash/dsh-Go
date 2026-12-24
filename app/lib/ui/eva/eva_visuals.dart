@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -136,9 +137,22 @@ ImageProvider evaAvatarImageProvider(EvaUiState state) {
   return ResizeImage(const AssetImage(_duoAvatarAsset), width: 192);
 }
 
-/// Full-bleed paired Light/Dark EVA scene behind the chat.
-/// Automatically switches between crisp Light-mode art and Obsidian Dark-mode art
-/// when the Android system theme changes, while guaranteeing >= 10:1 reading contrast.
+/// Builds a brightness ColorFilter matrix for chat wallpaper tuning (`brightness`: 0.30..1.40).
+ColorFilter evaBrightnessFilter(double brightness) {
+  final b = brightness.clamp(0.30, 1.40);
+  // > 1.0 adds gentle lift in addition to gain so highlights open up smoothly without clipping harshly.
+  final lift = b > 1.0 ? (b - 1.0) * 36.0 : 0.0;
+  return ColorFilter.matrix(<double>[
+    b, 0, 0, 0, lift,
+    0, b, 0, 0, lift,
+    0, 0, b, 0, lift,
+    0, 0, 0, 1, 0,
+  ]);
+}
+
+/// Full-bleed paired Light/Dark EVA scene behind the chat (DSH + Antigravity + all external agents).
+/// Honors independent chat wallpaper photo/preset, visibility, brightness, and Gaussian blur,
+/// and ALWAYS paints the solid EVA canvas underneath so external agent screens never fall through to black.
 class EvaSceneBackdrop extends ConsumerWidget {
   const EvaSceneBackdrop({super.key, required this.state, required this.isDark, this.dimmed = false});
 
@@ -149,63 +163,69 @@ class EvaSceneBackdrop extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
-    if (!evaUiBuild || !state.effectiveShowChatBg || highContrast) return const SizedBox.shrink();
-    final lightweight = ref.watch(performanceDefaultsProvider.select((p) => p.lightweight));
     final pack = state.activePack;
     final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark, pack: pack);
-    final chatBgImg = evaChatBackgroundImageProvider(state, isDark: isDark, cacheWidth: 720);
-    if (chatBgImg == null) return const SizedBox.shrink();
+    if (!evaUiBuild) return const SizedBox.shrink();
+    if (!state.effectiveShowChatBg || highContrast) {
+      return ExcludeSemantics(
+        child: IgnorePointer(child: ColoredBox(color: tokens.canvasBg)),
+      );
+    }
+    final chatBgImg = evaChatBackgroundImageProvider(state, isDark: isDark, cacheWidth: 1080);
+    if (chatBgImg == null) {
+      return ExcludeSemantics(
+        child: IgnorePointer(child: ColoredBox(color: tokens.canvasBg)),
+      );
+    }
     final userWp = state.chatBgOpacity.clamp(0.15, 1.0);
-    // Eye-care contrast law: maintain crisp ultra-clean reading veil once messages arrive.
+    final blur = state.chatBgBlur.clamp(0.0, 24.0);
+    final brightness = state.chatBgBrightness.clamp(0.30, 1.40);
+    // Keep wallpaper clearly visible so replacements & brightness/blur edits show immediately,
+    // while keeping a gentle readability veil once messages arrive.
     final veil = dimmed
-        ? (isDark ? (0.62 + (1.0 - userWp) * 0.28) : (0.64 + (1.0 - userWp) * 0.28)).clamp(0.54, 0.92)
-        : (isDark ? (0.34 + (1.0 - userWp) * 0.30) : (0.28 + (1.0 - userWp) * 0.30)).clamp(0.24, 0.85);
-    final wpOpacity = dimmed ? (userWp * (isDark ? 0.56 : 0.48)).clamp(0.12, 0.72) : (userWp * 0.88).clamp(0.22, 0.92);
+        ? ((1.0 - userWp) * 0.62 + (isDark ? 0.22 : 0.18)).clamp(0.12, 0.84)
+        : ((1.0 - userWp) * 0.50 + (isDark ? 0.10 : 0.06)).clamp(0.04, 0.72);
+    final wpOpacity = (userWp * (dimmed ? 0.90 : 1.0)).clamp(0.18, 1.0);
+
+    Widget art = Image(
+      image: chatBgImg,
+      fit: BoxFit.cover,
+      alignment: const Alignment(0, -0.18),
+      filterQuality: FilterQuality.medium,
+      gaplessPlayback: true,
+      errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+    );
+    if ((brightness - 1.0).abs() > 0.01) {
+      art = ColorFiltered(colorFilter: evaBrightnessFilter(brightness), child: art);
+    }
+    if (blur > 0.1) {
+      art = ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.clamp),
+        child: art,
+      );
+    }
 
     return ExcludeSemantics(
       child: IgnorePointer(
         child: RepaintBoundary(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [tokens.sceneTop, tokens.sceneMid, tokens.sceneBottom],
-                  ),
-                ),
-              ),
-              if (!lightweight)
+          child: ColoredBox(
+            color: tokens.canvasBg,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
                 AnimatedOpacity(
-                  duration: const Duration(milliseconds: 300),
+                  duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
                   opacity: wpOpacity,
-                  child: Image(
-                    image: chatBgImg,
-                    fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.18),
-                    filterQuality: FilterQuality.low,
-                    gaplessPlayback: true,
-                    errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-                  ),
+                  child: art,
                 ),
-              if (!lightweight)
-                CustomPaint(
-                  painter: EvaSceneAtmospherePainter(
-                    character: tokens.character,
-                    isDark: isDark,
-                    primary: tokens.accentPrimary,
-                    secondary: tokens.accentSecondary,
-                  ),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  color: tokens.canvasBg.withValues(alpha: veil),
                 ),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeOutCubic,
-                color: tokens.canvasBg.withValues(alpha: veil),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -419,61 +439,12 @@ class EvaRunStatusChip extends StatelessWidget {
   }
 }
 
-/// One-tap Focus Reading toggle chip: instantly zeros wallpaper & motion for pure reading.
-class EvaFocusModeButton extends ConsumerWidget {
+/// Focus Reading mode removed by user preference; kept as a zero-size stub for API stability.
+class EvaFocusModeButton extends StatelessWidget {
   const EvaFocusModeButton({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!evaUiBuild) return const SizedBox.shrink();
-    final state = ref.watch(evaUiProvider);
-    if (!state.isEva) return const SizedBox.shrink();
-    final active = state.focusReading;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final tokens = EvaThemeTokens.resolve(state.character, isDark: isDark, pack: state.activePack);
-    return Semantics(
-      button: true,
-      toggled: active,
-      label: active ? '退出专注阅读模式' : '开启专注阅读模式',
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: () => ref.read(evaUiProvider.notifier).toggleFocusReading(),
-          borderRadius: BorderRadius.circular(5),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
-            decoration: BoxDecoration(
-              color: active ? tokens.accentPrimary.withValues(alpha: isDark ? 0.22 : 0.12) : tokens.surface,
-              borderRadius: BorderRadius.circular(5),
-              border: Border.all(
-                color: active ? tokens.accentPrimary : tokens.hairline,
-                width: active ? 1.0 : 0.75,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  active ? Icons.chrome_reader_mode_rounded : Icons.chrome_reader_mode_outlined,
-                  size: 13.5,
-                  color: active ? tokens.accentPrimary : tokens.textSecondary,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  active ? '专注中' : '专注阅读',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                    color: active ? tokens.accentPrimary : tokens.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 class EvaModeBadge extends StatelessWidget {
