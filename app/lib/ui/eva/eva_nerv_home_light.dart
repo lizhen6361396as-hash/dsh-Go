@@ -5,14 +5,15 @@ import 'eva_console_widgets.dart';
 import 'eva_theme.dart';
 import 'eva_visuals.dart';
 
-/// Light Mode: `NERV ARCHIVE` Museum-Editorial Full-Viewport Home matching
-/// `eva-true-nerv-design-system.jpg` middle phone millimeter for millimeter:
-/// - Upper ~50%: Full uncropped canon-plugsuit gold-sun artwork with pure `#F6F5F0` top margin
-///   so Asuka & Rei's heads stay 100% clear of status bar / Dynamic Island, balanced by
-///   `NERV // ARCHIVE ////` (top-left) and the crimson `NERV` leaf seal (top-right, opens Drawer).
-/// - Middle ~24%: Textured vermilion `01 终端对话` poster block with real `EvaMatisse` Black CJK Serif.
-/// - Lower ~21%: Pure typographic Swiss hairline 2-column `02 作战核心 | 03 NERV 指挥部` with `EvaMatisse`.
-/// - Footer 42dp: Flush `//// 记忆库 · 风控守护 · 设置` rail — ZERO dead bottom whitespace.
+/// Light Mode: `NERV // ARCHIVE` Museum-Editorial Full-Viewport Home matching
+/// `_ref_phone2_zoom.jpg` pixel for pixel:
+/// - NO redundant bottom tab bar (ends cleanly at `//// 记忆库 · 风控守护 · 设置`).
+/// - Warm museum linen `#F1EEE5` throughout.
+/// - Upper 53%: Zero-clip hero banner + tight condensed `NERV // ARCHIVE ////` + large crimson `NERV` seal.
+/// - Middle 23%: Real Velon 2K archival vermilion paper plate (`nerv-vermilion-plate.jpg`) + giant
+///   condensed `EvaMatisse` `01` + heavy modern condensed `终端对话`.
+/// - Lower 19%: Pure Swiss hairline 2-column with floating center rule + `02 作战核心` | `03 NERV 指挥部 [2]`.
+/// - Footer: `//// 记忆库 · 风控守护 · 设置` flush above Android gesture bar.
 class EvaNervArchiveLightHome extends StatelessWidget {
   const EvaNervArchiveLightHome({
     super.key,
@@ -54,6 +55,7 @@ class EvaNervArchiveLightHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final topPad = MediaQuery.paddingOf(context).top;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
     final (heroImg, heroAlign) = evaHeroBannerProvider(eva, isDark: false, cacheWidth: 1080);
 
     return ColoredBox(
@@ -64,9 +66,9 @@ class EvaNervArchiveLightHome extends StatelessWidget {
           final body = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 1) Upper ~50%: Full-Bleed Uncropped Gallery Hero + Top-Right NERV Leaf Emblem
+              // 1) Upper 53%: Full-Bleed Uncropped Gallery Hero + Top-Right NERV Leaf Emblem
               Expanded(
-                flex: 50,
+                flex: 53,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -81,12 +83,12 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                     else
                       ColoredBox(color: tokens.canvasBg),
 
-                    // Gentle archival top blend so status bar stays razor-clean
+                    // Subtle archival linen fade under status bar only
                     Positioned(
                       left: 0,
                       right: 0,
                       top: 0,
-                      height: topPad + 38,
+                      height: topPad + 34,
                       child: IgnorePointer(
                         child: DecoratedBox(
                           decoration: BoxDecoration(
@@ -95,48 +97,45 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                               end: Alignment.bottomCenter,
                               colors: [
                                 tokens.canvasBg.withValues(alpha: 0.90),
-                                tokens.canvasBg.withValues(alpha: 0.32),
+                                tokens.canvasBg.withValues(alpha: 0.25),
                                 Colors.transparent,
                               ],
-                              stops: const [0.0, 0.55, 1.0],
                             ),
                           ),
                         ),
                       ),
                     ),
 
-                    // Top-Left Editorial Stamp + Subtle Light/Dark Switch
+                    // Top-Left Tight Condensed `NERV // ARCHIVE ////` + subtle dark-mode toggle
                     Positioned(
                       left: 16,
                       top: topPad + 8,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            'NERV // ARCHIVE',
-                            style: TextStyle(
-                              fontFamily: 'EvaMatisse',
-                              fontSize: 12.2,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.9,
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          EvaHazardStripe(width: 24, height: 8.5, color: tokens.accentPrimary),
-                          const SizedBox(width: 6),
-                          Tooltip(
-                            message: themeTooltip,
-                            child: InkResponse(
-                              onTap: onToggleTheme,
-                              radius: 16,
-                              child: Padding(
-                                padding: const EdgeInsets.all(4),
-                                child: Icon(
-                                  Icons.dark_mode_outlined,
-                                  size: 16,
-                                  color: tokens.textPrimary.withValues(alpha: 0.65),
-                                ),
+                          GestureDetector(
+                            onTap: onToggleTheme,
+                            child: Tooltip(
+                              message: themeTooltip,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Transform.scale(
+                                    scaleX: 0.88,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      'NERV // ARCHIVE',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 0.3,
+                                        color: tokens.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  EvaHazardStripe(width: 26, height: 9.5, color: tokens.accentPrimary),
+                                ],
                               ),
                             ),
                           ),
@@ -144,24 +143,24 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                       ),
                     ),
 
-                    // Top-Right Iconic Crimson NERV Fig-Leaf Seal (tap -> Command Drawer & Settings!)
+                    // Top-Right Iconic Large Crimson NERV Fig-Leaf Seal (tap -> Command Drawer & Settings!)
                     Positioned(
-                      right: 10,
-                      top: topPad - 2,
+                      right: 12,
+                      top: topPad,
                       child: Tooltip(
                         message: '打开指挥抽屉与设置',
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: onOpenDrawer,
                           child: SizedBox(
-                            width: 68,
-                            height: 68,
+                            width: 62,
+                            height: 62,
                             child: Image.asset(
                               'assets/eva/nerv-emblem.png',
                               fit: BoxFit.contain,
                               filterQuality: FilterQuality.medium,
                               gaplessPlayback: true,
-                              errorBuilder: (_, _, _) => Icon(Icons.tune_rounded, size: 20, color: tokens.accentPrimary),
+                              errorBuilder: (_, _, _) => Icon(Icons.tune_rounded, size: 22, color: tokens.accentPrimary),
                             ),
                           ),
                         ),
@@ -171,95 +170,107 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                 ),
               ),
 
-              // 2) Middle ~24%: Textured Archival Vermilion Poster Block (`01 终端对话`)
+              // 2) Middle 23%: Real Velon 2K Archival Vermilion Poster Plate (`01 终端对话`)
               Expanded(
-                flex: 24,
+                flex: 23,
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
                     onTap: onOpenChats,
-                    child: CustomPaint(
-                      painter: const _VermilionPosterPainter(),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.asset(
+                          'assets/eva/nerv-vermilion-plate.jpg',
+                          fit: BoxFit.cover,
+                          filterQuality: FilterQuality.medium,
+                          gaplessPlayback: true,
+                          errorBuilder: (_, _, _) => ColoredBox(color: tokens.accentPrimary),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                          child: Align(
                             alignment: Alignment.centerLeft,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Transform.scale(
-                                  scaleX: 0.88,
-                                  alignment: Alignment.centerLeft,
-                                  child: const Text(
-                                    '01',
-                                    style: TextStyle(
-                                      fontFamily: 'EvaMatisse',
-                                      fontSize: 60,
-                                      fontWeight: FontWeight.w900,
-                                      height: 1.0,
-                                      letterSpacing: -1.6,
-                                      color: Colors.white,
-                                      fontFeatures: [FontFeature.tabularFigures()],
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    const Text(
-                                      '终端对话',
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Transform.scale(
+                                    scaleX: 0.84,
+                                    alignment: Alignment.centerLeft,
+                                    child: const Text(
+                                      '01',
                                       style: TextStyle(
                                         fontFamily: 'EvaMatisse',
-                                        fontSize: 27,
+                                        fontSize: 66,
                                         fontWeight: FontWeight.w900,
-                                        height: 1.05,
-                                        letterSpacing: 1.2,
+                                        height: 0.96,
+                                        letterSpacing: -1.8,
                                         color: Colors.white,
+                                        fontFeatures: [FontFeature.tabularFigures()],
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    Padding(
-                                      padding: const EdgeInsets.only(bottom: 4),
-                                      child: EvaHazardStripe(
-                                        width: 24,
-                                        height: 8.5,
-                                        color: Colors.white.withValues(alpha: 0.38),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  totalSingleChats > 0
-                                      ? '与指挥系统进行对话 · 共 $totalSingleChats 条单聊'
-                                      : (connected ? '与指挥系统进行对话' : '点击进入终端对话 · 引擎待命中'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.8,
-                                    letterSpacing: 0.3,
-                                    color: Colors.white.withValues(alpha: 0.86),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Transform.scale(
+                                        scaleX: 0.94,
+                                        alignment: Alignment.centerLeft,
+                                        child: const Text(
+                                          '终端对话',
+                                          style: TextStyle(
+                                            fontSize: 28,
+                                            fontWeight: FontWeight.w900,
+                                            height: 1.06,
+                                            letterSpacing: 0.6,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: 5),
+                                        child: EvaHazardStripe(
+                                          width: 24,
+                                          height: 8.5,
+                                          color: Colors.white.withValues(alpha: 0.34),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    totalSingleChats > 0
+                                        ? '与指挥系统进行对话 · 共 $totalSingleChats 条单聊'
+                                        : (connected ? '与指挥系统进行对话' : '点击进入终端对话 · 引擎待命中'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.white.withValues(alpha: 0.88),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ),
               ),
 
-              // 3) Lower ~21%: Pure Typographic Swiss Hairline 2-Column (`02 作战核心 | 03 NERV 指挥部`)
+              // 3) Lower 19%: Pure Typographic Swiss Hairline 2-Column with floating center divider
               Expanded(
-                flex: 21,
+                flex: 19,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -272,7 +283,10 @@ class EvaNervArchiveLightHome extends StatelessWidget {
                         onTap: onOpenCores,
                       ),
                     ),
-                    VerticalDivider(width: 1, thickness: 0.85, color: tokens.hairline),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: VerticalDivider(width: 1, thickness: 0.85, color: tokens.hairline),
+                    ),
                     Expanded(
                       child: _LightArchiveCell(
                         number: '03',
@@ -289,18 +303,15 @@ class EvaNervArchiveLightHome extends StatelessWidget {
 
               Divider(height: 1, thickness: 0.85, color: tokens.hairline),
 
-              // 4) Flush Bottom Editorial Micro-Rail (ZERO dead whitespace!)
-              SizedBox(
-                height: 42,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: EvaHomeMicroRail(
-                    tokens: tokens,
-                    showHazardPrefix: true,
-                    onMemory: onOpenMemory,
-                    onGuard: onOpenGuard,
-                    onSettings: onOpenDrawer,
-                  ),
+              // 4) Flush Bottom Editorial Micro-Rail directly above Android gesture bar!
+              Padding(
+                padding: EdgeInsets.fromLTRB(16, 10, 16, bottomPad > 0 ? bottomPad + 6 : 12),
+                child: EvaHomeMicroRail(
+                  tokens: tokens,
+                  showHazardPrefix: true,
+                  onMemory: onOpenMemory,
+                  onGuard: onOpenGuard,
+                  onSettings: onOpenDrawer,
                 ),
               ),
             ],
@@ -308,75 +319,12 @@ class EvaNervArchiveLightHome extends StatelessWidget {
 
           if (!useScroll) return body;
           return SingleChildScrollView(
-            child: SizedBox(height: 640, child: body),
+            child: SizedBox(height: 680, child: body),
           );
         },
       ),
     );
   }
-}
-
-/// Renders rich museum-poster vermilion gradient + subtle architectural diagonal
-/// hatching & technical calibration lines (zero plastic flat-red look; 0 FPS static).
-class _VermilionPosterPainter extends CustomPainter {
-  const _VermilionPosterPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    // Deep archival vermilion gradient
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFD2201A), Color(0xFFC11914), Color(0xFFA91410)],
-          stops: [0.0, 0.55, 1.0],
-        ).createShader(rect),
-    );
-
-    // Subtle luminous paper highlight wash on upper-right
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(0.68, -0.55),
-          radius: 0.95,
-          colors: [Colors.white.withValues(alpha: 0.10), Colors.transparent],
-        ).createShader(rect),
-    );
-
-    // Subtle right-side geometric diagonal poster hatching (like museum print)
-    canvas.save();
-    canvas.clipRect(Rect.fromLTWH(size.width * 0.68, 0, size.width * 0.32, size.height));
-    final hatch = Paint()
-      ..color = Colors.white.withValues(alpha: 0.055)
-      ..strokeWidth = 7.0;
-    for (double x = size.width * 0.62; x < size.width + size.height; x += 17) {
-      canvas.drawLine(Offset(x, 0), Offset(x - size.height * 0.65, size.height), hatch);
-    }
-    canvas.restore();
-
-    // Ultra-fine top/bottom print hairlines
-    canvas.drawLine(
-      Offset.zero,
-      Offset(size.width, 0),
-      Paint()
-        ..color = Colors.black.withValues(alpha: 0.12)
-        ..strokeWidth = 0.7,
-    );
-    canvas.drawLine(
-      Offset(0, size.height - 0.5),
-      Offset(size.width, size.height - 0.5),
-      Paint()
-        ..color = Colors.black.withValues(alpha: 0.16)
-        ..strokeWidth = 0.8,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _VermilionPosterPainter old) => false;
 }
 
 class _LightArchiveCell extends StatelessWidget {
@@ -403,7 +351,7 @@ class _LightArchiveCell extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 12, 14, 12),
+          padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -413,16 +361,16 @@ class _LightArchiveCell extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Transform.scale(
-                    scaleX: 0.88,
+                    scaleX: 0.84,
                     alignment: Alignment.centerLeft,
                     child: Text(
                       number,
                       style: TextStyle(
                         fontFamily: 'EvaMatisse',
-                        fontSize: 42,
+                        fontSize: 48,
                         fontWeight: FontWeight.w900,
-                        height: 1.0,
-                        letterSpacing: -1.0,
+                        height: 0.96,
+                        letterSpacing: -1.4,
                         color: tokens.textPrimary,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -431,28 +379,31 @@ class _LightArchiveCell extends StatelessWidget {
                   const Spacer(),
                   if (badge > 0)
                     Container(
-                      width: 20,
-                      height: 20,
+                      width: 21,
+                      height: 21,
                       color: tokens.accentPrimary,
                       alignment: Alignment.center,
                       child: Text(
                         badge > 9 ? '9+' : '$badge',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white),
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900, color: Colors.white),
                       ),
                     ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: 'EvaMatisse',
-                  fontSize: 17.5,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.4,
-                  color: tokens.textPrimary,
+              const SizedBox(height: 6),
+              Transform.scale(
+                scaleX: 0.94,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 18.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.2,
+                    color: tokens.textPrimary,
+                  ),
                 ),
               ),
               const SizedBox(height: 4),
@@ -460,7 +411,7 @@ class _LightArchiveCell extends StatelessWidget {
                 subtitle,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11.2, height: 1.40, color: tokens.textSecondary),
+                style: TextStyle(fontSize: 11.5, height: 1.42, color: tokens.textSecondary),
               ),
             ],
           ),
@@ -493,14 +444,13 @@ class EvaHomeMicroRail extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(4),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         child: Text(
           label,
           style: TextStyle(
-            fontFamily: 'EvaMatisse',
-            fontSize: 12.2,
-            fontWeight: FontWeight.w700,
-            color: tokens.textPrimary.withValues(alpha: 0.86),
+            fontSize: 12.8,
+            fontWeight: FontWeight.w800,
+            color: tokens.textPrimary.withValues(alpha: 0.88),
           ),
         ),
       ),
@@ -510,13 +460,19 @@ class EvaHomeMicroRail extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (showHazardPrefix) ...[
-          EvaHazardStripe(width: 32, height: 8.5, color: tokens.accentPrimary),
+          EvaHazardStripe(width: 42, height: 9, color: tokens.accentPrimary),
           const SizedBox(width: 10),
         ],
         item('记忆库', onMemory),
-        Text('·', style: TextStyle(color: tokens.textMuted, fontWeight: FontWeight.w800)),
+        Text(
+          showHazardPrefix ? '·' : '|',
+          style: TextStyle(color: tokens.textMuted, fontWeight: FontWeight.w700),
+        ),
         item('风控守护', onGuard),
-        Text('·', style: TextStyle(color: tokens.textMuted, fontWeight: FontWeight.w800)),
+        Text(
+          showHazardPrefix ? '·' : '|',
+          style: TextStyle(color: tokens.textMuted, fontWeight: FontWeight.w700),
+        ),
         item('设置', onSettings),
       ],
     );

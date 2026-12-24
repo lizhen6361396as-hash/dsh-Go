@@ -134,8 +134,9 @@ class _EvaAppearanceSectionState extends ConsumerState<EvaAppearanceSection> {
                 title: '内置昼夜双版背景',
                 subtitle: '自动跟随浅色/深色主题无缝切换对应背景图',
                 segments: const [
-                  PillSegment(EvaBgPreset.gallery, '画廊白/黑日蚀'),
-                  PillSegment(EvaBgPreset.beach, '双人海滩昼夜'),
+                  PillSegment(EvaBgPreset.gallery, '原版战斗服'),
+                  PillSegment(EvaBgPreset.silhouette, '金日剪影'),
+                  PillSegment(EvaBgPreset.beach, '海滩昼夜'),
                 ],
                 selected: state.bgPreset,
                 onChanged: (preset) => unawaited(controller.setBgPreset(preset)),

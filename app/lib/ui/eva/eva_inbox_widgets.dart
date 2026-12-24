@@ -142,30 +142,37 @@ class EvaSingleChatHeader extends StatelessWidget {
                         onTap: onOpenDrawer,
                       ),
                     ),
-                  Text(
-                    '01',
-                    style: TextStyle(
-                      fontFamily: 'EvaMatisse',
-                      fontSize: compactMode ? 28 : 34,
-                      fontWeight: FontWeight.w900,
-                      height: 0.90,
-                      letterSpacing: -0.8,
-                      color: tokens.accentPrimary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
+                  Transform.scale(
+                    scaleX: 0.84,
+                    alignment: Alignment.centerLeft,
                     child: Text(
-                      '终端对话',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      '01',
                       style: TextStyle(
                         fontFamily: 'EvaMatisse',
-                        fontSize: compactMode ? 18.5 : 21,
+                        fontSize: compactMode ? 32 : 38,
                         fontWeight: FontWeight.w900,
-                        letterSpacing: 0.4,
-                        color: tokens.textPrimary,
+                        height: 0.90,
+                        letterSpacing: -1.0,
+                        color: tokens.accentPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Transform.scale(
+                      scaleX: 0.94,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '终端对话',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: compactMode ? 19.5 : 22,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.3,
+                          color: tokens.textPrimary,
+                        ),
                       ),
                     ),
                   ),

@@ -195,13 +195,13 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
             const SizedBox(height: 14),
             _SectionTitle(label: '昼夜双版背景图片', tokens: tokens),
             const SizedBox(height: 8),
-            // Preset switcher: Gallery White/Obsidian (default) vs Beach Day/Night
+            // Preset switcher: Canon Plugsuit / Concept Gold Silhouette / Beach Day-Night
             Row(
-              spacing: 8,
+              spacing: 6,
               children: [
                 Expanded(
                   child: _BgPresetChip(
-                    label: '画廊白/黑日蚀',
+                    label: '原版战斗服',
                     selected: eva.bgPreset == EvaBgPreset.gallery && !eva.hasCustomLightBg && !eva.hasCustomDarkBg,
                     tokens: tokens,
                     onTap: () {
@@ -212,7 +212,18 @@ class _EvaCommandDrawerState extends ConsumerState<EvaCommandDrawer> {
                 ),
                 Expanded(
                   child: _BgPresetChip(
-                    label: '双人海滩昼夜',
+                    label: '金日剪影',
+                    selected: eva.bgPreset == EvaBgPreset.silhouette && !eva.hasCustomLightBg && !eva.hasCustomDarkBg,
+                    tokens: tokens,
+                    onTap: () {
+                      Feel.tick();
+                      unawaited(ctrl.setBgPreset(EvaBgPreset.silhouette));
+                    },
+                  ),
+                ),
+                Expanded(
+                  child: _BgPresetChip(
+                    label: '海滩昼夜',
                     selected: eva.bgPreset == EvaBgPreset.beach && !eva.hasCustomLightBg && !eva.hasCustomDarkBg,
                     tokens: tokens,
                     onTap: () {

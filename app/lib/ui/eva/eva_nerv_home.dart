@@ -22,16 +22,10 @@ import 'eva_memory_page.dart';
 import 'eva_nerv_home_light.dart';
 import 'eva_telemetry_widgets.dart';
 import 'eva_theme.dart';
-import 'eva_visuals.dart';
 
-/// Museum-grade EVA Dual-Mode Home matching `eva-true-nerv-design-system.jpg`:
-/// - Dark Mode (`isDark == true`): `NERV COMMAND` obsidian console with paired dark artwork,
-///   3 authentic MAGI Console widgets (3D Wireframe Terrain, Slanted AGY Energy Bar, MAGI 3-Hex Core),
-///   numbered `01 终端对话` / `02 作战核心`, and `记忆库 | 风控守护 | 设置` rail.
-/// - Light Mode (`isDark == false`): `NERV ARCHIVE` archival gallery white editorial with paired
-///   luminous white-gold dual-pilot artwork, stark vermilion `01 终端对话` hero block, Swiss hairline
-///   2-column `02 作战核心` | `03 NERV 指挥部`, and `//// 记忆库 · 风控守护 · 设置`.
-/// Automatically follows Android system Light/Dark (`ThemeMode.system`) or manual override.
+/// Museum-grade EVA Dual-Mode Home matching Phone 1 (`NERV COMMAND`) & Phone 2 (`NERV ARCHIVE`)
+/// of `eva-true-nerv-design-system.jpg` pixel for pixel, powered by real Velon 2K glowing MAGI
+/// console plates + live 120Hz sci-fi animations (0 FPS idle/backgrounded).
 class EvaNervHomeScreen extends ConsumerWidget {
   const EvaNervHomeScreen({
     super.key,
@@ -55,7 +49,6 @@ class EvaNervHomeScreen extends ConsumerWidget {
     Feel.tick();
     final settingsCtrl = ref.read(settingsProvider.notifier);
     final current = ref.read(settingsProvider).themeMode;
-    // Toggle cleanly between opposite mode and system-follow
     final next = switch (current) {
       ThemeMode.system => currentlyDark ? ThemeMode.light : ThemeMode.dark,
       ThemeMode.light => ThemeMode.dark,
@@ -88,7 +81,6 @@ class EvaNervHomeScreen extends ConsumerWidget {
     final totalSingleChats = sessionsCount + cachedCount + liveAgents.length;
     final runningAgy = liveAgents.where((a) => a.backendId == 'acp:agy' && a.status == 'running').length;
     final hivePending = hiveModel.rooms.where((r) => r.question != null).length;
-    final hiveActiveNodes = hiveModel.cells.values.where((c) => !c.isYou && c.busy).length;
 
     if (isDark) {
       return _NervCommandDarkHome(
@@ -100,7 +92,6 @@ class EvaNervHomeScreen extends ConsumerWidget {
         coresCount: 1 + knownAgents.length,
         runningAgy: runningAgy,
         hivePending: hivePending,
-        hiveActiveNodes: hiveActiveNodes,
         themeTooltip: _themeTooltip(settings.themeMode),
         onToggleTheme: () => _cycleThemeMode(ref, true),
         onOpenDrawer: onOpenDrawer,
@@ -135,7 +126,9 @@ class EvaNervHomeScreen extends ConsumerWidget {
   }
 }
 
-/// Dark Mode: `NERV COMMAND` Obsidian Tactical Console with paired dark artwork & 3 MAGI widgets.
+/// Dark Mode: `NERV COMMAND` Matte Obsidian Console matching `_ref_phone1_zoom.jpg` pixel for pixel,
+/// powered by Velon 2K glowing CRT MAGI plates + live 120Hz radar/terrain scanlines.
+/// Ends flush at `| 记忆库 | 风控守护 | 设置` with NO redundant bottom tab bar.
 class _NervCommandDarkHome extends StatelessWidget {
   const _NervCommandDarkHome({
     required this.eva,
@@ -146,7 +139,6 @@ class _NervCommandDarkHome extends StatelessWidget {
     required this.coresCount,
     required this.runningAgy,
     required this.hivePending,
-    required this.hiveActiveNodes,
     required this.themeTooltip,
     required this.onToggleTheme,
     required this.onOpenDrawer,
@@ -167,7 +159,6 @@ class _NervCommandDarkHome extends StatelessWidget {
   final int coresCount;
   final int runningAgy;
   final int hivePending;
-  final int hiveActiveNodes;
   final String themeTooltip;
   final VoidCallback onToggleTheme;
   final VoidCallback onOpenDrawer;
@@ -182,10 +173,9 @@ class _NervCommandDarkHome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final topPad = MediaQuery.paddingOf(context).top;
-    final agyRatio = runningAgy <= 0 ? 0.50 : (runningAgy / 2.0).clamp(0.50, 1.0);
-    final safeCells = connected ? (runningAgy >= 2 ? 4 : 6) : 3;
-    final warnCells = connected ? (runningAgy >= 2 ? 2 : 0) : 3;
-    final (heroImg, heroAlign) = evaHeroBannerProvider(eva, isDark: true, cacheWidth: 1080);
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+    final agyRatio = runningAgy <= 0 ? 0.56 : (runningAgy / 2.0).clamp(0.56, 1.0);
+    final motion = eva.effectiveEnableMotion;
 
     return ColoredBox(
       color: tokens.canvasBg,
@@ -194,266 +184,152 @@ class _NervCommandDarkHome extends StatelessWidget {
           physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Top Dark Command Hero: zero-clip obsidian eclipse artwork + header cleanly above heads
-                    SizedBox(
-                      height: topPad + (eva.effectiveShowScene ? 260.0 : 84.0),
-                      child: Stack(
-                        fit: StackFit.expand,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, topPad + 12, 16, bottomPad > 0 ? bottomPad + 6 : 12),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 1) Header matching `_ref_phone1_zoom.jpg`: `NERV // 02×00` + `指令终端 ////` + 3 crisp hex icons
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          if (eva.effectiveShowScene)
-                            Image(
-                              image: heroImg,
-                              fit: BoxFit.cover,
-                              alignment: heroAlign,
-                              gaplessPlayback: true,
-                              errorBuilder: (_, _, _) => ColoredBox(color: tokens.canvasBg),
-                            ),
-                          if (eva.effectiveShowScene)
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    tokens.canvasBg.withValues(alpha: 0.88),
-                                    Colors.transparent,
-                                    tokens.canvasBg.withValues(alpha: 0.42),
-                                    tokens.canvasBg,
-                                  ],
-                                  stops: const [0.0, 0.28, 0.78, 1.0],
-                                ),
-                              ),
-                            ),
-                          Positioned(
-                            left: 16,
-                            right: 16,
-                            top: topPad + 8,
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        themeMode == ThemeMode.system ? 'NERV // 02×00 · AUTO' : 'NERV // 02×00',
-                                        style: TextStyle(
-                                          fontSize: 10.2,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 1.4,
-                                          color: tokens.accentSecondary,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 1),
-                                      Row(
-                                        children: [
-                                          Text(
-                                            '指令终端',
-                                            style: TextStyle(
-                                              fontFamily: 'EvaMatisse',
-                                              fontSize: 24,
-                                              fontWeight: FontWeight.w900,
-                                              letterSpacing: 0.4,
-                                              height: 1.08,
-                                              color: tokens.textPrimary,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          EvaHazardStripe(width: 26, height: 9.5, color: tokens.accentPrimary),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                EvaHexIconButton(
-                                  icon: Icons.light_mode_outlined,
-                                  color: tokens.accentSecondary,
-                                  borderColor: tokens.accentSecondary.withValues(alpha: 0.65),
-                                  fillColor: tokens.canvasBg.withValues(alpha: 0.80),
-                                  size: 31,
-                                  tooltip: themeTooltip,
-                                  onTap: onToggleTheme,
-                                ),
-                                const SizedBox(width: 6),
-                                EvaHexIconButton(
-                                  icon: Icons.search_rounded,
-                                  color: tokens.textPrimary,
-                                  borderColor: Colors.white.withValues(alpha: 0.28),
-                                  fillColor: tokens.canvasBg.withValues(alpha: 0.80),
-                                  size: 31,
-                                  tooltip: '搜索单聊',
-                                  onTap: onOpenSearch,
-                                ),
-                              ],
-                            ),
-                          ),
-                          // 3 signature glowing amber hexagonal quick triggers along lower fade edge
-                          if (eva.effectiveShowScene)
-                            Positioned(
-                              left: 24,
-                              right: 24,
-                              bottom: 4,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                                children: [
-                                  EvaHexIconButton(
-                                    icon: Icons.chat_bubble_outline_rounded,
-                                    color: tokens.accentSecondary,
-                                    borderColor: tokens.accentSecondary,
-                                    fillColor: const Color(0xFF10131C).withValues(alpha: 0.88),
-                                    size: 38,
-                                    tooltip: '01 终端对话',
-                                    onTap: onOpenChats,
-                                  ),
-                                  EvaHexIconButton(
-                                    icon: Icons.hub_outlined,
-                                    color: tokens.accentSecondary,
-                                    borderColor: tokens.accentSecondary,
-                                    fillColor: const Color(0xFF10131C).withValues(alpha: 0.88),
-                                    size: 38,
-                                    tooltip: '02 作战核心',
-                                    onTap: onOpenCores,
-                                  ),
-                                  EvaHexIconButton(
-                                    icon: Icons.tune_rounded,
-                                    color: tokens.accentSecondary,
-                                    borderColor: tokens.accentSecondary,
-                                    fillColor: const Color(0xFF10131C).withValues(alpha: 0.88),
-                                    size: 38,
-                                    tooltip: '系统抽屉与设置',
-                                    onTap: onOpenDrawer,
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                      child: Column(
-                        children: [
-                          EvaWireframeTerrainMonitor(
-                            syncLabel: connected ? 'SYNC 98.4% // 神经同步波形' : 'SYNC WAIT // 点击启动本机核心',
-                            online: connected,
-                            height: 66,
-                            onTap: onOpenEngine,
-                          ),
-                          const SizedBox(height: 8),
-                          EvaOctagonalFrame(
-                            borderColor: tokens.accentSecondary,
-                            fillColor: const Color(0xFF0E1118),
-                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                            onTap: onOpenGuard,
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                Text(
+                                  themeMode == ThemeMode.system ? 'NERV // 02×00 · AUTO' : 'NERV // 02×00',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1.2,
+                                    color: Color(0xFFD9DCE4),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
                                 Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
                                   children: [
                                     Text(
-                                      'AGY $runningAgy/2 · 并发安全',
+                                      '指令终端',
                                       style: TextStyle(
-                                        fontSize: 11.2,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.6,
+                                        fontFamily: 'EvaMatisse',
+                                        fontSize: 30,
+                                        fontWeight: FontWeight.w900,
+                                        height: 1.05,
+                                        letterSpacing: 0.4,
                                         color: tokens.textPrimary,
-                                        fontFeatures: const [FontFeature.tabularFigures()],
                                       ),
                                     ),
-                                    const Spacer(),
-                                    Text(
-                                      'GUARD 6/6 >',
-                                      style: TextStyle(
-                                        fontSize: 9.2,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 1.0,
-                                        color: tokens.accentSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 7),
-                                Row(
-                                  children: [
-                                    Expanded(child: EvaSlantedEnergyBar(fraction: agyRatio, segments: 9, height: 22)),
-                                    const SizedBox(width: 10),
-                                    EvaSixCellGuardMatrix(activeCells: safeCells, warnCells: warnCells),
+                                    const SizedBox(width: 8),
+                                    EvaHazardStripe(width: 22, height: 22, color: tokens.accentPrimary),
                                   ],
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          EvaOctagonalFrame(
-                            borderColor: hivePending > 0 ? tokens.accentPrimary : tokens.accentSecondary,
-                            fillColor: const Color(0xFF0E1118),
-                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 9),
-                            onTap: onOpenHive,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      hivePending > 0 ? 'MAGI · NERV 指挥部 ($hivePending 待拍板)' : 'MAGI · NERV 指挥部',
-                                      style: TextStyle(
-                                        fontSize: 11.2,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.5,
-                                        color: hivePending > 0 ? const Color(0xFFFF6B5E) : tokens.textPrimary,
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    Icon(Icons.chevron_right_rounded, size: 16, color: tokens.accentSecondary),
-                                  ],
-                                ),
-                                const SizedBox(height: 5),
-                                EvaMagiTriadHexWidget(activeNodes: hiveActiveNodes, pendingCount: hivePending, height: 42),
-                              ],
-                            ),
+                          EvaHexIconButton(
+                            icon: Icons.light_mode_outlined,
+                            color: Colors.white.withValues(alpha: 0.88),
+                            borderColor: Colors.white.withValues(alpha: 0.45),
+                            size: 34,
+                            tooltip: themeTooltip,
+                            onTap: onToggleTheme,
                           ),
-                          const SizedBox(height: 9),
-                          _DarkCommandEntryTile(
-                            number: '01',
-                            title: '终端对话',
-                            subtitle: totalSingleChats > 0 ? '全部作战核心单聊 · 共 $totalSingleChats 条会话' : '开启与作战核心的单聊对话',
-                            numberColor: tokens.accentPrimary,
-                            tokens: tokens,
-                            onTap: onOpenChats,
+                          const SizedBox(width: 6),
+                          EvaHexIconButton(
+                            icon: Icons.tune_rounded,
+                            color: Colors.white.withValues(alpha: 0.88),
+                            borderColor: Colors.white.withValues(alpha: 0.45),
+                            size: 34,
+                            tooltip: '指挥抽屉与设置',
+                            onTap: onOpenDrawer,
                           ),
-                          const SizedBox(height: 7),
-                          _DarkCommandEntryTile(
-                            number: '02',
-                            title: '作战核心',
-                            subtitle: '当前可用 $coresCount 路核心 · DeepSeek / AGY / Claude / Codex / OpenCode',
-                            numberColor: tokens.textPrimary,
-                            tokens: tokens,
-                            onTap: onOpenCores,
+                          const SizedBox(width: 6),
+                          EvaHexIconButton(
+                            icon: Icons.search_rounded,
+                            color: Colors.white.withValues(alpha: 0.88),
+                            borderColor: Colors.white.withValues(alpha: 0.45),
+                            size: 34,
+                            tooltip: '搜索单聊',
+                            onTap: onOpenSearch,
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
+                      const SizedBox(height: 16),
 
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-                  child: EvaHomeMicroRail(
-                    tokens: tokens,
-                    onMemory: onOpenMemory,
-                    onGuard: onOpenGuard,
-                    onSettings: onOpenDrawer,
+                      // 2) Panel 1: Velon 2K Glowing 3D Wireframe Terrain + Live 120Hz Radar Scan-Beam
+                      EvaAnimatedTerrainPanel(
+                        syncLabel: connected ? 'SYNC 98.4% // 神经同步波形' : 'SYNC WAIT // 点击启动本机核心',
+                        online: connected,
+                        enableMotion: motion,
+                        height: 146,
+                        onTap: onOpenEngine,
+                      ),
+                      const SizedBox(height: 14),
+
+                      // 3) Panel 2: Octagonal Glowing CRT Frame + Live Shimmering 9-Segment Energy Bar
+                      EvaAnimatedEnergyPanel(
+                        title: 'AGY $runningAgy/2 · 并发安全',
+                        tag: 'CLASH GUARD',
+                        fraction: agyRatio,
+                        borderColor: tokens.accentSecondary,
+                        enableMotion: motion,
+                        onTap: onOpenGuard,
+                      ),
+                      const SizedBox(height: 14),
+
+                      // 4) Panel 3: Velon 2K Glowing MAGI 4-Hex Core + 3 Signal Bars + Live Breathing Pulse
+                      EvaAnimatedTriadPanel(
+                        title: hivePending > 0 ? 'NERV 指挥部 · $hivePending 项待拍板' : 'NERV 指挥部 · MAGI 蜂巢待命',
+                        alert: hivePending > 0,
+                        enableMotion: motion,
+                        height: 136,
+                        onTap: onOpenHive,
+                      ),
+                      const SizedBox(height: 16),
+
+                      // 5) Crisp Numbered Octagonal Entry 01 & 02 matching `_ref_phone1_zoom.jpg`
+                      _DarkCommandEntryTile(
+                        number: '01',
+                        title: '终端对话',
+                        subtitle: totalSingleChats > 0 ? '与指挥系统进行对话 · 共 $totalSingleChats 条单聊' : '与指挥系统进行对话',
+                        numberColor: tokens.accentPrimary,
+                        tokens: tokens,
+                        onTap: onOpenChats,
+                      ),
+                      const SizedBox(height: 11),
+                      _DarkCommandEntryTile(
+                        number: '02',
+                        title: '作战核心',
+                        subtitle: '$coresCount 路作战核心 · 查看作战状态与方案',
+                        numberColor: const Color(0xFFE6E8EE),
+                        tokens: tokens,
+                        onTap: onOpenCores,
+                      ),
+                    ],
                   ),
-                ),
-              ],
+
+                  // 6) Flush Bottom Micro-Rail directly above Android gesture bar (ZERO redundant tab dock!)
+                  Column(
+                    children: [
+                      const SizedBox(height: 12),
+                      Divider(height: 1, thickness: 0.7, color: Colors.white.withValues(alpha: 0.14)),
+                      const SizedBox(height: 8),
+                      EvaHomeMicroRail(
+                        tokens: tokens,
+                        onMemory: onOpenMemory,
+                        onGuard: onOpenGuard,
+                        onSettings: onOpenDrawer,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -481,60 +357,56 @@ class _DarkCommandEntryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: tokens.surface.withValues(alpha: 0.88),
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: tokens.hairline, width: 0.7),
-              bottom: BorderSide(color: tokens.hairline, width: 0.7),
-              left: BorderSide(color: numberColor, width: 2.5),
+    return EvaOctagonalFrame(
+      chamfer: 8,
+      borderColor: Colors.white.withValues(alpha: 0.22),
+      fillColor: const Color(0xFF0E1118),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      onTap: onTap,
+      child: Row(
+        children: [
+          Transform.scale(
+            scaleX: 0.84,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              number,
+              style: TextStyle(
+                fontFamily: 'EvaMatisse',
+                fontSize: 42,
+                fontWeight: FontWeight.w900,
+                height: 0.92,
+                letterSpacing: -1.0,
+                color: numberColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
-          child: Row(
-            children: [
-              Text(
-                number,
-                style: TextStyle(
-                  fontFamily: 'EvaMatisse',
-                  fontSize: 34,
-                  fontWeight: FontWeight.w900,
-                  height: 0.92,
-                  color: numberColor,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.3,
+                    color: tokens.textPrimary,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontFamily: 'EvaMatisse',
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w900,
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11.4, color: tokens.textSecondary),
-                    ),
-                  ],
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: tokens.textSecondary),
                 ),
-              ),
-              Icon(Icons.chevron_right_rounded, size: 20, color: numberColor),
-            ],
+              ],
+            ),
           ),
-        ),
+          Icon(Icons.chevron_right_rounded, size: 22, color: numberColor),
+        ],
       ),
     );
   }

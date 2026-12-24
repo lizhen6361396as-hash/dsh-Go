@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'eva_theme.dart';
 
-/// Exclusive 2-Tab EVA Chamfered Bottom Dock matching `eva-true-nerv-design-system.jpg` Phone 3:
-/// Left: chamfered `01 对话` | Center: vermilion hexagonal `+` | Right: chamfered `02 指挥部`.
-/// Strictly omits any 3rd `能力` tab.
+/// Exclusive 2-Tab EVA Slanted Bottom Dock matching Phone 3 of `eva-true-nerv-design-system.jpg`:
+/// - Left: true parallelogram slanted tab (`01 对话`, matte black fill when active)
+/// - Center: crimson octagonal/hexagonal `+` button
+/// - Right: matching slanted tab with top & bottom crisp vermilion hairline rules (`02 指挥部`)
 class EvaBottomChamferBar extends StatelessWidget {
   const EvaBottomChamferBar({
     super.key,
@@ -28,20 +29,15 @@ class EvaBottomChamferBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
-    final barBg = tokens.isDark
-        ? const Color(0xFF0E1118).withValues(alpha: 0.96)
-        : const Color(0xFFF6F5F0).withValues(alpha: 0.97);
+    final barBg = tokens.canvasBg;
 
     return Container(
-      decoration: BoxDecoration(
-        color: barBg,
-        border: Border(top: BorderSide(color: tokens.hairline, width: 0.85)),
-      ),
+      color: barBg,
       padding: EdgeInsets.fromLTRB(16, 8, 16, bottomPad > 0 ? bottomPad + 4 : 10),
       child: Row(
         children: [
           Expanded(
-            child: _ChamferDockTab(
+            child: _SlantedDockTab(
               number: '01',
               label: '对话',
               active: activeIndex == 0,
@@ -56,10 +52,10 @@ class EvaBottomChamferBar extends StatelessWidget {
             child: Tooltip(
               message: '新建对话 / 作战核心',
               child: SizedBox(
-                width: 46,
-                height: 40,
+                width: 44,
+                height: 44,
                 child: CustomPaint(
-                  painter: _CenterHexButtonPainter(fill: tokens.accentPrimary),
+                  painter: _OctagonPlusPainter(fill: tokens.accentPrimary),
                   child: const Center(
                     child: Icon(Icons.add_rounded, size: 22, color: Colors.white),
                   ),
@@ -69,7 +65,7 @@ class EvaBottomChamferBar extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: _ChamferDockTab(
+            child: _SlantedDockTab(
               number: '02',
               label: '指挥部',
               active: activeIndex == 1,
@@ -84,8 +80,8 @@ class EvaBottomChamferBar extends StatelessWidget {
   }
 }
 
-class _ChamferDockTab extends StatelessWidget {
-  const _ChamferDockTab({
+class _SlantedDockTab extends StatelessWidget {
+  const _SlantedDockTab({
     required this.number,
     required this.label,
     required this.active,
@@ -105,40 +101,41 @@ class _ChamferDockTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final fill = active
         ? (tokens.isDark ? tokens.accentPrimary : const Color(0xFF14161D))
-        : (tokens.isDark ? const Color(0xFF181C26) : const Color(0xFFECEAE2));
-    final border = active
-        ? (tokens.isDark ? const Color(0xFFFF7A6B) : const Color(0xFF14161D))
-        : tokens.hairline;
-    final fg = active ? Colors.white : tokens.textSecondary;
+        : Colors.transparent;
+    final ruleColor = active
+        ? Colors.transparent
+        : (tokens.isDark ? tokens.accentPrimary.withValues(alpha: 0.65) : tokens.accentPrimary.withValues(alpha: 0.55));
+    final fg = active ? Colors.white : tokens.textPrimary;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: SizedBox(
-        height: 38,
+        height: 36,
         child: CustomPaint(
-          painter: _ChamferTabPainter(fill: fill, border: border),
+          painter: _SlantedDockPainter(fill: fill, ruleColor: ruleColor),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                number,
-                style: TextStyle(
-                  fontFamily: 'EvaMatisse',
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.2,
-                  color: active ? Colors.white : tokens.accentPrimary,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              Transform.scale(
+                scaleX: 0.90,
+                child: Text(
+                  number,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.3,
+                    color: fg,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 4),
               Text(
                 label,
                 style: TextStyle(
-                  fontFamily: 'EvaMatisse',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w900,
+                  fontSize: 13.5,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w700,
                   color: fg,
                 ),
               ),
@@ -146,16 +143,13 @@ class _ChamferDockTab extends StatelessWidget {
                 const SizedBox(width: 6),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: active ? Colors.white : tokens.semanticDanger,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
+                  color: active ? Colors.white : tokens.accentPrimary,
                   child: Text(
                     badge > 99 ? '99+' : '$badge',
                     style: TextStyle(
                       fontSize: 9.5,
                       fontWeight: FontWeight.w900,
-                      color: active ? tokens.accentPrimary : Colors.white,
+                      color: active ? (tokens.isDark ? tokens.accentPrimary : const Color(0xFF14161D)) : Colors.white,
                     ),
                   ),
                 ),
@@ -168,59 +162,63 @@ class _ChamferDockTab extends StatelessWidget {
   }
 }
 
-class _ChamferTabPainter extends CustomPainter {
-  const _ChamferTabPainter({required this.fill, required this.border});
+class _SlantedDockPainter extends CustomPainter {
+  const _SlantedDockPainter({required this.fill, required this.ruleColor});
 
   final Color fill;
-  final Color border;
+  final Color ruleColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const slant = 11.0;
+    const slant = 12.0;
+    final w = size.width;
+    final h = size.height;
+    if (fill != Colors.transparent) {
+      final path = Path()
+        ..moveTo(slant, 0)
+        ..lineTo(w, 0)
+        ..lineTo(w - slant, h)
+        ..lineTo(0, h)
+        ..close();
+      canvas.drawPath(path, Paint()..color = fill);
+    }
+    if (ruleColor != Colors.transparent) {
+      final p = Paint()
+        ..color = ruleColor
+        ..strokeWidth = 1.05;
+      // Top & bottom crisp slanted vermilion rules matching Phone 3's right tab!
+      canvas.drawLine(Offset(slant, 0.5), Offset(w, 0.5), p);
+      canvas.drawLine(Offset(0, h - 0.5), Offset(w - slant, h - 0.5), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SlantedDockPainter old) => old.fill != fill || old.ruleColor != ruleColor;
+}
+
+class _OctagonPlusPainter extends CustomPainter {
+  const _OctagonPlusPainter({required this.fill});
+
+  final Color fill;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.width * 0.28;
     final w = size.width;
     final h = size.height;
     final path = Path()
-      ..moveTo(slant, 0.5)
-      ..lineTo(w - 0.5, 0.5)
-      ..lineTo(w - slant, h - 0.5)
-      ..lineTo(0.5, h - 0.5)
-      ..close();
-    canvas.drawPath(path, Paint()..color = fill);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = border
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.9,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _ChamferTabPainter old) => old.fill != fill || old.border != border;
-}
-
-class _CenterHexButtonPainter extends CustomPainter {
-  const _CenterHexButtonPainter({required this.fill});
-
-  final Color fill;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final rx = size.width * 0.48;
-    final ry = size.height * 0.48;
-    final path = Path()
-      ..moveTo(cx - rx * 0.55, cy - ry)
-      ..lineTo(cx + rx * 0.55, cy - ry)
-      ..lineTo(cx + rx, cy)
-      ..lineTo(cx + rx * 0.55, cy + ry)
-      ..lineTo(cx - rx * 0.55, cy + ry)
-      ..lineTo(cx - rx, cy)
+      ..moveTo(c, 0)
+      ..lineTo(w - c, 0)
+      ..lineTo(w, c)
+      ..lineTo(w, h - c)
+      ..lineTo(w - c, h)
+      ..lineTo(c, h)
+      ..lineTo(0, h - c)
+      ..lineTo(0, c)
       ..close();
     canvas.drawPath(path, Paint()..color = fill);
   }
 
   @override
-  bool shouldRepaint(covariant _CenterHexButtonPainter old) => old.fill != fill;
+  bool shouldRepaint(covariant _OctagonPlusPainter old) => old.fill != fill;
 }

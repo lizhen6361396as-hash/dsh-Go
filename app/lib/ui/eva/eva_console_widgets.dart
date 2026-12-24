@@ -62,7 +62,7 @@ class _HazardStripePainter extends CustomPainter {
       old.color != color || old.stripeWidth != stripeWidth || old.gap != gap;
 }
 
-/// Authentic NERV octagonal chamfered tactical console frame (0 FPS idle).
+/// Authentic NERV octagonal chamfered tactical console frame (0 FPS idle, optional CRT glow).
 class EvaOctagonalFrame extends StatelessWidget {
   const EvaOctagonalFrame({
     super.key,
@@ -71,6 +71,7 @@ class EvaOctagonalFrame extends StatelessWidget {
     this.borderColor = const Color(0xFFF5A623),
     this.fillColor = const Color(0xFF10131B),
     this.padding = const EdgeInsets.all(12),
+    this.glow = false,
     this.onTap,
   });
 
@@ -79,6 +80,7 @@ class EvaOctagonalFrame extends StatelessWidget {
   final Color borderColor;
   final Color fillColor;
   final EdgeInsetsGeometry padding;
+  final bool glow;
   final VoidCallback? onTap;
 
   @override
@@ -88,6 +90,7 @@ class EvaOctagonalFrame extends StatelessWidget {
         chamfer: chamfer,
         borderColor: borderColor,
         fillColor: fillColor,
+        glow: glow,
       ),
       child: Padding(padding: padding, child: child),
     );
@@ -108,11 +111,13 @@ class _OctagonFramePainter extends CustomPainter {
     required this.chamfer,
     required this.borderColor,
     required this.fillColor,
+    this.glow = false,
   });
 
   final double chamfer;
   final Color borderColor;
   final Color fillColor;
+  final bool glow;
 
   Path _octPath(Size size, double inset) {
     final c = chamfer;
@@ -136,12 +141,38 @@ class _OctagonFramePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final fillPath = _octPath(size, 0.5);
     canvas.drawPath(fillPath, Paint()..color = fillColor);
+    if (glow) {
+      final rect = Offset.zero & size;
+      canvas.save();
+      canvas.clipPath(fillPath);
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              borderColor.withValues(alpha: 0.14),
+              const Color(0xFFE22B23).withValues(alpha: 0.08),
+              Colors.transparent,
+            ],
+          ).createShader(rect),
+      );
+      canvas.restore();
+      canvas.drawPath(
+        fillPath,
+        Paint()
+          ..color = borderColor.withValues(alpha: 0.18)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4.5,
+      );
+    }
     canvas.drawPath(
       fillPath,
       Paint()
-        ..color = borderColor.withValues(alpha: 0.42)
+        ..color = borderColor.withValues(alpha: glow ? 0.72 : 0.42)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0,
+        ..strokeWidth = glow ? 1.2 : 1.0,
     );
 
     // Bright NERV corner accents on chamfer bevels
@@ -171,7 +202,7 @@ class _OctagonFramePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _OctagonFramePainter old) =>
-      old.chamfer != chamfer || old.borderColor != borderColor || old.fillColor != fillColor;
+      old.chamfer != chamfer || old.borderColor != borderColor || old.fillColor != fillColor || old.glow != glow;
 }
 
 /// Crisp hexagonal top-bar icon button matching NERV Command Console design.
@@ -427,18 +458,20 @@ class _WireframeTerrainPainter extends CustomPainter {
   bool shouldRepaint(covariant _WireframeTerrainPainter old) => old.amber != amber || old.crimson != crimson;
 }
 
-/// Widget 2: Authentic EVA Slanted Segmented Energy / Concurrency Bar (Amber -> Vermilion).
+/// Widget 2: Authentic EVA Slanted Segmented Energy / Concurrency Bar (Glowing CRT Amber -> Vermilion).
 class EvaSlantedEnergyBar extends StatelessWidget {
   const EvaSlantedEnergyBar({
     super.key,
     required this.fraction,
     this.segments = 10,
     this.height = 24,
+    this.pulsePhase = -1.0,
   });
 
   final double fraction;
   final int segments;
   final double height;
+  final double pulsePhase;
 
   @override
   Widget build(BuildContext context) {
@@ -450,6 +483,7 @@ class EvaSlantedEnergyBar extends StatelessWidget {
           painter: _SlantedEnergyPainter(
             fraction: fraction.clamp(0.0, 1.0),
             segments: segments,
+            pulsePhase: pulsePhase,
           ),
         ),
       ),
@@ -458,10 +492,11 @@ class EvaSlantedEnergyBar extends StatelessWidget {
 }
 
 class _SlantedEnergyPainter extends CustomPainter {
-  const _SlantedEnergyPainter({required this.fraction, required this.segments});
+  const _SlantedEnergyPainter({required this.fraction, required this.segments, required this.pulsePhase});
 
   final double fraction;
   final int segments;
+  final double pulsePhase;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -481,17 +516,47 @@ class _SlantedEnergyPainter extends CustomPainter {
         ..lineTo(left, size.height)
         ..close();
 
-      final color = Color.lerp(const Color(0xFFF7C948), const Color(0xFFE22B23), t)!;
+      final color = Color.lerp(const Color(0xFFFFD84D), const Color(0xFFE22B23), t)!;
       final active = i < activeCount;
-      canvas.drawPath(
-        path,
-        Paint()..color = active ? color : color.withValues(alpha: 0.14),
-      );
       if (active) {
+        // Authentic CRT phosphor outer bloom behind each active bar
         canvas.drawPath(
           path,
           Paint()
-            ..color = Colors.white.withValues(alpha: 0.18)
+            ..color = color.withValues(alpha: 0.28)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4.2,
+        );
+        final segRect = Rect.fromLTWH(left, 0, segW + skew, size.height);
+        final shimmerBoost = pulsePhase >= 0
+            ? (1.0 - ((t - pulsePhase).abs() * 4.5).clamp(0.0, 1.0)) * 0.24
+            : 0.0;
+        canvas.drawPath(
+          path,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color.lerp(color, Colors.white, 0.28 + shimmerBoost)!,
+                color,
+                Color.lerp(color, const Color(0xFF6B0F0B), 0.22)!,
+              ],
+            ).createShader(segRect),
+        );
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = Colors.white.withValues(alpha: 0.34 + shimmerBoost)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.8,
+        );
+      } else {
+        canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.16));
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = color.withValues(alpha: 0.26)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 0.7,
         );
@@ -501,7 +566,7 @@ class _SlantedEnergyPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SlantedEnergyPainter old) =>
-      old.fraction != fraction || old.segments != segments;
+      old.fraction != fraction || old.segments != segments || old.pulsePhase != pulsePhase;
 }
 
 /// Widget 3: Authentic MAGI Interlocking 3-Hexagon Status Block + 3 Signal Bars.

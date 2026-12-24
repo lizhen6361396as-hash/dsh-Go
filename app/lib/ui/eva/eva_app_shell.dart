@@ -116,6 +116,10 @@ class _EvaAppShellState extends ConsumerState<EvaAppShell> {
     final hivePending = ref.watch(hiveProvider.select((m) => m.rooms.where((r) => r.question != null).length));
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final showChatList = eva.isStandard || _inSingleChatList;
+    // Strictly match the approved 3-phone concept design:
+    // Phone 1 (Dark Home) & Phone 2 (Light Home) fill 100% down to the bottom micro-rail with NO redundant dock;
+    // Phone 3 (01 终端对话 single-chat list) and 02 NERV 指挥部 display the slanted `01 对话 | + | 02 指挥部` dock!
+    final showBottomDock = !keyboardOpen && (tabIndex == 1 || showChatList);
 
     return PopScope(
       canPop: false,
@@ -168,7 +172,7 @@ class _EvaAppShellState extends ConsumerState<EvaAppShell> {
             ),
           ],
         ),
-        bottomNavigationBar: keyboardOpen
+        bottomNavigationBar: !showBottomDock
             ? null
             : EvaBottomChamferBar(
                 tokens: tokens,

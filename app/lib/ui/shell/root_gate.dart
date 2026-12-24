@@ -616,7 +616,7 @@ class _SplashState extends State<_Splash> {
       return AnnotatedRegion<SystemUiOverlayStyle>(
         value: dshSystemOverlay(dark ? Brightness.dark : Brightness.light),
         child: ColoredBox(
-          color: dark ? const Color(0xFF0B0D12) : const Color(0xFFF6F5F0),
+          color: dark ? const Color(0xFF090B0F) : const Color(0xFFF1EEE5),
           child: Center(
             child: AnimatedOpacity(
               opacity: _visible ? 1 : 0,

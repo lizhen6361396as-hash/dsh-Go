@@ -12,6 +12,7 @@ import '../hive/room_page.dart';
 import 'eva_console_widgets.dart';
 import 'eva_hive_canvas.dart';
 import 'eva_liquid_glass.dart';
+import 'eva_telemetry_widgets.dart';
 import 'eva_theme.dart';
 
 /// Tab 2: Unit-03 NERV Command Center ("NERV 指挥部") backed 100% by DSH Go's real [hiveProvider].
@@ -298,13 +299,17 @@ class _EvaHiveTabState extends ConsumerState<EvaHiveTab> {
                     ],
                   ),
                   if (_canvasExpanded) ...[
-                    const SizedBox(height: 4),
-                    EvaHiveHexCanvas(
-                      model: model,
-                      pal: pal,
-                      selectedCellId: _selectedCellId,
+                    const SizedBox(height: 6),
+                    EvaAnimatedRadarBackdrop(
                       enableMotion: eva.effectiveEnableMotion,
-                      onTapCell: (cell) => _onTapCell(cell, model),
+                      isDark: isDark,
+                      child: EvaHiveHexCanvas(
+                        model: model,
+                        pal: pal,
+                        selectedCellId: _selectedCellId,
+                        enableMotion: eva.effectiveEnableMotion,
+                        onTapCell: (cell) => _onTapCell(cell, model),
+                      ),
                     ),
                   ],
                 ],

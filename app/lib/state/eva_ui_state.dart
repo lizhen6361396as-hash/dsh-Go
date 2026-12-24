@@ -17,9 +17,10 @@ const bool evaUiBuild = String.fromEnvironment('DSH_EVA_BUILD') == '1';
 enum EvaUiMode { eva, standard }
 
 /// Built-in paired Light/Dark dual-pilot artwork presets.
-/// - [gallery]: Luminous gallery-white gold-foil (Light) + obsidian amber-eclipse (Dark).
+/// - [gallery]: Canon-plugsuit linen gold-sun (Light) + obsidian amber-eclipse (Dark).
+/// - [silhouette]: Concept-art gold-sun silhouette (Light) + obsidian amber-eclipse (Dark).
 /// - [beach]: Sunlit ocean duo (Light) + moonlit ocean duo (Dark).
-enum EvaBgPreset { gallery, beach }
+enum EvaBgPreset { gallery, silhouette, beach }
 
 /// Top-level shell destinations (strictly 2 visible tabs: `01 对话` & `02 指挥部`;
 /// `capabilities` kept in enum only for backward compatibility with legacy callsites).

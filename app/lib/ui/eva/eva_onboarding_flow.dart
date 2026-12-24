@@ -177,25 +177,39 @@ class _EvaOnboardingFlowState extends ConsumerState<EvaOnboardingFlow> {
                     ),
                   ),
                 ),
-                Positioned(
-                  left: 20,
-                  top: topPad + 8,
-                  child: Row(
-                    children: [
-                      Text(
-                        tokens.isDark ? 'NERV // COMMAND' : 'NERV // ARCHIVE',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.4,
-                          color: tokens.textPrimary,
-                        ),
+                  Positioned(
+                    right: 14,
+                    top: topPad + 2,
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Image.asset(
+                        'assets/eva/nerv-emblem.png',
+                        fit: BoxFit.contain,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
                       ),
-                      const SizedBox(width: 8),
-                      EvaHazardStripe(width: 26, height: 9, color: tokens.accentPrimary),
-                    ],
+                    ),
                   ),
-                ),
+                  Positioned(
+                    left: 20,
+                    top: topPad + 8,
+                    child: Row(
+                      children: [
+                        Text(
+                          tokens.isDark ? 'NERV // COMMAND' : 'NERV // ARCHIVE',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 1.4,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        EvaHazardStripe(width: 26, height: 9, color: tokens.accentPrimary),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
@@ -523,13 +537,19 @@ class _FeatureLine extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          code,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w900,
-            color: tokens.accentPrimary,
-            fontFeatures: const [FontFeature.tabularFigures()],
+        Transform.scale(
+          scaleX: 0.84,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            code,
+            style: TextStyle(
+              fontFamily: 'EvaMatisse',
+              fontSize: 20,
+              fontWeight: FontWeight.w900,
+              height: 1.0,
+              color: tokens.accentPrimary,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ),
         const SizedBox(width: 10),

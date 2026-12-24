@@ -24,10 +24,10 @@ class EvaLaunchSplash extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = snapshot.dark;
-    final bg = dark ? const Color(0xFF0B0D12) : const Color(0xFFF6F5F0);
-    final ink = dark ? const Color(0xFFF4F5F7) : const Color(0xFF121419);
-    final muted = dark ? const Color(0xFF8C94A4) : const Color(0xFF6B7280);
-    final accent = dark ? const Color(0xFFE22B23) : const Color(0xFFC91E1A);
+    final bg = dark ? const Color(0xFF090B0F) : const Color(0xFFF1EEE5);
+    final ink = dark ? const Color(0xFFF4F5F7) : const Color(0xFF14161D);
+    final muted = dark ? const Color(0xFF8C94A4) : const Color(0xFF6B6A64);
+    final accent = dark ? const Color(0xFFE22B23) : const Color(0xFFC61712);
 
     return ColoredBox(
       color: bg,

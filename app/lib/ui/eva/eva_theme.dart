@@ -111,7 +111,7 @@ class EvaThemeTokens extends ThemeExtension<EvaThemeTokens> {
     );
   }
 
-  /// Light mode = `NERV ARCHIVE` Museum Gallery White & Vermilion Editorial
+  /// Light mode = `NERV ARCHIVE` Warm Museum Linen `#F1EEE5` & Archival Vermilion `#C61712`
   static EvaThemeTokens _nervArchiveLight(EvaCharacter character) => EvaThemeTokens(
     character: character,
     isDark: false,
@@ -119,27 +119,27 @@ class EvaThemeTokens extends ThemeExtension<EvaThemeTokens> {
     codeBadge: '02×00',
     emptyGreeting: '终端链路就绪，请下达指令',
     emptySubtitle: 'NERV // 02×00 · 统一作战核心与多模型协作',
-    canvasBg: const Color(0xFFF6F5F0),
-    surface: const Color(0xFFFFFFFF),
-    surfaceSoft: const Color(0xFFECEAE2),
-    glassFill: const Color(0xFFFFFFFF).withValues(alpha: 0.94),
-    hairline: const Color(0xFF121419).withValues(alpha: 0.11),
-    rimStart: const Color(0xFFC91E1A).withValues(alpha: 0.30),
-    textPrimary: const Color(0xFF121419),
-    textSecondary: const Color(0xFF4B5260),
-    textMuted: const Color(0xFF7B8290),
-    accentPrimary: const Color(0xFFC91E1A),
+    canvasBg: const Color(0xFFF1EEE5),
+    surface: const Color(0xFFFAF8F3),
+    surfaceSoft: const Color(0xFFE7E3D7),
+    glassFill: const Color(0xFFFAF8F3).withValues(alpha: 0.95),
+    hairline: const Color(0xFF1A1C22).withValues(alpha: 0.13),
+    rimStart: const Color(0xFFC61712).withValues(alpha: 0.30),
+    textPrimary: const Color(0xFF1A1C22),
+    textSecondary: const Color(0xFF4F5460),
+    textMuted: const Color(0xFF7B808C),
+    accentPrimary: const Color(0xFFC61712),
     accentSecondary: const Color(0xFFD98218),
-    semanticDanger: const Color(0xFFC91E1A),
+    semanticDanger: const Color(0xFFC61712),
     semanticSuccess: const Color(0xFF0E8A5F),
     semanticWarning: const Color(0xFFD98218),
-    sceneTop: const Color(0xFFF9F8F4),
-    sceneMid: const Color(0xFFF6F5F0),
-    sceneBottom: const Color(0xFFEFEDE6),
+    sceneTop: const Color(0xFFF3F0E7),
+    sceneMid: const Color(0xFFF1EEE5),
+    sceneBottom: const Color(0xFFEAE6DA),
     sceneGlow: const Color(0xFFD98218),
   );
 
-  /// Dark mode = `NERV COMMAND` Matte Obsidian, Molten Amber & Crimson Console
+  /// Dark mode = `NERV COMMAND` Pure Matte Obsidian `#090B0F`, Molten Amber & Crimson Console
   static EvaThemeTokens _nervCommandDark(EvaCharacter character) => EvaThemeTokens(
     character: character,
     isDark: true,
@@ -147,12 +147,12 @@ class EvaThemeTokens extends ThemeExtension<EvaThemeTokens> {
     codeBadge: '02×00',
     emptyGreeting: '指令终端在线，等待同步下达',
     emptySubtitle: 'NERV // 02×00 · MAGI 三联与全作战核心就绪',
-    canvasBg: const Color(0xFF0B0D12),
-    surface: const Color(0xFF13161E),
-    surfaceSoft: const Color(0xFF1B1F2A),
-    glassFill: const Color(0xFF12151E).withValues(alpha: 0.90),
-    hairline: Colors.white.withValues(alpha: 0.10),
-    rimStart: const Color(0xFFF5A623).withValues(alpha: 0.34),
+    canvasBg: const Color(0xFF090B0F),
+    surface: const Color(0xFF11141B),
+    surfaceSoft: const Color(0xFF191D27),
+    glassFill: const Color(0xFF10131B).withValues(alpha: 0.92),
+    hairline: Colors.white.withValues(alpha: 0.11),
+    rimStart: const Color(0xFFF5A623).withValues(alpha: 0.38),
     textPrimary: const Color(0xFFF4F5F7),
     textSecondary: const Color(0xFFA0A8B8),
     textMuted: const Color(0xFF6B7384),
@@ -161,9 +161,9 @@ class EvaThemeTokens extends ThemeExtension<EvaThemeTokens> {
     semanticDanger: const Color(0xFFFF4D4F),
     semanticSuccess: const Color(0xFF34D399),
     semanticWarning: const Color(0xFFF5A623),
-    sceneTop: const Color(0xFF0E1017),
-    sceneMid: const Color(0xFF0B0D12),
-    sceneBottom: const Color(0xFF090B10),
+    sceneTop: const Color(0xFF0B0E14),
+    sceneMid: const Color(0xFF090B0F),
+    sceneBottom: const Color(0xFF07090D),
     sceneGlow: const Color(0xFFF5A623),
   );
 

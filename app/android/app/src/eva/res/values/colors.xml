@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- EVA Agent NERV ARCHIVE gallery white launch window (replaces DSH Go Mist Glass blue). -->
-    <color name="launch_background_top">#FFF6F5F0</color>
-    <color name="launch_background_bottom">#FFF6F5F0</color>
+    <!-- EVA Agent NERV ARCHIVE warm museum linen launch window (replaces DSH Go Mist Glass blue). -->
+    <color name="launch_background_top">#FFF1EEE5</color>
+    <color name="launch_background_bottom">#FFF1EEE5</color>
     <!-- One step off launch_background_top so Android 12+ keeps the 160dp icon geometry. -->
-    <color name="launch_icon_ground">#FFF6F5F1</color>
+    <color name="launch_icon_ground">#FFF1EEE6</color>
 </resources>
